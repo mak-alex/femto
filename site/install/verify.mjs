@@ -74,7 +74,7 @@ export function validateManifest(manifest, model = "picco") {
   } else {
     requireValid(pin.image === "folioink-x4.bin" && pin.chip === "esp32c3" &&
       pin.project === "folioink-x4" && /^x4-preview-[1-9]\d*$/.test(pin.release_tag) &&
-      pin.version === "x4-dev" && pin.reference_app_size === "0x640000",
+      pin.version === pin.release_tag && pin.reference_app_size === "0x640000",
       code, "Invalid X4 preview pin");
   }
   const keys = Object.keys(pin);

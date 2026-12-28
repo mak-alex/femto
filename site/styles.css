@@ -156,6 +156,10 @@ article a { margin-top: auto; }
 .spread { gap: clamp(2.5rem, 6.5vw, 7rem); }
 .prose > p:not(.eyebrow) { margin-top: 1.2rem; color: var(--muted); font-size: 1.09rem; }
 .prose .limits { border-left: 3px solid var(--accent); padding-left: 1rem; }
+section#x4 { border-top: 1px solid var(--line); }
+@media (min-width: 741px) {
+  #x4 .pair { grid-column: 2; }
+}
 #foliowake { background: radial-gradient(ellipse at 22% 54%, #f5e6e8, #ecdde4); }
 .pair {
   grid-column: 1; grid-row: 1;

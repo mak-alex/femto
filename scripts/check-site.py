@@ -2,6 +2,7 @@
 
 import base64
 import hashlib
+import json
 import re
 import struct
 from html.parser import HTMLParser
@@ -17,7 +18,7 @@ REPOSITORY = "https://github.com/mak-alex/folioink/blob/main/"
 SETUP_RELEASE = "https://github.com/mak-alex/folioink/releases/tag/v0.3.0"
 LOCALES = {"en": "", "ru": "ru/", "kk": "kk/"}
 SCREENS = ("home", "library", "viy", "translations")
-IMAGES = {name: (480, 800) for name in (*SCREENS, "foliowake", "footnote")}
+IMAGES = {name: (480, 800) for name in (*SCREENS, "foliowake", "footnote", "x4", "x4-sleep")}
 IMAGES.update(workshop=(1440, 920), social=(1200, 630))
 
 
@@ -37,8 +38,10 @@ class Page(HTMLParser):
         self.resources = set()
         self.screens = []
         self.alternates = {}
+        self.targets = None
         self.canonical = self.language = self.image = self.twitter = None
-        self.feed((ROOT / directory / "index.html").read_text(encoding="utf-8"))
+        html = (ROOT / directory / "index.html").read_text(encoding="utf-8")
+        self.feed(html)
         self.close()
         require(self.setup_links == [SETUP_RELEASE], f"{self.url} expected one folioink-setup.bin link to v0.3.0")
         require(self.language == locale, f"{self.url} has the wrong html language")
@@ -46,13 +49,25 @@ class Page(HTMLParser):
         suffix = "install/" if installer else ""
         for code, path in LOCALES.items():
             require(self.alternates.get(code) == SITE + path + suffix, f"{self.url} missing alternate {code}")
+        x4 = json.loads((ROOT / "install/pin-x4.json").read_text(encoding="utf-8"))
+        tag = x4["release_tag"]
+        require("https://github.com/mak-alex/folioink/releases/tag/" + tag in self.links,
+                f"{self.url} missing X4 release link")
+        require("Preview " + tag.split("-")[-1] in html, f"{self.url} missing X4 preview version")
         if installer:
             require({"usb-go", "usb-save", "usb-saved", "usb-consent", "usb-cancel", "usb-status",
-                     "usb-error", "usb-progress", "usb-messages"} <= self.ids, f"{self.url} missing a USB control")
+                     "usb-error", "usb-progress", "usb-messages", "usb-x4-help", "usb-picco-help"} <= self.ids,
+                    f"{self.url} missing a USB control")
+            picco = json.loads((ROOT / "install/pin.json").read_text(encoding="utf-8"))
+            for model, pin in (("x4", x4), ("picco", picco)):
+                require(self.targets and self.targets.get(model) == {
+                    key: pin[key] for key in ("version", "sha256", "chip", "release_tag") if key in pin
+                }, f"{self.url} stale {model} target")
             files = ["assets/styles.css", "assets/install.css", "install/ui.mjs"]
             names = ("home", "x4", "social")
         else:
             require(self.url + "install/" in self.links, f"{self.url} missing localized installer link")
+            require(self.url + "install/#x4" in self.links, f"{self.url} missing localized X4 installer link")
             require(tuple(self.screens) == SCREENS, f"{self.url} unexpected Picco screens: {self.screens}")
             require("foliowake" in self.ids, f"{self.url} missing anchor for links from FolioWake")
             require(FOLIOWAKE + directory + "#picco" in self.links, f"{self.url} missing link to FolioWake")
@@ -85,6 +100,8 @@ class Page(HTMLParser):
 
     def handle_starttag(self, tag, attrs):
         attr = dict(attrs)
+        if "data-targets" in attr:
+            self.targets = json.loads(attr["data-targets"])
         if anchor := attr.get("id"):
             require(anchor not in self.ids, f"{self.url} duplicate id {anchor}")
             self.ids.add(anchor)
@@ -133,11 +150,17 @@ def main():
     for code, path in LOCALES.items():
         directory = path + "install/"
         pages[SITE + directory] = Page(code, directory, installer=True)
-    for name in ("ui.mjs", "verify.mjs", "flash.mjs", "pin.json", "vendor/esp.mjs", "vendor/LICENSES.txt"):
+    for name in ("ui.mjs", "verify.mjs", "flash.mjs", "pin.json", "pin-x4.json", "vendor/esp.mjs", "vendor/LICENSES.txt"):
         check_resource(SITE + "install/" + name)
+    for module, deps in (("ui.mjs", ("flash.mjs", "verify.mjs")), ("flash.mjs", ("verify.mjs",)),
+                         ("verify.mjs", ("pin.json", "pin-x4.json"))):
+        content = (ROOT / "install" / module).read_text(encoding="utf-8")
+        for dep in deps:
+            revision = hashlib.sha256((ROOT / "install" / dep).read_bytes()).hexdigest()[:12]
+            require(f'"./{dep}?v={revision}"' in content, f"{module} stale {dep} import")
     for path in (ROOT / "install").rglob("*"):
         require(not path.name.endswith(".test.mjs"), f"Unexpected test file in installer: {path}")
-    for name in (*IMAGES, "x4"):
+    for name in IMAGES:
         snapshots = {(ROOT / "assets" / code / f"{name}.png").read_bytes() for code in LOCALES}
         require(len(snapshots) == len(LOCALES), f"{name}.png is repeated across languages")
     sitemap = ElementTree.parse(ROOT / "sitemap.xml")
