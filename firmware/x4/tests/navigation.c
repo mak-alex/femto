@@ -6,7 +6,8 @@
 #define pdTRUE 1
 typedef struct {
     x4_key_t head;
-    bool reset, send_sleep;
+    bool reset;
+    x4_key_t replacement;
     unsigned peeks, receives;
 } queue_t, *QueueHandle_t;
 static bool allowed, suspended;
@@ -33,7 +34,7 @@ static bool xQueueReceive(QueueHandle_t q, x4_key_t *out, unsigned wait)
 {
     q->receives++;
     assert(wait == 0 && q->receives == 1);
-    if (q->reset && !suspended) q->head = q->send_sleep ? KEY_SLEEP : KEY_NONE;
+    if (q->reset && !suspended) q->head = q->replacement;
     *out = q->head;
     q->head = KEY_NONE;
     return *out != KEY_NONE;
@@ -47,8 +48,8 @@ int main(void)
     // recovery, reading, or gameplay command can consume the next key.
     for (unsigned mode = 0; mode <= 3; ++mode) {
         allowed = mode != 1;
-        for (x4_key_t a = KEY_NONE; a <= KEY_INVALID; ++a) {
-            for (x4_key_t b = KEY_NONE; b <= KEY_INVALID; ++b) {
+        for (x4_key_t a = KEY_NONE; a <= KEY_SHUTDOWN; ++a) {
+            for (x4_key_t b = KEY_NONE; b <= KEY_SHUTDOWN; ++b) {
                 queue_t q = {.head = b};
                 x4_key_t first = a;
                 const bool peek = !mode && a >= KEY_PREV && a <= KEY_DOWN;
@@ -62,19 +63,20 @@ int main(void)
     }
 
     // input_task preempts the consumer between peek and receive. Either
-    // sleep is delivered now, or input_task has yet to enqueue it.
+    // the power request is delivered now, or input_task has yet to enqueue it.
     allowed = true;
-    for (unsigned sent = 0; sent < 2; ++sent) {
-        queue_t q = {.head = KEY_UP, .reset = true, .send_sleep = sent};
+    x4_key_t events[] = {KEY_NONE, KEY_SLEEP, KEY_SHUTDOWN};
+    for (unsigned i = 0; i < sizeof(events) / sizeof(events[0]); ++i) {
+        queue_t q = {.head = KEY_UP, .reset = true, .replacement = events[i]};
         x4_key_t first = KEY_NEXT;
         assert(x4_take_move(&q, &first, true, false) == KEY_NONE);
-        assert(first == (sent ? KEY_SLEEP : KEY_NEXT));
+        assert(first == (events[i] == KEY_NONE ? KEY_NEXT : events[i]));
         assert(q.head == KEY_NONE && q.receives == 1);
     }
     for (unsigned safe = 0; safe <= 1; ++safe) {
         allowed = safe;
-        for (x4_key_t key = KEY_NONE; key <= KEY_INVALID; ++key) {
-            queue_t q = {.head = key, .reset = true, .send_sleep = true};
+        for (x4_key_t key = KEY_NONE; key <= KEY_SHUTDOWN; ++key) {
+            queue_t q = {.head = key, .reset = true, .replacement = KEY_SHUTDOWN};
             bool move = safe && key >= KEY_PREV && key <= KEY_DOWN;
             rendered = 0;
             assert(x4_next_focus(&q) == move);

@@ -78,6 +78,16 @@ class Debug(unittest.TestCase):
         with self.assertRaises(ValueError):
             DEBUG["steps"](["frame=" + str(self.dest)])
 
+    def test_settings_is_a_virtual_key_only(self):
+        replies = [b"FI4 OK PONG\n"] + [b"FI4 OK KEY 7\n"] * 3
+        received, _, _ = self.session(["settings", "7", "power"], replies)
+        self.assertEqual(received, [b"FI4 PING\n"] + [b"FI4 KEY 7\n"] * 3)
+        for token in ("sleep", "wake", "shutdown", "8", "9", "10"):
+            with self.assertRaises(ValueError):
+                DEBUG["steps"]([token])
+            with self.assertRaises(ValueError):
+                Port.__new__(Port).command(b"KEY " + token.encode())
+
     def test_png(self):
         path = self.dest.with_suffix(".png")
         self.session(["frame=" + str(path)], [b"FI4 OK PONG\n", packet()])
@@ -115,7 +125,7 @@ class Debug(unittest.TestCase):
     def test_pair_only_accepts_directions_and_never_replays(self):
         self.assertEqual(DEBUG["steps"](["pair=left", "pair=right", "pair=3", "pair=4"]),
                          [b"PAIR 1", b"PAIR 2", b"PAIR 3", b"PAIR 4"])
-        for value in ("", "ok", "back", "power", "0", "5", "6", "7", "8", "04", "4\nKEY 5"):
+        for value in ("", "ok", "back", "settings", "power", "0", "5", "6", "7", "8", "04", "4\nKEY 5"):
             with self.assertRaises(ValueError):
                 DEBUG["steps"](["pair=" + value])
             with self.assertRaises(ValueError):

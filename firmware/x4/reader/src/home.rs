@@ -16,6 +16,7 @@ pub(super) enum Theme {
 
 impl Reader {
     pub(super) fn load_settings(&mut self) {
+        self.stored_settings = None;
         self.language = 0;
         self.size = 1;
         self.theme = Theme::Reading;
@@ -55,6 +56,7 @@ impl Reader {
         }
         self.size = data[4] as usize;
         self.language = data[5] as usize;
+        self.stored_settings = Some(key(&data[48..56]));
         self.theme = [Theme::Reading, Theme::Shelf, Theme::Classic][data[6] as usize];
         self.cover = data[7] & 1 != 0;
         self.long_titles = data[7] & 2 != 0;
@@ -93,8 +95,15 @@ impl Reader {
             row[8] = recent.percent;
         }
         let checksum = books::hash(0, &data[..48]);
+        // Reuse the FIX2 checksum to avoid opening/truncating the same file
+        // on every standby. A failed write invalidates the previous checksum.
+        if self.scanned && self.stored_settings == Some(checksum) {
+            self.settings_failed = false;
+            return;
+        }
         data[48..].copy_from_slice(&checksum.to_le_bytes());
         self.settings_failed = !self.scanned || !self.books.save_settings(&data);
+        self.stored_settings = (!self.settings_failed).then_some(checksum);
     }
 
     pub(super) fn find(&self, id: u64) -> Option<usize> {
@@ -178,7 +187,7 @@ impl Reader {
         self.selected = self.shelf_index(next);
     }
 
-    // The four independent swaps are bijective. Power remains a fixed escape.
+    // The four independent swaps are bijective. Debug shortcuts stay fixed.
     pub(super) fn mapped(&self, physical: u8) -> u8 {
         match physical {
             1..=4 => {

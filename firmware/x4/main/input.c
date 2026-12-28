@@ -38,10 +38,10 @@ uint16_t x4_battery_mv(void)
 static void input_task(void *arg)
 {
     QueueHandle_t queue = arg;
-    x4_buttons_t buttons = {0};
     // Do not queue actions while the first frame is being prepared.
     // x4_sample also requires a stable release before accepting a press.
     ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
+    x4_buttons_t buttons = {.changed_ms = esp_timer_get_time() / 1000};
     for (;;) {
         int front = sample(ADC_CHANNEL_1);
         int side = sample(ADC_CHANNEL_2);
@@ -53,9 +53,14 @@ static void input_task(void *arg)
         if (previous == KEY_NONE && buttons.stable != KEY_NONE) {
             ESP_LOGI(TAG, "front=%d side=%d key=%u", front, side, (unsigned)buttons.stable);
         }
-        if (key == KEY_SLEEP) {
+        if (x4_power_event(key)) {
+            // A power transition supersedes pending navigation. Stop ADC
+            // reads and prevent new actions until the screen is restored.
             xQueueReset(queue);
-            xQueueSend(queue, &key, 0);
+            if (xQueueSend(queue, &key, 0) == pdTRUE) {
+                ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
+                buttons = (x4_buttons_t){.changed_ms = esp_timer_get_time() / 1000};
+            }
         } else if (key != KEY_NONE) {
             // Never replay a long backlog of actions against a stale screen.
             xQueueSend(queue, &key, 0);

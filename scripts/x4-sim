@@ -14,7 +14,9 @@ from contextlib import contextmanager
 ROOT = Path(__file__).resolve().parents[1]
 READER = ROOT / "firmware/x4/reader"
 COMMON = runpy.run_path(str(ROOT / "scripts/x4-debug"))
-KEYS = COMMON["KEYS"]
+# Power events exist only on the simulator's private pipe. Never add them
+# to the USB command list shared with x4-debug.
+KEYS = COMMON["KEYS"] | {"sleep": 8, "wake": 8, "8": 8, "shutdown": 10, "10": 10}
 PICTURE = COMMON["image"]
 BOOKS = {".txt", ".fb2", ".zip", ".fbz", ".epub", ".opub", ".pbm", ".xtc", ".xtch", ".xth"}
 
@@ -135,23 +137,36 @@ def window(process, first, timings):
         def action(key):
             render(press(process, key, timings))
 
+        shortcuts = {7: "Settings from Home (S)", 8: "Sleep, wake or start (P)",
+                     10: "Shut down while awake (O). Press P to restart."}
         for label, code in (("OK", 5), ("Back", 6), ("←", 1), ("→", 2),
-                            ("⏻", 7), ("↑", 3), ("↓", 4)):
+                            ("⏻", 8), ("↑", 3), ("↓", 4), ("⚙", 7), ("Off", 10)):
             button = Gtk.Button(label=label)
+            if code in shortcuts:
+                button.set_tooltip_text(shortcuts[code])
             button.set_focusable(False)
             button.connect("clicked", lambda _, n=code: action(n))
-            (side if code in (3, 4, 7) else buttons).append(button)
+            (side if code in (3, 4) or code in shortcuts else buttons).append(button)
         mapping = {Gdk.KEY_Left: 1, Gdk.KEY_Right: 2, Gdk.KEY_Up: 3, Gdk.KEY_Down: 4,
-                   Gdk.KEY_Return: 5, Gdk.KEY_Escape: 6, Gdk.KEY_BackSpace: 6, Gdk.KEY_p: 7}
+                   Gdk.KEY_Return: 5, Gdk.KEY_Escape: 6, Gdk.KEY_BackSpace: 6,
+                   Gdk.KEY_s: 7, Gdk.KEY_p: 8, Gdk.KEY_o: 10}
 
         def keyboard(_, value, code, modifiers):
             if value not in mapping:
                 return False
-            action(mapping[value])
+            if mapping[value] not in shortcuts:
+                action(mapping[value])
             return True
+
+        def shortcut(_, value, code, modifiers):
+            # Autorepeat must not alternate sleep and wake while P is held.
+            key = mapping.get(value)
+            if key in shortcuts:
+                action(key)
 
         controller = Gtk.EventControllerKey()
         controller.connect("key-pressed", keyboard)
+        controller.connect("key-released", shortcut)
         view.add_controller(controller)
         render(first)
         view.present()
@@ -163,10 +178,15 @@ def window(process, first, timings):
 def main():
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument("--card", type=Path, help="folder of test books to copy into temporary storage")
-    cli.add_argument("--keys", nargs="+", type=str.lower, choices=KEYS, default=[])
+    cli.add_argument("--keys", nargs="+", type=str.lower, choices=KEYS, default=[],
+                     help="settings (7, legacy alias power) opens Settings from Home. "
+                          "sleep and wake (8) both simulate a short Power press. "
+                          "Use shutdown (10) while awake and wake to restart.")
     cli.add_argument("--out", type=Path, help="save all frames as 000.png, 001.png, …")
     cli.add_argument("--frame", type=Path, help="save the last frame as PNG or PBM")
-    cli.add_argument("--window", action="store_true", help="also open GTK after capture")
+    cli.add_argument("--window", action="store_true",
+                     help="also open GTK after capture. S opens Settings from Home, "
+                          "P sleeps, wakes or starts, O shuts down.")
     cli.add_argument("--timings", action="store_true", help="report host reader time, excluding E Ink")
     args = cli.parse_args()
     if len(args.keys) > 512:

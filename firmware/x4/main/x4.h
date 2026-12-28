@@ -6,6 +6,7 @@
 #include "driver/spi_master.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/queue.h"
+#include "sdmmc_cmd.h"
 
 #define PIN_LATCH GPIO_NUM_13
 #define PIN_POWER GPIO_NUM_3
@@ -24,6 +25,8 @@
 uint16_t x4_battery_mv(void);
 esp_err_t x4_start_input(QueueHandle_t queue);
 void x4_enable_input(void);
+bool x4_power_transition(bool poweroff, sdmmc_card_t *card,
+                         bool (*show_page)(int64_t, QueueHandle_t));
 // First draw and recovery initialize the controller. Zero forces a clean
 // refresh even if the page is unchanged. 1/5/10/15 clean on changed frame N.
 // Auto (255) cleans on a region's tenth change or after 15 fast frames.
@@ -43,4 +46,8 @@ extern bool folioink_x4_can_burst(void);
 extern bool folioink_x4_fast_mode(void);
 extern void folioink_x4_move_pair(uint8_t first, uint8_t second);
 extern uint8_t folioink_x4_refresh_interval(void);
+// Standby saves and draws into the shared frame. Only shutdown closes
+// storage. Resume redraws the existing session after light sleep.
+extern void folioink_x4_standby(bool poweroff);
+extern void folioink_x4_resume(void);
 extern void folioink_x4_suspend(void);

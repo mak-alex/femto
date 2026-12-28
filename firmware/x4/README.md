@@ -15,12 +15,20 @@
 
 **Speed** is the fourth item under **Settings → Display** in the development build. **Normal** is the default. Press **OK** to switch to **Fast**. Faint traces may remain. Use **Refresh now** to clear them or press **OK** on **Speed** to go back to **Normal**. The card saves speed separately from the refresh interval and Auto. For cleaner text, choose **Every 5 frames**. [Good Display](https://www.good-display.com/product/957.html) recommends a full refresh after five consecutive partial or fast updates on the GDEQ0426T82.
 
+**Power in the development build.** Use the button above the side rocker.
+
+- **Sleep and resume.** Tap once to sleep. A moon appears at the bottom of the current screen. Leave the microSD inserted. Tap again to return to the same page, menu or game.
+- **Shut down.** While awake, hold for at least 1.5 seconds and release. The reader saves progress to a writable microSD and unmounts the card. If saving fails, a warning stays on the screen. If USB keeps supplying power, the X4 enters deep sleep.
+- **Start again.** Hold until the screen starts refreshing, then release. The X4 starts on Home. Open your book to resume at the saved page.
+
+In [Preview 1](../../docs/usb-install.md#using-x4-preview), a tap on Home opens Settings. Hold for at least 1.5 seconds and release to sleep.
+
 1. Insert the microSD before power-on. Choose **Settings → Refresh library** to scan again. Books in `/folioink/books/` have priority if the shelf fills up. Name files `Author — Title.txt` to display the author separately.
-2. By default, the four buttons below the screen are **OK**, **Back**, **←** and **→** from left to right. **← / →** select a row. In a list of books, **side up / down** change pages of seven books and remember the row across a short last page. **OK** opens a book. Both pairs turn pages in a book. **OK** or a tap on **Power** opens the reading menu for text size, language and one bookmark per book. The bottom row shows two pairs of actions in physical button order. Inactive buttons have no label.
+2. By default, the four buttons below the screen are **OK**, **Back**, **←** and **→** from left to right. **← / →** select a row. In a list of books, **side up / down** change pages of seven books and remember the row across a short last page. **OK** opens a book. Both pairs turn pages in a book. Press **OK** again for the reading menu for text size, language and one bookmark per book. The bottom row shows two pairs of actions in physical button order. Inactive buttons have no label.
 3. On Home, **Back** opens Sections. **Back** again returns to the same row. By default **Back → OK** opens *Viy. The Third Toll*, even on an empty card. This X4 story has five endings. It saves automatically on a writable card. Without a card it runs only in memory.
-4. Tap **Power** on Home to open Settings. Use **OK** to cycle between *Now reading*, *Shelf* and *Classic*, switch title wrapping and change the first section. Enable **Cover** for the lead book in the first two themes. Put a [64 × 96 PBM](#pbm) beside the book, e.g. `Lake.fb2` and `Lake.pbm`. Missing or invalid covers use an ornament.
-5. Under **Buttons**, swap the roles of the front and side keys, reverse either physical pair and swap **OK** with **Back**. To restore the default layout, choose **Reset buttons** or tap **Power** within Buttons. Hold **Power** for at least 1.5 seconds and release for sleep. Press again to wake.
-6. **Settings → Display → Full refresh** changes how often the panel clears faint traces. The first frame refreshes fully. The default is every 10 changed frames, including menu changes. In Preview 1, **OK** cycles through 10, 15, every time and 5. An unchanged frame skips the display update. **Refresh now** forces a full refresh. In a book, press **OK** or briefly press **Power**, then choose **Refresh now** to return to a clean page.
+4. On Home, press **Back** and choose **Settings** in **Sections**. Use **OK** to cycle between *Now reading*, *Shelf* and *Classic*, switch title wrapping and change the first section. Enable **Cover** for the lead book in the first two themes. Put a [64 × 96 PBM](#pbm) beside the book, e.g. `Lake.fb2` and `Lake.pbm`. Missing or invalid covers use an ornament.
+5. Under **Buttons**, swap the roles of the front and side keys, reverse either physical pair and swap **OK** with **Back**. To restore the default layout, select **Reset buttons** and press **OK**.
+6. **Settings → Display → Full refresh** changes how often the panel clears faint traces. The first frame refreshes fully. The default is every 10 changed frames, including menu changes. In Preview 1, **OK** cycles through 10, 15, every time and 5. An unchanged frame skips the display update. **Refresh now** forces a full refresh. In a book, press **OK**, then choose **Refresh now** to return to a clean page.
 7. **Display → Indicator** shows voltage by default, falling back to the language if calibration is unavailable. Choose **Language** or **Hidden** to change the header on Home and in the library.
 
 **Empty shelf.** Use the arrows or side buttons to select **Refresh library**, **Settings** or **Language**, then press **OK**. To play, press **Back** on Home, choose **Games** in **Sections** and press **OK**. The game is available without books or a card.
@@ -43,12 +51,20 @@ The scan skips dotfiles and common system folders. It checks up to 4,096 entries
 
 **Скорость** — четвёртый пункт в разделе **Настройки → Экран** в сборке для разработки. По умолчанию выбрана **Обычная**. Нажмите **OK**, чтобы выбрать **Быстрая**. Могут остаться следы предыдущего текста. Их убирает команда **Очистить экран**. Повторное нажатие **OK** на строке **Скорость** вернёт обычный режим. Скорость сохраняется на карте отдельно от интервала и режима «Авто». Для более чистого изображения выберите **Каждые 5 кадров**. Для панели GDEQ0426T82 [Good Display](https://www.good-display.com/product/957.html) рекомендует полную очистку после пяти быстрых или частичных обновлений подряд.
 
+**Питание в сборке для разработки.** Кнопка находится над боковой качелькой.
+
+- **Сон и пробуждение.** Коротко нажмите кнопку для сна. Внизу экрана появится полумесяц. Оставьте microSD в читалке. Ещё одно нажатие вернёт вас на ту же страницу, в меню или игру.
+- **Выключение.** На активном экране удерживайте кнопку не менее 1,5 секунды и отпустите. Читалка сохранит прогресс, если на microSD можно писать, и отключит карту. При ошибке сохранения на экране останется предупреждение. Если питание по USB сохраняется, X4 перейдёт в глубокий сон.
+- **Включение.** Удерживайте кнопку до начала обновления экрана и отпустите. Появится главная. Откройте книгу, чтобы вернуться к сохранённой странице.
+
+В [Preview 1](../../docs/usb-install.md#как-пользоваться-x4-preview) короткое нажатие на главной открывает настройки. Для сна удерживайте кнопку не менее 1,5 секунды и отпустите.
+
 1. Вставьте microSD до включения. Для повторного поиска выберите **Настройки → Обновить библиотеку**. При заполнении полки приоритет получают книги из `/folioink/books/`. Чтобы показать автора отдельно, назовите файл `Автор — Название.txt`.
-2. По умолчанию кнопки под экраном слева направо — **OK**, **Назад**, **←** и **→**. Стрелки выбирают строку. В списке книг **боковые кнопки** переключают страницы по семь книг. При возврате с неполной страницы восстанавливается строка. **OK** открывает книгу. Обе пары кнопок листают страницы. **OK** или короткое нажатие **Питания** открывает меню чтения с размером текста, языком и одной закладкой на книгу. Внизу экрана две пары подсказок в одной строке повторяют расположение кнопок. У неактивных кнопок нет подписи.
+2. По умолчанию кнопки под экраном слева направо — **OK**, **Назад**, **←** и **→**. Стрелки выбирают строку. В списке книг **боковые кнопки** переключают страницы по семь книг. При возврате с неполной страницы восстанавливается строка. **OK** открывает книгу. Обе пары кнопок листают страницы. Повторное нажатие **OK** открывает меню чтения с размером текста, языком и одной закладкой на книгу. Внизу экрана две пары подсказок в одной строке повторяют расположение кнопок. У неактивных кнопок нет подписи.
 3. На главной **Назад** открывает «Разделы». Ещё одно нажатие возвращает на ту же строку. По умолчанию **Назад → OK** открывает «Вий. Третий звон» даже с пустой картой. У истории для X4 пять концовок. Игра сохраняется автоматически при доступной записи на карту. Без карты она остаётся только в памяти.
-4. Коротко нажмите **Питание** на главной. В настройках кнопка **OK** меняет тему («Сейчас читаю», «Полка», «Классика»), длину названий с автопереносом и первый пункт разделов. «Обложка» действует на главную карточку в первых двух темах. Положите рядом с книгой [PBM размером 64 × 96](#pbm), например `Озеро.fb2` и `Озеро.pbm`. Если подходящей картинки нет, появится орнамент.
-5. В разделе «Кнопки» можно поменять местами стрелки и боковые клавиши, изменить направление каждой пары, переставить **OK** и **Назад**. Для возврата к исходной раскладке выберите «Сбросить кнопки» или коротко нажмите **Питание** внутри этого раздела. Для сна удерживайте кнопку питания от 1,5 секунды и отпустите. Для пробуждения нажмите ещё раз.
-6. В разделе **Настройки → Экран → Очистка** выберите, как часто убирать следы прошлого изображения. Первый кадр обновляется полностью, затем по умолчанию каждый десятый изменившийся кадр, включая меню. В Preview 1 кнопка **OK** переключает варианты по кругу — 10, 15, каждый раз, 5. Если изображение прежнее, экран не обновляется. Команда **Очистить экран** принудительно обновляет весь кадр. В книге нажмите **OK** или коротко **Питание**, затем выберите **Очистить экран**. Меню закроется на той же странице.
+4. На главной нажмите **Назад** и в «Разделах» выберите **Настройки**. В настройках кнопка **OK** меняет тему («Сейчас читаю», «Полка», «Классика»), длину названий с автопереносом и первый пункт разделов. «Обложка» действует на главную карточку в первых двух темах. Положите рядом с книгой [PBM размером 64 × 96](#pbm), например `Озеро.fb2` и `Озеро.pbm`. Если подходящей картинки нет, появится орнамент.
+5. В разделе «Кнопки» можно поменять местами стрелки и боковые клавиши, изменить направление каждой пары, переставить **OK** и **Назад**. Для возврата к исходной раскладке выберите «Сбросить кнопки» и нажмите **OK**.
+6. В разделе **Настройки → Экран → Очистка** выберите, как часто убирать следы прошлого изображения. Первый кадр обновляется полностью, затем по умолчанию каждый десятый изменившийся кадр, включая меню. В Preview 1 кнопка **OK** переключает варианты по кругу — 10, 15, каждый раз, 5. Если изображение прежнее, экран не обновляется. Команда **Очистить экран** принудительно обновляет весь кадр. В книге нажмите **OK**, затем выберите **Очистить экран**. Меню закроется на той же странице.
 7. Пункт **Экран → Индикатор** по умолчанию показывает напряжение батареи. Если калибровки нет, виден язык. Можно выбрать **Язык** или **Скрыт** для шапки главной и библиотеки.
 
 **Пустая полка.** Стрелками или боковыми кнопками выберите **Обновить библиотеку**, **Настройки** или **Язык** и нажмите **OK**. Для запуска игры на главной нажмите **Назад**, в «Разделах» выберите **Игры** и нажмите **OK**. Играть можно даже без книг и карты.
@@ -71,12 +87,20 @@ The scan skips dotfiles and common system folders. It checks up to 4,096 entries
 
 **Жылдамдық** — әзірлеу нұсқасындағы **Баптаулар → Экран** бөлімінің төртінші тармағы. Әдепкіде **Қалыпты** режимі таңдалады. **Жылдам** режиміне ауысу үшін **OK** түймесін басыңыз. Алдыңғы мәтіннің іздері қалса, **Экранды тазарту** пәрменін таңдаңыз. **Жылдамдық** жолында **OK** түймесін қайта бассаңыз, қалыпты режимге ораласыз. Жылдамдық картада тазарту аралығы мен «Авто» режимінен бөлек сақталады. Мәтін анық көрінуі үшін **Әр 5 кадр** мәнін таңдаңыз. [Good Display](https://www.good-display.com/product/957.html) GDEQ0426T82 панелін қатарынан бес рет жылдам немесе ішінара жаңартқаннан кейін толық тазартуға кеңес береді.
 
+**Әзірлеу нұсқасындағы қуат түймесі.** Ол бүйірдегі қос түйменің үстінде орналасқан.
+
+- **Ұйқы және ояту.** Қысқа бассаңыз, құрылғы ұйқы режиміне өтеді. Экранның төменгі жағында ай белгісі көрінеді. microSD картасын шығармаңыз. Қайта бассаңыз, сол бетке, мәзірге немесе ойынға ораласыз.
+- **Өшіру.** Құрылғы ояу кезде түймені кемінде 1,5 секунд басып тұрып, жіберіңіз. X4 жазуға болатын microSD картасына деректерді сақтап, картаны ажыратады. Сақтау кезінде қате шықса, экранда ескерту қалады. USB арқылы қуат келіп тұрса, X4 терең ұйқы режиміне өтеді.
+- **Қосу.** Экран жаңара бастағанша түймені басып тұрып, жіберіңіз. Басты бет ашылады. Сақталған бетке оралу үшін кітапты ашыңыз.
+
+[Preview 1](../../docs/usb-install.md#x4-preview-басқаруы) нұсқасында басты бетте қысқа бассаңыз, баптаулар ашылады. Ұйқы режиміне өту үшін түймені кемінде 1,5 секунд басып тұрып, жіберіңіз.
+
 1. Құрылғыны қоспай тұрып microSD картасын салыңыз. Қайта іздеу үшін **Баптаулар → Кітапхананы жаңарту** тармағын таңдаңыз. Сөре толса, `/folioink/books/` қалтасындағы кітаптарға басымдық беріледі. Авторды бөлек көрсету үшін файлды `Автор — Атауы.txt` деп атаңыз.
-2. Әдепкіде экран астындағы түймелер солдан оңға қарай **OK**, **Артқа**, **←** және **→** болып орналасқан. Көрсеткілер бір жолға жылжытады. Кітаптар тізімінде **бүйір түймелері** жеті кітаптан тұратын беттерді ауыстырады. Соңғы қысқа беттен оралғанда бастапқы жол сақталады. Кітапты ашу үшін **OK** түймесін басыңыз. Екі жұп түйме де бет аударады. **OK** немесе **Қуат** түймесін қысқа басу арқылы мәтін өлшемін, тілді және әр кітапқа бір бетбелгіні таңдауға болады. Төменгі жолдағы екі жұп жазу түймелердің орналасу ретіне сай келеді. Белсенді емес түйменің жазуы болмайды.
+2. Әдепкіде экран астындағы түймелер солдан оңға қарай **OK**, **Артқа**, **←** және **→** болып орналасқан. Көрсеткілер бір жолға жылжытады. Кітаптар тізімінде **бүйір түймелері** жеті кітаптан тұратын беттерді ауыстырады. Соңғы қысқа беттен оралғанда бастапқы жол сақталады. Кітапты ашу үшін **OK** түймесін басыңыз. Екі жұп түйме де бет аударады. **OK** түймесін қайта басу арқылы мәтін өлшемін, тілді және әр кітапқа бір бетбелгіні таңдауға болады. Төменгі жолдағы екі жұп жазу түймелердің орналасу ретіне сай келеді. Белсенді емес түйменің жазуы болмайды.
 3. Басты бетте **Артқа** түймесі «Бөлімдер» мәзірін ашады. Қайта басқанда бұрынғы жолға ораласыз. Әдепкіде **Артқа → OK** арқылы бос картамен де «Вий. Үшінші қоңырау» ойынын ашуға болады. Оқиғаның бес түрлі соңы бар. Картаға жазу мүмкін болса, ойын автоматты түрде сақталады. Картасыз ойын тек жедел жадта қалады.
-4. Басты бетте **Қуат** түймесін қысқа басыңыз. «Баптаулар» ішінде **OK** арқылы «Оқып жатырмын», «Сөре», «Классика» көріністерін, атау ұзындығын және алғашқы бөлімді таңдаңыз. «Мұқаба» алғашқы екі көріністің негізгі кітабына қолданылады. [64 × 96 PBM](#pbm) файлын кітаптың жанына салыңыз. Мысалы, `Көл.fb2` және `Көл.pbm`. Сурет жарамсыз болса немесе табылмаса, өрнек шығады.
-5. «Түймелер» бөлімінде алдыңғы және бүйір түймелердің қызметін ауыстыруға, әр жұптың бағытын өзгертуге және **OK** мен **Артқа** түймелерін алмастыруға болады. Қалпына келтіру үшін осы бөлімде **Қуат** түймесін қысқа басыңыз. Ұйқыға жіберу үшін қуат түймесін кемінде 1,5 секунд басып тұрып, жіберіңіз. Ояту үшін қайта басыңыз.
-6. **Баптаулар → Экран → Тазарту** бөлімінен алдыңғы кескіннің іздерін қаншалықты жиі тазарту керегін таңдаңыз. Алғашқы кадр толық жаңарады. Әдепкіде өзгерген әр оныншы кадрда экран тазарады. Мәзірдегі өзгерістер де саналады. Preview 1 нұсқасында **OK** арқылы 10, 15, әр жолы және 5 нұсқалары кезекпен ауысады. Кескін өзгермесе, экран жаңармайды. **Экранды тазарту** пәрмені бүкіл экранды жаңартады. Кітапта **OK** немесе **Қуат** түймесін қысқа басып, **Экранды тазарту** пәрменін таңдаңыз. Мәзір жабылып, сол бет ашылады.
+4. Басты бетте **Артқа** түймесін басып, «Бөлімдер» мәзірінен **Баптаулар** тармағын таңдаңыз. «Баптаулар» ішінде **OK** арқылы «Оқып жатырмын», «Сөре», «Классика» көріністерін, атау ұзындығын және алғашқы бөлімді таңдаңыз. «Мұқаба» алғашқы екі көріністің негізгі кітабына қолданылады. [64 × 96 PBM](#pbm) файлын кітаптың жанына салыңыз. Мысалы, `Көл.fb2` және `Көл.pbm`. Сурет жарамсыз болса немесе табылмаса, өрнек шығады.
+5. «Түймелер» бөлімінде алдыңғы және бүйір түймелердің қызметін ауыстыруға, әр жұптың бағытын өзгертуге және **OK** мен **Артқа** түймелерін алмастыруға болады. «Түймелерді қалпына келтіру» тармағын таңдап, **OK** түймесін бассаңыз, бастапқы баптаулар қалпына келеді.
+6. **Баптаулар → Экран → Тазарту** бөлімінен алдыңғы кескіннің іздерін қаншалықты жиі тазарту керегін таңдаңыз. Алғашқы кадр толық жаңарады. Әдепкіде өзгерген әр оныншы кадрда экран тазарады. Мәзірдегі өзгерістер де саналады. Preview 1 нұсқасында **OK** арқылы 10, 15, әр жолы және 5 нұсқалары кезекпен ауысады. Кескін өзгермесе, экран жаңармайды. **Экранды тазарту** пәрмені бүкіл экранды жаңартады. Кітапта **OK** түймесін басып, **Экранды тазарту** пәрменін таңдаңыз. Мәзір жабылып, сол бет ашылады.
 7. **Экран → Индикатор** әдепкіде батарея кернеуін көрсетеді. Калибрлеу қолжетімсіз болса, тіл көрсетіледі. Басты бет пен кітапхананың жоғарғы жолағы үшін **Тіл** немесе **Жасырын** нұсқасын да таңдауға болады.
 
 **Бос сөре.** Көрсеткілермен немесе бүйір түймелерімен **Кітапхананы жаңарту**, **Баптаулар** немесе **Тіл** тармағын таңдап, **OK** түймесін басыңыз. Ойынға кіру үшін басты бетте **Артқа** түймесін басыңыз. «Бөлімдер» мәзірінде **Ойындар** тармағын таңдап, **OK** түймесін басыңыз. Кітап пен карта болмаса да ойнауға болады.
@@ -145,9 +169,16 @@ Run from the repository root with Python 3.10+ and Rust stable. The window needs
 ./scripts/x4-sim
 ./scripts/x4-sim --card "$HOME/Books" --keys back ok --out /tmp/x4-frames --timings
 ./scripts/x4-sim --keys back --frame /tmp/x4-sections.pbm
+./scripts/x4-sim --keys settings sleep wake shutdown wake --out /tmp/x4-power
 ```
 
-Keyboard · **Enter** = OK · **Esc** = Back · **← →** = front arrows · **↑ ↓** = side keys · **P** = short Power.
+Keyboard · **Enter** = OK · **Esc** = Back · **← →** = front arrows · **↑ ↓** = side keys · **S** = Settings from Home · **P** = sleep, wake or start · **O** = shut down.
+
+Use `sleep` and `wake` for the same short press (8). Use `shutdown` (10) while awake, then `wake` for a fresh start. The simulator keeps running. In scripts, `settings` and the older `power` both send the virtual shortcut 7. Only the simulator accepts 8 and 10.
+
+**S** открывает настройки с главной. **P** (`sleep` или `wake`) имитирует короткое нажатие. **O** (`shutdown`) выключает виртуальную читалку. Для запуска с главной нажмите **P**. В сценариях `power` по-прежнему означает `settings` (7). Сон и выключение через USB недоступны.
+
+**S** басты беттен баптауларды ашады. **P** (`sleep` немесе `wake`) қысқа басуды қайталайды. **O** (`shutdown`) виртуалды құрылғыны өшіреді. Басты беттен қайта бастау үшін **P** түймесін басыңыз. Сценарийлердегі `power` бұрынғыдай `settings` (7) пәрменіне сәйкес келеді. USB арқылы ұйқы режиміне өткізуге немесе өшіруге болмайды.
 
 ### USB diagnostics / Диагностика USB / USB диагностикасы
 
@@ -164,7 +195,8 @@ FOLIOINK_X4_DEBUG=1 ./scripts/build-x4
 ./scripts/x4-debug --port /dev/ttyACM0 --timings key back ok
 ./scripts/x4-debug --port /dev/ttyACM0 frame /tmp/x4-game.png
 ./scripts/x4-debug --port /dev/ttyACM0 scenario back frame=/tmp/x4-menu.pbm
-# Start at the top of Settings. Repeat at each speed with the same refresh interval.
+# From Home, open Settings. Repeat at each speed with the same refresh interval.
+./scripts/x4-debug --port /dev/ttyACM0 key settings
 ./scripts/x4-debug --port /dev/ttyACM0 --timings scenario pair=down pair=up
 ```
 
@@ -176,7 +208,7 @@ In the development build, `--timings` also prints pixel bytes sent, transfer tim
 
 **Қос басуды тексеру.** Мәзірде немесе «Барлық кітаптар» бөлімінде `pair=down` пәрмені алғашқы жаңарту кезінде түймені екінші рет басуды имитациялайды. Баптаулардың бірінші жолынан бастаңыз. Қалыпты режимдегі екі `x4-perf` жолының `reader_ms + eink_ms` мәндерін қосып, жылдам режимдегі бір жолдың мәнімен салыстырыңыз. Бірінші қадамда экран толық тазарса, екі режимде де екі жол шығады.
 
-The CLI accepts only `ping`, key presses, direction pairs and explicit frame requests. Each step waits for its own acknowledgement. New 480 × 800 PNG/PBM files are written only after the row count and CRC-32 match. A timeout never repeats a command. The physical key numbers 1–7 are `left right up down ok back power` before remapping.
+The CLI accepts only `ping`, key presses, direction pairs and explicit frame requests. Each step waits for its own acknowledgement. New 480 × 800 PNG/PBM files are written only after the row count and CRC-32 match. A timeout never repeats a command. Keys 1–6 are `left right up down ok back` before remapping. Key 7 (`settings`, also `power`) is a virtual shortcut to Settings from Home. USB cannot put the X4 to sleep or shut it down.
 
 ### PBM
 
@@ -204,11 +236,11 @@ This [X4 wiring reference](https://github.com/open-x4-epaper/sample-firmware#but
 | Front keys | ADC1 GPIO1 | Measured left to right on the tested X4. OK ≈3594, Back ≈2749, left ≈1529, right ≈6. |
 | Side keys | ADC1 GPIO2 | Up ≈2205, down ≈3. Both ladders use raw 12-bit conversions at 12 dB. |
 | Battery | ADC1 GPIO0 | 2:1 divider, average of eight samples with ESP-IDF curve calibration. Reject missing calibration or values outside 2.8–4.4 V. The icon scales linearly over 3.3–4.2 V. |
-| Power | 3, latch 13 | Active low key. Keep latch high. Close the book and unmount the card before deep sleep. |
+| Power | 3, latch 13 | Active low key. Keep the latch high during light sleep. On shutdown, save progress and unmount the card before releasing the latch. Use deep sleep if USB still supplies power. |
 
 The 24 KiB main task serializes Rust and C calls. Two 48,000-byte buffers hold the current 1-bit portrait page and the last successfully displayed frame. In the development build, the driver rotates 8 × 8 tiles through a 1,600-byte DMA buffer for the 800 × 480 panel. It sends the changed window and restores the previous window in controller RAM as needed. The SSD1677 still runs its differential waveform across the panel. Identical frames skip panel traffic unless a manual clear was requested. A full update resets the frame counter and all 375 one-byte area counters used by Auto. After a failed transfer the driver attempts a full redraw. Simulator output alone cannot verify panel polarity or refresh quality.
 
-Buttons are enabled after the first display attempt and require a clean release before input. The task samples every 20 ms and debounces for 40 ms. USB Serial/JTAG logs one front and side ADC pair per stable press. Physical codes 1–7 correspond to left, right, up, down, OK, Back and Power before remapping. Code 9 marks an unrecognized press and never reaches the UI. Releasing Power after a long press sends code 8 for sleep.
+Buttons are enabled after the first display attempt and require a clean release before input. The task samples every 20 ms and debounces for 40 ms. USB Serial/JTAG logs one front and side ADC pair per stable press. Physical codes 1–7 correspond to left, right, up, down, OK, Back and Power before remapping. Code 9 marks an unrecognized press and never reaches the UI. In the development build, releasing Power sends code 8 for light sleep or code 10 for shutdown after at least 1.5 seconds. The wake press must be released before the next key can register.
 
 After the first successful frame and on each manual library scan, the serial log shows only extension counts (TXT, FB2, EPUB, FB2.ZIP including FBZ, other ZIP, XTC including XTCH and XTH), other files, hidden or reserved entries and skipped items or incomplete scans (`cut`). No card paths or book titles are logged. If the scan is limited, the counts describe only the entries examined. A ZIP extension by itself cannot confirm that an archive contains a book.
 

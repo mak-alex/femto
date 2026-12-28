@@ -173,12 +173,18 @@ fn main() -> io::Result<()> {
             r.key(&mut f, key);
         }
         capture(&out, sample.lang, "reading", &f)?;
+        r.standby(&mut f, false);
+        capture(&out, sample.lang, "sleep", &f)?;
+        r.resume(&mut f);
         r.key(&mut f, 5);
         capture(&out, sample.lang, "menu", &f)?;
         for key in [5, 6, 2] {
             r.key(&mut f, key);
         }
         capture(&out, sample.lang, "large", &f)?;
+        r.standby(&mut f, true);
+        capture(&out, sample.lang, "off", &f)?;
+        r.suspend();
         drop(r);
         fs::remove_dir_all(&root)?;
     }

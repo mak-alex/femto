@@ -13,10 +13,17 @@ enum {
 typedef enum {
     KEY_NONE = 0,
     KEY_PREV = 1, KEY_NEXT = 2, KEY_UP = 3, KEY_DOWN = 4,
-    KEY_OK = 5, KEY_BACK = 6, KEY_POWER = 7,
-    KEY_SLEEP = 8, // Handled locally. Never forwarded to Rust.
+    KEY_OK = 5, KEY_BACK = 6,
+    KEY_POWER = 7, // Raw physical level. USB code 7 only opens settings.
+    KEY_SLEEP = 8, // Physical release events stay in the board layer.
     KEY_INVALID = 9,
+    KEY_SHUTDOWN = 10,
 } x4_key_t;
+
+static inline bool x4_power_event(x4_key_t key)
+{
+    return key == KEY_SLEEP || key == KEY_SHUTDOWN;
+}
 
 typedef struct {
     x4_key_t candidate, stable;

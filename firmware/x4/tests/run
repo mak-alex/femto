@@ -2,12 +2,14 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 tmp=$(mktemp -d)
-trap 'rm -f "$tmp/logic" "$tmp/panel" "$tmp/files" "$tmp/debug" "$tmp/navigation"; rmdir "$tmp"' EXIT
+trap 'rm -f "$tmp/logic" "$tmp/panel" "$tmp/files" "$tmp/debug" "$tmp/navigation" "$tmp/power"; rmdir "$tmp"' EXIT
 flags=(-std=gnu17 -O2 -Wall -Wextra -Werror -I main)
 "${CC:-cc}" "${flags[@]}" main/logic.c tests/logic.c -o "$tmp/logic"
 "$tmp/logic"
 "${CC:-cc}" "${flags[@]}" tests/navigation.c -o "$tmp/navigation"
 "$tmp/navigation"
+"${CC:-cc}" "${flags[@]}" tests/power.c -o "$tmp/power"
+"$tmp/power"
 "${CC:-cc}" "${flags[@]}" main/logic.c tests/panel.c -o "$tmp/panel"
 "$tmp/panel"
 "${CC:-cc}" "${flags[@]}" tests/debug.c -o "$tmp/debug"

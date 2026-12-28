@@ -172,7 +172,7 @@ impl Books {
         self.count = 0;
     }
 
-    /// Release the VFS descriptor before unmounting the card or sleeping.
+    /// Release the VFS descriptor before unmounting the card at shutdown.
     /// Each successful progress write is already synced and closed.
     pub fn close(&mut self) {
         self.source.close();

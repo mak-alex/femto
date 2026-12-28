@@ -35,11 +35,10 @@ static inline x4_key_t x4_take_move(QueueHandle_t queue, x4_key_t *first,
         !x4_direction(next) || xQueueReceive(queue, &next, 0) != pdTRUE) {
         return KEY_NONE;
     }
-    // input_task only appends, except when it resets the queue to request
-    // sleep. That reset can occur between peek and receive. An empty queue
-    // above leaves sleep for our next receive. A delivered sleep wins now.
-    if (next == KEY_SLEEP) {
-        *first = KEY_SLEEP;
+    // A power event can replace the queue between peek and receive.
+    // An empty queue above leaves that request for the next receive.
+    if (x4_power_event(next)) {
+        *first = next;
         return KEY_NONE;
     }
     return next;

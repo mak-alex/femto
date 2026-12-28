@@ -152,8 +152,11 @@ pub struct Reader {
     language: usize,
     mounted: bool,
     scanned: bool,
+    stored_settings: Option<u64>,
     settings_failed: bool,
+    game_failed: bool,
     progress_failed: bool,
+    pending_mark: Option<u32>,
 }
 
 impl Default for Reader {
@@ -197,8 +200,11 @@ impl Reader {
             language: 0,
             mounted: false,
             scanned: false,
+            stored_settings: None,
             settings_failed: false,
+            game_failed: false,
             progress_failed: false,
+            pending_mark: None,
         }
     }
 
@@ -223,6 +229,7 @@ impl Reader {
         self.checked_card = false;
         self.preferred = None;
         self.settings_failed = false;
+        self.game_failed = false;
         self.progress_failed = false;
         self.game = Game::new();
         self.scanned = sd_ready && self.books.scan();
@@ -373,13 +380,35 @@ impl Reader {
         self.settings();
     }
 
-    /// Release the SD file before the ESP-IDF task unmounts its filesystem.
-    /// Page turns and bookmarks have already completed their synchronous writes.
+    /// The board handles the power button separately from the remappable keys.
+    /// Retain the live page, file, menu focus and game panel during light sleep.
+    pub fn standby(&mut self, frame: &mut Frame, poweroff: bool) {
+        let reading = matches!(self.screen, Screen::Reading | Screen::BookMenu);
+        if self.scanned {
+            // Turns, bookmarks and game choices are synchronous. Only retry
+            // failed writes. The home progress counter may still need saving.
+            if self.progress_failed && reading {
+                self.persist(self.pending_mark);
+            }
+            if self.game_failed {
+                self.game_failed = !self.books.save_game(&self.game.encode());
+            }
+            if poweroff || reading || self.settings_failed {
+                self.settings();
+            }
+        }
+        self.power_screen(frame, poweroff);
+    }
+
+    /// Light sleep preserves RAM and the mounted volume. Do not rescan the
+    /// card, replay the last key or allocate a second 48 KB frame on wake.
+    pub fn resume(&mut self, frame: &mut Frame) {
+        self.render(frame);
+    }
+
+    /// After standby(true), release the SD file before unmounting the card.
     pub fn suspend(&mut self) {
         self.books.close();
-        if self.scanned {
-            self.settings();
-        }
         self.screen = Screen::Home;
         self.mounted = false;
         self.scanned = false;
@@ -387,7 +416,9 @@ impl Reader {
 
     fn persist(&mut self, mark: Option<u32>) {
         self.progress_failed = !self.books.save(self.page.start, mark);
-        if !self.progress_failed {
+        if self.progress_failed {
+            self.pending_mark = mark;
+        } else {
             self.remember();
         }
     }
@@ -503,8 +534,8 @@ impl Reader {
         }
     }
 
-    /// Front left/right, side up/down, confirm, back, short power. A long
-    /// power press belongs to the platform and never enters the reader.
+    /// Front left/right, side up/down, confirm, back. Key 7 is the virtual
+    /// settings shortcut provided by the simulator and USB debug console.
     pub fn key(&mut self, frame: &mut Frame, key: u8) {
         if !(1..=7).contains(&key) {
             return;
@@ -519,6 +550,7 @@ impl Reader {
     #[cfg(any(test, target_os = "none"))]
     fn can_coalesce(&self) -> bool {
         !self.settings_failed
+            && !self.game_failed
             && !self.progress_failed
             && !self.checked_card
             && !self.clear_pending
@@ -564,7 +596,7 @@ impl Reader {
                 let exit = key == 7 || self.game.input(key);
                 let state = self.game.encode();
                 if previous != state {
-                    self.settings_failed = !self.scanned || !self.books.save_game(&state);
+                    self.game_failed = !self.scanned || !self.books.save_game(&state);
                 }
                 if exit {
                     self.return_to(self.game_parent, Action::Games);
@@ -601,13 +633,7 @@ impl Reader {
                     Screen::BookMenu => self.show(Screen::Reading, 0),
                     Screen::ShelfMenu => self.return_to(self.settings_parent, Action::Settings),
                     Screen::Display => self.return_to(Screen::ShelfMenu, Action::Display),
-                    Screen::Controls => {
-                        if key == 7 {
-                            self.bindings = 0;
-                            self.settings();
-                        }
-                        self.return_to(Screen::ShelfMenu, Action::Controls);
-                    }
+                    Screen::Controls => self.return_to(Screen::ShelfMenu, Action::Controls),
                     _ => self.show(Screen::Home, 0),
                 },
             },
@@ -709,7 +735,31 @@ mod board {
     }
 
     /// # Safety
-    /// Call from the display task once it is idle, before unmounting the card.
+    /// Called by the display task before the last refresh, with DMA idle.
+    #[unsafe(no_mangle)]
+    pub unsafe extern "C" fn folioink_x4_standby(poweroff: bool) {
+        // SAFETY: Same ownership of the initialized display as folioink_x4_key.
+        unsafe {
+            if let Some(display) = DISPLAY.as_mut() {
+                (&mut *ptr::addr_of_mut!(READER)).standby(display, poweroff);
+            }
+        }
+    }
+
+    /// # Safety
+    /// Light sleep must have retained the initialized frame and SD mount.
+    #[unsafe(no_mangle)]
+    pub unsafe extern "C" fn folioink_x4_resume() {
+        // SAFETY: The display task resumes before accepting any new input.
+        unsafe {
+            if let Some(display) = DISPLAY.as_mut() {
+                (&mut *ptr::addr_of_mut!(READER)).resume(display);
+            }
+        }
+    }
+
+    /// # Safety
+    /// Call after standby(true) once the display task is idle, before unmount.
     #[unsafe(no_mangle)]
     pub unsafe extern "C" fn folioink_x4_suspend() {
         // SAFETY: The task serializes access and will call init after waking.

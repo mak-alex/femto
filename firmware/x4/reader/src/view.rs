@@ -38,6 +38,69 @@ impl Reader {
         )
     }
 
+    pub(super) fn power_screen(&self, frame: &mut Frame, poweroff: bool) {
+        let mut d = Canvas(frame);
+        if poweroff {
+            d.clear();
+            d.brand("Xteink X4");
+            d.disc(240, 306, 43, false);
+            d.disc(240, 306, 36, true);
+            d.rect(224, 262, 33, 16, true);
+            d.rect(236, 252, 9, 53, false);
+            d.center(
+                413,
+                TITLE,
+                self.t("Powered off", "Устройство выключено", "Құрылғы өшірулі"),
+            );
+            d.center(
+                476,
+                UI,
+                self.t(
+                    "Hold the power button until",
+                    "Удерживайте кнопку питания,",
+                    "Экран жаңара бастағанша",
+                ),
+            );
+            d.center(
+                511,
+                UI,
+                self.t(
+                    "the screen starts to refresh.",
+                    "пока экран не начнёт обновляться.",
+                    "қуат түймесін басып тұрыңыз.",
+                ),
+            );
+            if self.progress_failed || self.settings_failed || self.game_failed {
+                d.rule(713);
+                d.center(758, CAPTION, self.failed());
+            }
+        } else {
+            // Preserve the book and every line of text. Replace only the
+            // button strip and (in menus) the inactive side-key hints.
+            let top = match self.screen {
+                Screen::Reading => 732,
+                Screen::Home | Screen::Shelf if self.count() != 0 => 732,
+                _ => 700,
+            };
+            d.rect(0, top, 480, 800 - top, true);
+            d.rect(20, 733, 440, 2, false);
+            let title = self.t("Sleep mode", "Спящий режим", "Ұйқы режимі");
+            let x = (480 - TITLE.width(title) - 38) / 2;
+            d.disc(x + 13, 754, 13, false);
+            d.disc(x + 20, 749, 12, true);
+            d.text(x + 38, 765, TITLE, title, false);
+            d.center(
+                790,
+                CAPTION,
+                self.t(
+                    "Press the power button to wake.",
+                    "Чтобы продолжить, нажмите кнопку питания.",
+                    "Ояту үшін қуат түймесін басыңыз.",
+                ),
+            );
+        }
+    }
+
     pub(super) fn render(&mut self, frame: &mut Frame) {
         self.cache_cover();
         let mut d = Canvas(frame);
@@ -52,7 +115,7 @@ impl Reader {
             | Screen::Display => self.options(&mut d),
             Screen::Game => {
                 self.game.draw(&mut d, self.language, self.bindings);
-                if self.settings_failed {
+                if self.game_failed {
                     d.rect(0, 697, 480, 43, true);
                     d.center(725, CAPTION, self.failed());
                 }
@@ -262,9 +325,9 @@ impl Reader {
                 666,
                 CAPTION,
                 self.t(
-                    "You can also tap Power.",
-                    "Ещё можно нажать кнопку питания.",
-                    "Қуат түймесін де қысқа басуға болады.",
+                    "Text size, buttons and display",
+                    "Размер текста, кнопки и экран",
+                    "Мәтін өлшемі, түймелер және экран",
                 ),
             );
         } else if self.checked_card {
@@ -531,12 +594,21 @@ impl Reader {
         }
         if self.screen == Screen::Controls {
             d.center(
-                572,
+                535,
                 CAPTION,
                 self.t(
-                    "Power resets all buttons.",
-                    "Кнопка питания сбросит раскладку.",
-                    "Қуат түймесі баптауды қалпына келтіреді.",
+                    "Press Power to sleep or wake.",
+                    "Кнопка питания усыпляет и будит X4.",
+                    "Ұйықтату не ояту үшін қуат түймесін басыңыз.",
+                ),
+            );
+            d.center(
+                571,
+                CAPTION,
+                self.t(
+                    "Hold for 1.5 s and release to turn off.",
+                    "Для выключения зажмите на 1,5 с и отпустите.",
+                    "Өшіру үшін 1,5 с басып тұрып, жіберіңіз.",
                 ),
             );
         } else if self.screen == Screen::Display {
@@ -621,6 +693,14 @@ impl Reader {
 }
 
 impl Canvas<'_> {
+    fn disc(&mut self, x: usize, y: usize, radius: usize, white: bool) {
+        for row in y - radius..=y + radius {
+            let dy = row.abs_diff(y);
+            let dx = (radius * radius - dy * dy).isqrt();
+            self.rect(x - dx, row, 2 * dx + 1, 1, white);
+        }
+    }
+
     fn action_icon(&mut self, action: Action, y: usize) {
         match action {
             Action::Games => {

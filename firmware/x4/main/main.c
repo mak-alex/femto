@@ -2,13 +2,11 @@
 #include "x4.h"
 #include "driver/sdspi_host.h"
 #include "esp_check.h"
-#include "esp_sleep.h"
 #include "esp_system.h"
 #include "esp_timer.h"
 #include "esp_vfs_fat.h"
 #include "freertos/task.h"
 #include "navigation.h"
-#include "sdmmc_cmd.h"
 #ifdef FOLIOINK_X4_DEBUG
 #include "debug.h"
 #endif
@@ -85,31 +83,6 @@ static bool show_page(int64_t action_start, QueueHandle_t burst)
     return true;
 }
 
-// No outstanding I/O. The power key is active low and has been released.
-static void sleep_reader(bool display_ready)
-{
-    esp_err_t wake = esp_deep_sleep_enable_gpio_wakeup(
-        1ULL << PIN_POWER, ESP_GPIO_WAKEUP_GPIO_LOW);
-    if (wake != ESP_OK) {
-        ESP_LOGE(TAG, "power key wake unavailable: %s", esp_err_to_name(wake));
-        return;
-    }
-    folioink_x4_suspend();
-    if (card) {
-        // IDF may free the card even if VFS unregister reports an error.
-        // In either case, leave it alone until a fresh mount on wake.
-        esp_err_t err = esp_vfs_fat_sdcard_unmount(X4_MOUNT, card);
-        if (err != ESP_OK) {
-            ESP_LOGE(TAG, "cannot unmount SD for sleep: %s", esp_err_to_name(err));
-        }
-        card = NULL;
-    }
-    if (display_ready) ESP_ERROR_CHECK_WITHOUT_ABORT(x4_panel_sleep());
-    ESP_ERROR_CHECK(gpio_hold_en(PIN_LATCH));
-    gpio_deep_sleep_hold_en();
-    esp_deep_sleep_start();
-}
-
 void app_main(void)
 {
     ESP_ERROR_CHECK(pins_start());
@@ -161,8 +134,10 @@ void app_main(void)
 #endif
         x4_key_t next = x4_take_move(queue, &key, display_ready, remote);
         ESP_LOGI(TAG, "key %u", (unsigned)key);
-        if (key == KEY_SLEEP) {
-            sleep_reader(display_ready);
+        if (x4_power_event(key)) {
+            if (remote) continue; // Power control is physical only.
+            display_ready = x4_power_transition(key == KEY_SHUTDOWN, card, show_page);
+            x4_enable_input();
         } else {
             // After a failed retry, the next key must recover the pending
             // frame instead of advancing the UI while the screen is stale.
