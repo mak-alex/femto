@@ -17,10 +17,10 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 ROOT = Path(__file__).resolve().parents[1]
 os.chdir(ROOT)
 OUTPUT = ROOT / "output/headscale-probe.json"
-MIGRATION_ONLY = os.environ.get("FEMTO_HEADSCALE_MIGRATION_ONLY") == "1"
-CLI_ONLY = os.environ.get("FEMTO_HEADSCALE_CLI_ONLY") == "1"
-RUNTIME_ONLY = os.environ.get("FEMTO_HEADSCALE_RUNTIME_ONLY") == "1"
-SIMULATOR_ONLY = os.environ.get("FEMTO_HEADSCALE_SIMULATOR_ONLY") == "1"
+MIGRATION_ONLY = os.environ.get("FOLIOINK_HEADSCALE_MIGRATION_ONLY") == "1"
+CLI_ONLY = os.environ.get("FOLIOINK_HEADSCALE_CLI_ONLY") == "1"
+RUNTIME_ONLY = os.environ.get("FOLIOINK_HEADSCALE_RUNTIME_ONLY") == "1"
+SIMULATOR_ONLY = os.environ.get("FOLIOINK_HEADSCALE_SIMULATOR_ONLY") == "1"
 RUNTIME_OUTPUT = ROOT / "output/headscale-runtime.json"
 if MIGRATION_ONLY:
     (ROOT / "output/headscale-migration.json").unlink(missing_ok=True)
@@ -154,8 +154,8 @@ def independent_tls_peer(folder, coordinator_port, auth, command, local_address,
     def path(name):
         return str(folder / name)
     run(["openssl", "req", "-new", "-newkey", "rsa:2048", "-nodes",
-         "-subj", "/CN=femto-independent-peer.femto.test",
-         "-addext", "subjectAltName=DNS:femto-independent-peer.femto.test",
+         "-subj", "/CN=folioink-independent-peer.folioink.test",
+         "-addext", "subjectAltName=DNS:folioink-independent-peer.folioink.test",
          "-keyout", path("peer.key"), "-out", path("peer.csr")])
     for name, ca in [("peer", "root"), ("untrusted-peer", "wrong")]:
         run(["openssl", "x509", "-req", "-in", path("peer.csr"), "-CA", path(ca + ".pem"),
@@ -214,7 +214,7 @@ def independent_tls_peer(folder, coordinator_port, auth, command, local_address,
                                 if not chunk:
                                     raise RuntimeError("TLS peer closed before HTTP request")
                                 request += chunk
-                            if request != b"GET /fixture HTTP/1.1\r\nHost: femto-independent-peer.femto.test\r\nConnection: close\r\n\r\n":
+                            if request != b"GET /fixture HTTP/1.1\r\nHost: folioink-independent-peer.folioink.test\r\nConnection: close\r\n\r\n":
                                 raise RuntimeError("TLS peer HTTP request mismatch")
                             body = bytes(index % 251 for index in range(65536))
                             stream.sendall(b"HTTP/1.1 200 OK\r\nContent-Length: 65536\r\nConnection: close\r\n\r\n" + body)
@@ -280,7 +280,7 @@ def independent_catalog_peer(folder, coordinator_port, command, local_address, p
                 counts["feed"] += 1
                 feed = json.dumps({"metadata": {"title": "Independent fixture"},
                     "links": [{"rel": "self", "href": "/catalog/feed.json", "type": "application/opds+json"}], "publications": [
-                    {"metadata": {"title": "Fixture book", "identifier": "urn:femto:fixture"}, "links": [
+                    {"metadata": {"title": "Fixture book", "identifier": "urn:folioink:fixture"}, "links": [
                         {"href": "../books/book.epub", "type": "application/epub+zip",
                          "rel": "http://opds-spec.org/acquisition/open-access"}]}]}).encode()
                 self.send_response(200)
@@ -316,7 +316,7 @@ def independent_catalog_peer(folder, coordinator_port, command, local_address, p
         probe = subprocess.Popen([
             "target/debug/examples/headscale-services", f"127.0.0.1:{coordinator_port}",
             str(folder / "root.der"), str(folder / "identity"),
-            f"https://femto-independent-peer.femto.test:{port}/start", str(credentials),
+            f"https://folioink-independent-peer.folioink.test:{port}/start", str(credentials),
             str(output), str(book),
         ] + (["relay"] if relay else []), stdout=subprocess.PIPE, stderr=subprocess.PIPE)
         try:
@@ -367,7 +367,7 @@ def independent_peer(folder, coordinator_port, auth, command, local_address):
                     raise RuntimeError("private userspace Tailscale startup failed")
                 time.sleep(0.05)
             run(cli + ["up", f"--login-server=https://localhost:{coordinator_port}",
-                       "--auth-key=file:" + str(auth), "--hostname=femto-independent-peer",
+                       "--auth-key=file:" + str(auth), "--hostname=folioink-independent-peer",
                        "--accept-dns=false", "--accept-routes=false", "--netfilter-mode=off", "--timeout=20s"],
                 env=environment)
             status = json.loads(run(cli + ["status", "--json"], env=environment).stdout)
@@ -394,7 +394,7 @@ def independent_peer(folder, coordinator_port, auth, command, local_address):
                             payload, source = echo.recvfrom(2048)
                         except socket.timeout:
                             continue
-                        if payload != b"femto independent Tailscale UDP probe" or source[0] != "127.0.0.1":
+                        if payload != b"folioink independent Tailscale UDP probe" or source[0] != "127.0.0.1":
                             raise RuntimeError("DERP peer delivered unexpected echo input")
                         echo.sendto(payload, source)
                         count += 1
@@ -427,7 +427,7 @@ def independent_peer(folder, coordinator_port, auth, command, local_address):
                             payload, source = echo.recvfrom(2048)
                         except socket.timeout:
                             continue
-                        if payload != b"femto independent Tailscale UDP probe" or source[0] != "127.0.0.1":
+                        if payload != b"folioink independent Tailscale UDP probe" or source[0] != "127.0.0.1":
                             raise RuntimeError("independent peer delivered unexpected echo input")
                         echo.sendto(payload, source)
                         count += 1
@@ -459,7 +459,7 @@ def independent_peer(folder, coordinator_port, auth, command, local_address):
                 daemon.wait(timeout=5)
 
 
-with tempfile.TemporaryDirectory(prefix="femto-headscale-") as directory:
+with tempfile.TemporaryDirectory(prefix="folioink-headscale-") as directory:
     folder = Path(directory)
     def path(name):
         return str(folder / name)
@@ -468,7 +468,7 @@ with tempfile.TemporaryDirectory(prefix="femto-headscale-") as directory:
         reservation.bind(("127.0.0.1", 0))
         port = reservation.getsockname()[1]
     run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1",
-         "-subj", "/CN=Femto local test root", "-addext", "basicConstraints=critical,CA:TRUE",
+         "-subj", "/CN=FolioInk local test root", "-addext", "basicConstraints=critical,CA:TRUE",
          "-keyout", path("root.key"), "-out", path("root.pem")])
     run(["openssl", "req", "-new", "-newkey", "rsa:2048", "-nodes", "-subj", "/CN=localhost",
          "-addext", "subjectAltName=DNS:localhost", "-keyout", path("server.key"), "-out", path("server.csr")])
@@ -505,7 +505,7 @@ with tempfile.TemporaryDirectory(prefix="femto-headscale-") as directory:
                             "stun_listen_addr": "127.0.0.1:0", "private_key_path": path("derp.key"),
                             "automatically_add_embedded_derp_region": False}},
         "disable_check_updates": True, "tls_cert_path": path("server.pem"), "tls_key_path": path("server.key"),
-        "dns": {"magic_dns": False, "base_domain": "femto.test", "override_local_dns": False, "nameservers": {"global": []}},
+        "dns": {"magic_dns": False, "base_domain": "folioink.test", "override_local_dns": False, "nameservers": {"global": []}},
         "unix_socket": path("headscale.sock"), "unix_socket_permission": "0700",
         "log": {"level": "warn"},
     }
@@ -525,7 +525,7 @@ with tempfile.TemporaryDirectory(prefix="femto-headscale-") as directory:
                 if time.monotonic() >= until:
                     raise RuntimeError("Headscale startup timed out")
                 time.sleep(0.05)
-            user = json.loads(run(command + ["users", "create", "femto", "--output", "json"]).stdout)
+            user = json.loads(run(command + ["users", "create", "folioink", "--output", "json"]).stdout)
             key = json.loads(run(command + ["preauthkeys", "create", "--user", str(user["id"]), "--reusable", "--output", "json"]).stdout)
             auth = folder / "auth.key"
             auth.write_text(key["key"])

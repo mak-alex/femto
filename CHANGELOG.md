@@ -1,23 +1,31 @@
 # Changelog
 
-This log tracks user-facing changes in the [mak-alex fork](README.md).
+This log tracks user-facing changes in [FolioInk](README.md).
 The starting point is [eikopf/femto at `0abd775`](https://github.com/eikopf/femto/commit/0abd775b998f77c45ace6011b973cb72dee8e83a).
 Earlier work and test reports are in the [upstream history](docs/status.md#upstream-history).
 
-## Unreleased
+## [0.3.0](https://github.com/mak-alex/folioink/releases/tag/v0.3.0) · 2026-12-28
 
-- Browse [OPDS and FolioWake](docs/catalogs.md#on-the-reader) in the reader language. Development builds send `Accept-Language` and prefer matching OPDS 2 titles, author names and navigation labels.
-- Select **Қазақша** in [Settings → Language](docs/navigation.md#language). The reader remembers the choice across restarts. Search by Kazakh genre names and enter Kazakh letters with the KK keyboard. Catalogs, network settings and the hotspot upload page follow the device language.
-- Follow the illustrated Wiki in [English](https://github.com/mak-alex/femto/wiki/EN-Home), [Russian](https://github.com/mak-alex/femto/wiki/Home) or [Kazakh](https://github.com/mak-alex/femto/wiki/KK-Home).
-- Explore the reader, games and [FolioWake](https://mak-alex.github.io/foliowake/#picco) on the [Femto website](https://mak-alex.github.io/femto/) in English, Russian and Kazakh, with localized screens and social previews.
-- Play the development edition of *Viy. The Black Book* in Kazakh, Russian or English. [Change the game language](docs/game-languages.md) without losing a roll or saved progress. Both [workshops](docs/world-builder.md) can edit two translations of the same original, with independent review queues. The v0.2.0 download remains bilingual.
-- Tap a [footnote](docs/navigation.md#quick-footnotes) in FB2, FB2.ZIP, EPUB or OPUB and page through its text without leaving the reading page. Compatible FolioWake servers also supply notes for online chapters.
-- Add a [FolioWake home server](docs/foliowake.md#english) alongside OPDS sources. Browse, search, filter and read text online chapter by chapter as a guest.
-- Pair once with a compatible FolioWake server by checking its certificate fingerprint. The reader remembers the device profile and offers author and series indexes, favorites and offline downloads of EPUB, FB2 and TXT books.
+**FolioInk 0.3.0 + [FolioWake 0.3.9](https://github.com/mak-alex/foliowake/releases/tag/v0.3.9)** · [See the reader](https://mak-alex.github.io/folioink/#foliowake) · [Set up the server](https://mak-alex.github.io/foliowake/#picco) · [Connect them](docs/foliowake.md#english)
 
-## [0.2.0](https://github.com/mak-alex/femto/releases/tag/v0.2.0) · 2026-12-28
+- Choose **OPDS catalogs → Add FolioWake** on trusted home Wi-Fi. Search your folders and ZIP + INPX collection, filter by genre or language, and read text online one chapter at a time as a guest. Guest traffic over HTTP is unencrypted.
+- Check the server’s **FolioInk CA SHA-256** fingerprint and pair over HTTPS to browse authors, series and favorites and save EPUB, FB2 and TXT books for offline reading. Picco does not send positions, bookmarks or notes back to FolioWake.
+- Tap a [footnote](docs/navigation.md#quick-footnotes) in FB2, FB2.ZIP, EPUB, OPUB or a FolioWake chapter. Page through the note without leaving the reading page.
+- Select **Қазақша** in [Settings → Language](docs/navigation.md#language). Enter Kazakh letters with the KK keyboard and search by Kazakh genre names. Catalogs, network settings and the hotspot upload page follow the reader language.
+- Browse [OPDS and FolioWake](docs/catalogs.md#on-the-reader) in the menu language. FolioInk sends `Accept-Language` and prefers matching OPDS 2 titles, author names and navigation labels.
+- Play *Viy. The Black Book* in Kazakh, Russian or English. [Change languages](docs/game-languages.md) without losing a roll or saved progress. Both [workshops](docs/world-builder.md) can edit two translations of the same original with separate review queues.
+- Explore the [website](https://mak-alex.github.io/folioink/) with localized screens, a mobile Picco preview and social cards. Follow the illustrated Wiki in [English](https://github.com/mak-alex/folioink/wiki/EN-Home), [Russian](https://github.com/mak-alex/folioink/wiki/Home) or [Kazakh](https://github.com/mak-alex/folioink/wiki/KK-Home).
 
-First release of the mak-alex fork for the BOOX Picco. The firmware uses four gray levels, Russian on a fresh profile and no Bluetooth. The [release assets](https://github.com/mak-alex/femto/releases/tag/v0.2.0) include the firmware image, its manifest and a separate bilingual *Viy. The Black Book* adventure.
+### Updating Picco
+
+- **FolioInk** is the new name on Picco, in the simulator, in World Builder and on the website. The USB device, `FolioInk-XXXX` hotspot, default network names, command-line tools, Rust packages, environment variables and [server API](docs/foliowake.md#chapter-api) follow the same name.
+- For 0.2.0 and earlier, [install the temporary 0.2.99 image from the card](docs/install.md#updating) before downloading 0.3.0. FolioInk now checks [mak-alex/folioink](https://github.com/mak-alex/folioink/releases/latest) for [Wi-Fi updates](docs/install.md#update-over-wi-fi). This migration and OTA channel still need physical verification.
+- [Back up the card and move your files](docs/install.md#move-your-data) into `/folioink/`. FolioInk uses fresh device settings, service profiles, state journals and caches. Reconfigure Wi-Fi and pair devices again.
+- OTA updates the firmware only. For Kazakh, replace the bilingual campaign with [viy-black-book.fquest](https://github.com/mak-alex/folioink/releases/download/v0.3.0/viy-black-book.fquest) under the same filename in `/folioink/games/`. Keep `/folioink/.saves/`.
+
+## [0.2.0](https://github.com/mak-alex/folioink/releases/tag/v0.2.0) · 2026-12-28
+
+First release of the mak-alex fork for the BOOX Picco. The firmware uses four gray levels, Russian on a fresh profile and no Bluetooth. The [release assets](https://github.com/mak-alex/folioink/releases/tag/v0.2.0) include the firmware image, its manifest and a separate bilingual *Viy. The Black Book* adventure.
 
 ### Reading and the library
 
@@ -46,7 +54,7 @@ First release of the mak-alex fork for the BOOX Picco. The firmware uses four gr
 
 ### Compatibility and upgrades
 
-- The online updater now checks [mak-alex/femto releases](https://github.com/mak-alex/femto/releases/latest). Earlier builds check `eikopf/femto` and require [one manual update](docs/install.md#updating) to switch channels. Start from the [backup procedure](docs/install.md) if the reader still runs stock BOOX software.
+- The online updater now checks [mak-alex/femto releases](https://github.com/mak-alex/folioink/releases/latest). Earlier builds check `eikopf/femto` and require [one manual update](docs/install.md#updating) to switch channels. Start from the [backup procedure](docs/install.md) if the reader still runs stock BOOX software.
 - Picco currently lists up to 512 books and 128 game modules. Allow space for one expanded FB2 archive. Its cache contains readable book text.
 - Keep `femto/.saves/` with the games when moving cards. The engine still plays earlier FQST formats. The editors work with version 3. Changes to translations alone keep existing saves compatible. Changes to the original world can invalidate a save.
-- The [verification summary](docs/status.md#fork-status) distinguishes host checks from tests still needed on Picco.
+- The [verification summary](docs/status.md#folioink-status) distinguishes host checks from tests still needed on Picco.

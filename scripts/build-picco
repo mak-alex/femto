@@ -1,55 +1,55 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
-if [[ "${FEMTO_IDF_SHELL:-}" != 1 ]]; then
+if [[ "${FOLIOINK_IDF_SHELL:-}" != 1 ]]; then
   exec nix-shell nix/firmware.nix --run './scripts/build-picco'
 fi
-femto_root="$(pwd -P)"
-case "${FEMTO_PICCO_GRAYSCALE:-1}" in
-  0) femto_features=(); femto_output="$femto_root/output/picco"; femto_levels=2 ;;
-  1) femto_features=(--features grayscale); femto_output="$femto_root/output/picco-grayscale"; femto_levels=4 ;;
-  *) echo 'FEMTO_PICCO_GRAYSCALE must be 0 or 1' >&2; exit 2 ;;
+folioink_root="$(pwd -P)"
+case "${FOLIOINK_PICCO_GRAYSCALE:-1}" in
+  0) folioink_features=(); folioink_output="$folioink_root/output/picco"; folioink_levels=2 ;;
+  1) folioink_features=(--features grayscale); folioink_output="$folioink_root/output/picco-grayscale"; folioink_levels=4 ;;
+  *) echo 'FOLIOINK_PICCO_GRAYSCALE must be 0 or 1' >&2; exit 2 ;;
 esac
-femto_manifest_features=()
-case "${FEMTO_PICCO_BLUETOOTH:-0}" in
+folioink_manifest_features=()
+case "${FOLIOINK_PICCO_BLUETOOTH:-0}" in
   0) ;;
   1)
-    femto_features+=(--features bluetooth)
-    femto_manifest_features=(--bluetooth)
-    femto_output="$femto_output-bluetooth"
+    folioink_features+=(--features bluetooth)
+    folioink_manifest_features=(--bluetooth)
+    folioink_output="$folioink_output-bluetooth"
     export ESP_IDF_SDKCONFIG_DEFAULTS='sdkconfig.defaults;sdkconfig.bluetooth'
     export ESP_IDF_SDKCONFIG='sdkconfig.bluetooth.generated'
-    export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$femto_root/firmware/picco/target-bluetooth}"
+    export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$folioink_root/firmware/picco/target-bluetooth}"
     ;;
-  *) echo 'FEMTO_PICCO_BLUETOOTH must be 0 or 1' >&2; exit 2 ;;
+  *) echo 'FOLIOINK_PICCO_BLUETOOTH must be 0 or 1' >&2; exit 2 ;;
 esac
-case "${FEMTO_PICCO_RUSSIAN:-0}" in
+case "${FOLIOINK_PICCO_RUSSIAN:-0}" in
   0) ;;
-  1) femto_features+=(--features russian); femto_output="$femto_output-ru" ;;
-  *) echo 'FEMTO_PICCO_RUSSIAN must be 0 or 1' >&2; exit 2 ;;
+  1) folioink_features+=(--features russian); folioink_output="$folioink_output-ru" ;;
+  *) echo 'FOLIOINK_PICCO_RUSSIAN must be 0 or 1' >&2; exit 2 ;;
 esac
-if [[ -n "${FEMTO_PICCO_OUTPUT:-}" ]]; then
-  case "$FEMTO_PICCO_OUTPUT" in
-    /*) femto_output="$FEMTO_PICCO_OUTPUT" ;;
-    *) femto_output="$femto_root/$FEMTO_PICCO_OUTPUT" ;;
+if [[ -n "${FOLIOINK_PICCO_OUTPUT:-}" ]]; then
+  case "$FOLIOINK_PICCO_OUTPUT" in
+    /*) folioink_output="$FOLIOINK_PICCO_OUTPUT" ;;
+    *) folioink_output="$folioink_root/$FOLIOINK_PICCO_OUTPUT" ;;
   esac
 fi
 cd firmware/picco
-femto_target="$(cargo metadata --locked --no-deps --format-version 1 | python -c 'import json,sys; print(json.load(sys.stdin)["target_directory"])')"
-if [[ "${FEMTO_PICCO_BUILD_NAMESPACE:-}" != 1 ]]; then
-  mkdir -p "$femto_target" "$femto_output"
+folioink_target="$(cargo metadata --locked --no-deps --format-version 1 | python -c 'import json,sys; print(json.load(sys.stdin)["target_directory"])')"
+if [[ "${FOLIOINK_PICCO_BUILD_NAMESPACE:-}" != 1 ]]; then
+  mkdir -p "$folioink_target" "$folioink_output"
   exec bwrap --bind / / --dev-bind /dev /dev --tmpfs /tmp \
-    --bind "$femto_root" /tmp/femto-source \
-    --bind "$femto_target" /tmp/femto-target \
-    --bind "$femto_output" /tmp/femto-artifacts \
-    --chdir /tmp/femto-source \
-    --setenv FEMTO_PICCO_BUILD_NAMESPACE 1 \
-    --setenv CARGO_TARGET_DIR /tmp/femto-target \
-    --setenv FEMTO_PICCO_OUTPUT /tmp/femto-artifacts \
+    --bind "$folioink_root" /tmp/folioink-source \
+    --bind "$folioink_target" /tmp/folioink-target \
+    --bind "$folioink_output" /tmp/folioink-artifacts \
+    --chdir /tmp/folioink-source \
+    --setenv FOLIOINK_PICCO_BUILD_NAMESPACE 1 \
+    --setenv CARGO_TARGET_DIR /tmp/folioink-target \
+    --setenv FOLIOINK_PICCO_OUTPUT /tmp/folioink-artifacts \
     --setenv TMPDIR /tmp \
-    /tmp/femto-source/scripts/build-picco
+    /tmp/folioink-source/scripts/build-picco
 fi
-export CARGO_ENCODED_RUSTFLAGS="$(python - "$femto_root" <<'PY'
+export CARGO_ENCODED_RUSTFLAGS="$(python - "$folioink_root" <<'PY'
 import os
 import sys
 import tomllib
@@ -63,15 +63,15 @@ elif "CARGO_TARGET_XTENSA_ESP32S3_ESPIDF_RUSTFLAGS" in os.environ:
 else:
     with open(".cargo/config.toml", "rb") as source:
         flags = tomllib.load(source)["target"]["xtensa-esp32s3-espidf"]["rustflags"]
-flags.append("--remap-path-prefix=" + sys.argv[1] + "=/femto")
+flags.append("--remap-path-prefix=" + sys.argv[1] + "=/folioink")
 print("\x1f".join(flags))
 PY
 )"
-cargo build --release --locked "${femto_features[@]}"
-mkdir -p "$femto_output"
-cp "$femto_target/xtensa-esp32s3-espidf/release/femto-picco" "$femto_output/femto-picco.debug.elf"
-xtensa-esp-elf-objcopy --strip-all "$femto_output/femto-picco.debug.elf" "$femto_output/femto-picco.elf"
+cargo build --release --locked "${folioink_features[@]}"
+mkdir -p "$folioink_output"
+cp "$folioink_target/xtensa-esp32s3-espidf/release/folioink-picco" "$folioink_output/folioink-picco.debug.elf"
+xtensa-esp-elf-objcopy --strip-all "$folioink_output/folioink-picco.debug.elf" "$folioink_output/folioink-picco.elf"
 esptool.py --chip esp32s3 elf2image --flash_mode dio --flash_freq 80m --flash_size 16MB \
-  -o "$femto_output/femto-picco.bin" "$femto_output/femto-picco.elf"
-cd "$femto_root"
-python scripts/picco-image-manifest.py "$femto_output/femto-picco.bin" "$femto_levels" "${femto_manifest_features[@]}"
+  -o "$folioink_output/folioink-picco.bin" "$folioink_output/folioink-picco.elf"
+cd "$folioink_root"
+python scripts/picco-image-manifest.py "$folioink_output/folioink-picco.bin" "$folioink_levels" "${folioink_manifest_features[@]}"

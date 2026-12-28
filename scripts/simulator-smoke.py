@@ -40,14 +40,14 @@ def wait_for(check, process, description):
     raise RuntimeError(f"timeout: {description}")
 
 
-with tempfile.TemporaryDirectory(prefix="femto-simulator-") as directory:
+with tempfile.TemporaryDirectory(prefix="folioink-simulator-") as directory:
     state = Path(directory) / "state.json"
     library = Path(directory) / "books"
     library.mkdir()
     shutil.copyfile("tests/fixtures/sample.epub", library / "sample.epub")
     unopened = library / "unopened.txt"
     unopened.write_text("This book is discovered in the background.")
-    cache = library / ".femto-library-cache.json"
+    cache = library / ".folioink-library-cache.json"
 
     def cached_paths():
         if not cache.exists():
@@ -79,8 +79,8 @@ with tempfile.TemporaryDirectory(prefix="femto-simulator-") as directory:
 
         def start(book=None, wait_ready=True, extra=()):
             book = str(book or library / "sample.epub")
-            process = subprocess.Popen(["target/debug/femto-simulator", book, "--font", "tests/fixtures/DejaVuSerif.ttf", "--fallback-font", "tests/fixtures/DejaVuSans.ttf", "--state", str(state), "--library", str(library), *extra], env=env, stderr=subprocess.PIPE)
-            window = wait_for(lambda: xdo("search", "--name", "^Femto").stdout.strip(), process, "native window")
+            process = subprocess.Popen(["target/debug/folioink-simulator", book, "--font", "tests/fixtures/DejaVuSerif.ttf", "--fallback-font", "tests/fixtures/DejaVuSans.ttf", "--state", str(state), "--library", str(library), *extra], env=env, stderr=subprocess.PIPE)
+            window = wait_for(lambda: xdo("search", "--name", "^FolioInk").stdout.strip(), process, "native window")
             assert xdo("windowfocus", window).returncode == 0
             if wait_ready:
                 word = "стр." if "ru" in extra else "page"
@@ -752,7 +752,7 @@ with tempfile.TemporaryDirectory(prefix="femto-simulator-") as directory:
             downloaded = library / ("book-" + hashlib.sha256(fictionbook).hexdigest() + ".fb2.zip")
             wait_for(lambda: downloaded in cached_paths(), app, "OPDS FB2.ZIP added to library")
             assert downloaded.read_bytes() == fictionbook
-            assert not list(library.glob(".femto-download-*.part"))
+            assert not list(library.glob(".folioink-download-*.part"))
             time.sleep(0.3)
             acquired = reading_frame()
             acquired.save(output / "opds-saved.png")
@@ -780,7 +780,7 @@ with tempfile.TemporaryDirectory(prefix="femto-simulator-") as directory:
             wait_for(downloaded.exists, app, "catalog EPUB publication")
             assert downloaded.read_bytes() == epub
             assert requests == ["/feed", "/book.epub"]
-            assert not list(library.glob(".femto-download-*.part"))
+            assert not list(library.glob(".folioink-download-*.part"))
             assert xdo("key", "q").returncode == 0
             assert app.wait(timeout=10) == 0, app.stderr.read().decode()
         finally:
@@ -806,7 +806,7 @@ with tempfile.TemporaryDirectory(prefix="femto-simulator-") as directory:
         tailnet_thread.start()
         port = tailnet_server.server_address[1]
         config = tailnet_root / "tailnet.json"
-        config.write_text(json.dumps({"version": 1, "host": "control.example", "port": port, "hostname": "femto-test"}))
+        config.write_text(json.dumps({"version": 1, "host": "control.example", "port": port, "hostname": "folioink-test"}))
         config.chmod(0o600)
         try:
             app, window = start(extra=("--tailnet-directory", str(tailnet_root), "--tailnet-endpoint", f"127.0.0.1:{port}"))

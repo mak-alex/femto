@@ -11,7 +11,7 @@ import urllib.request
 
 
 def check(url):
-    subprocess.run(["cargo", "build", "--locked", "-p", "femto", "--features", "desktop", "--bin", "femto-simulator"], check=True)
+    subprocess.run(["cargo", "build", "--locked", "-p", "folioink", "--features", "desktop", "--bin", "folioink-simulator"], check=True)
     username, password = "native-fixture", "isolated-native-password"
     key = hashlib.md5(password.encode()).hexdigest()
 
@@ -33,7 +33,7 @@ def check(url):
             break
         sampled.update(chunk)
     document = sampled.hexdigest()
-    with tempfile.TemporaryDirectory(prefix="femto-kosync-ui-") as folder:
+    with tempfile.TemporaryDirectory(prefix="folioink-kosync-ui-") as folder:
         folder = Path(folder)
         config, state = folder / "kosync.json", folder / "reader.json"
         config.write_text(json.dumps({"server":url,"username":username,"password":password,"device_id":"native-fixture","allow_http":True}))
@@ -63,8 +63,8 @@ def check(url):
                     time.sleep(0.05)
                 raise RuntimeError("timeout: " + description)
 
-            app = subprocess.Popen(["target/debug/femto-simulator",str(book),"--font","tests/fixtures/DejaVuSerif.ttf","--state",str(state),"--kosync-config",str(config)],env=env,stderr=subprocess.PIPE)
-            window = wait(lambda: xdo("search","--name","^Femto"), "window")
+            app = subprocess.Popen(["target/debug/folioink-simulator",str(book),"--font","tests/fixtures/DejaVuSerif.ttf","--state",str(state),"--kosync-config",str(config)],env=env,stderr=subprocess.PIPE)
+            window = wait(lambda: xdo("search","--name","^FolioInk"), "window")
             xdo("windowfocus", window)
             wait(lambda: " - page " in xdo("getwindowname",window), "reader startup")
             xdo("key","--delay","150","Tab",*(["Down"] * 6),"Return",*(["Down"] * 4),"Return")  # This book, KOReader sync.

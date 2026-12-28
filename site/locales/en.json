@@ -1,7 +1,7 @@
 {
-  "socialAlt": "Femto for BOOX Picco, with the reader home screen against a mountain sunset",
-  "title": "Femto for BOOX Picco · Open-source E Ink reader firmware",
-  "description": "Read EPUB, FB2 and TXT on BOOX Picco. Browse OPDS catalogs, sync positions with KOReader and play text adventures with open-source firmware written in Rust.",
+  "socialAlt": "FolioInk for BOOX Picco, with the reader home screen against a mountain sunset",
+  "title": "FolioInk for BOOX Picco · Open-source E Ink reader firmware",
+  "description": "Read EPUB, FB2 and TXT on BOOX Picco. Connect your FolioWake home library, save books offline and play text adventures in English, Russian or Kazakh.",
   "skip": "Skip to content",
   "language": "Language",
   "reader": "Reading",
@@ -11,9 +11,8 @@
   "eyebrow": "Open-source firmware for BOOX Picco",
   "heading": "A whole library.",
   "accent": "In your pocket.",
-  "intro": "Find the next book in a series, pick up where you left off or step into a game. Femto puts books and adventures on the same E Ink screen.",
-  "download": "Get Femto",
-  "more": "Explore the reader",
+  "intro": "Open a book from your card, find the next volume on your FolioWake home server or step into a game. Read and play in English, Russian or Kazakh.",
+  "download": "Get FolioInk",
   "preview": "Simulator screens",
   "previous": "Previous screen",
   "next": "Next screen",
@@ -48,13 +47,12 @@
   "readGuide": "Reading controls",
   "typography": "Text settings",
   "sync": "Sync guide",
-  "dev": "In development",
   "duet": "A home for your books. A reader for the road.",
-  "share": "Connect your folders and ZIP + INPX archives to FolioWake. From Femto, search the home library over Wi-Fi and read a chapter as a guest. Pair once to save a copy to your card for offline reading.",
-  "limits": "The FolioWake source and pop-up footnotes are coming after Femto 0.2.0. Online footnotes and pairing require development builds of both apps.",
+  "share": "Point FolioWake at your folders and ZIP + INPX archives. On Picco, choose OPDS catalogs → Add FolioWake. Read by chapter as a guest, tap a footnote to open it in place or pair over HTTPS to save books for the road.",
+  "limits": "Use trusted Wi-Fi for unencrypted HTTP guest reading. Picco does not send your position, bookmarks or notes back to the server.",
   "folio": "Explore FolioWake",
   "setup": "Connection guide",
-  "catalogAlt": "A paired FolioWake catalog in the Femto simulator",
+  "catalogAlt": "A paired FolioWake catalog in the FolioInk simulator",
   "noteAlt": "A definition opens beside the footnote marker on the page",
   "gameLabel": "Games and World Builder",
   "gameTitle": "Your turn to tell the story",
@@ -63,9 +61,9 @@
   "play": "Get Viy",
   "build": "Open the creator guide",
   "editorAlt": "World Builder with bilingual scene text and a playable preview",
-  "start": "Try Femto",
+  "start": "Try FolioInk",
   "riskTitle": "Experimental firmware",
-  "risk": "Installing Femto replaces the stock reader application. Check your Picco’s partition layout and verify a complete backup before flashing. The restore procedure remains unverified.",
+  "risk": "Installing FolioInk replaces the stock reader application. Check your Picco’s partition layout and verify a complete backup before flashing. The restore procedure remains unverified.",
   "steps": [
     [
       "On your computer",
@@ -78,8 +76,8 @@
       "Installation guide"
     ],
     [
-      "Already running Femto?",
-      "Switch from the original project via SD card. From this fork’s 0.2.0 release onward, check for updates over Wi-Fi.",
+      "Moving from 0.2.0 or earlier?",
+      "Back up the card. Use folioink-setup.bin on the SD card first. The old menu shows 0.2.99. Then download FolioInk 0.3.0 over Wi-Fi. Future updates use Wi-Fi directly.",
       "Update instructions"
     ]
   ],
@@ -88,6 +86,7 @@
   "log": "Changelog",
   "top": "Back to top",
   "downloadAlt": "Download the Viy game module",
-  "versions": "The screenshots show the development build. It adds Kazakh to the reader, Viy and World Builder. The v0.2.0 downloads include English and Russian.",
-  "wiki": "User guide · Wiki"
+  "versions": "The game is a separate download in English, Russian and Kazakh. Copy the .fquest file to /folioink/games/ on the card, replacing any earlier copy under its existing name.",
+  "wiki": "User guide · Wiki",
+  "getServer": "Get FolioWake"
 }

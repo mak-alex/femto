@@ -1,8 +1,8 @@
 CONFIG_IDF_TARGET="esp32s3"
 CONFIG_APP_REPRODUCIBLE_BUILD=y
-# The version identifies femto images to the updater; see src/update.rs.
+# The version identifies folioink images to the updater; see src/update.rs.
 CONFIG_APP_PROJECT_VER_FROM_CONFIG=y
-CONFIG_APP_PROJECT_VER="femto-0.2.0"
+CONFIG_APP_PROJECT_VER="folioink-0.3.0"
 CONFIG_ESPTOOLPY_FLASHSIZE_16MB=y
 CONFIG_ESPTOOLPY_FLASHMODE_DIO=y
 CONFIG_ESPTOOLPY_FLASHFREQ_80M=y
@@ -68,7 +68,7 @@ CONFIG_LWIP_TCP_RECVMBOX_SIZE=32
 # measured, which cost a scan and about seven seconds.
 CONFIG_ESP_PHY_CALIBRATION_AND_DATA_STORAGE=n
 
-# Per-task stack headroom and processor time for `femto tasks`.
+# Per-task stack headroom and processor time for `folioink tasks`.
 CONFIG_FREERTOS_USE_TRACE_FACILITY=y
 CONFIG_FREERTOS_GENERATE_RUN_TIME_STATS=y
 

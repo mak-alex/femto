@@ -15,7 +15,7 @@ function localize() {
     preferred.value=manualLanguage;
     preferred.disabled=false;
     preferred.ariaLabel=tr('Язык интерфейса','Interface language','Интерфейс тілі');
-    preferred.title=tr('Авто следует языку Femto','Auto follows the language of Femto','Авто режимі Femto тіліне бағынады');
+    preferred.title=tr('Авто следует языку FolioInk','Auto follows the language of FolioInk','Авто режимі FolioInk тіліне бағынады');
     document.querySelector('.brand small').textContent=tr('Мастерская','World Builder','Шеберхана');
     $('nav').ariaLabel=tr('Разделы','Sections','Бөлімдер');
     $('list').ariaLabel=tr('Объекты','Entries','Нысандар');
@@ -27,7 +27,7 @@ function localize() {
 }
 preferred.onchange=()=>{
     manualLanguage=preferred.value;
-    try {sessionStorage.setItem('femto-language',manualLanguage)} catch {}
+    try {sessionStorage.setItem('folioink-language',manualLanguage)} catch {}
     localize();
 };
 
@@ -143,7 +143,7 @@ async function rpc(op,payload={},binary=false) {
         delete payload.book.translation_review;
     }
     const body=payload instanceof File?payload:JSON.stringify(payload);
-    const response=await fetch(op,{method:'POST',body,headers:{'X-Femto-Workshop':'1'}});
+    const response=await fetch(op,{method:'POST',body,headers:{'X-FolioInk-Workshop':'1'}});
     if(!response.ok) throw new Error((await response.json()).error||tr('Ошибка редактора','Editor error','Өңдегіш қатесі'));
     return binary?response.blob():response.json();
 }
@@ -168,7 +168,7 @@ function titleBar() {
     const dirty=clean!==current;
     const label=text.display(data.book.title);
     $('heading').replaceChildren(el('b',{},label),el('small',{},tr('FQST 3   ·   ред. ','FQST 3   ·   rev. ','FQST 3   ·   нұс. ')+data.book.revision+'   ·   '+(dirty?tr('Есть изменения','Unsaved changes','Өзгерістер бар'):tr('Исходник','Source','Түпнұсқа'))));
-    document.title=(dirty?'• ':'')+label+' · Femto';
+    document.title=(dirty?'• ':'')+label+' · FolioInk';
     // A change event may fire between mousedown and click. Keep the
     // existing controls connected so the author's first click is handled.
     if($('files').childElementCount) {
@@ -664,7 +664,7 @@ loading(async()=>{
     const prefs=await rpc('language').catch(()=>({language:'ru'}));
     readerLanguage=prefs.language;
     try {
-        const previous=sessionStorage.getItem('femto-language');
+        const previous=sessionStorage.getItem('folioink-language');
         if(['en','ru','kk'].includes(previous)) manualLanguage=previous;
     } catch {}
     localize();

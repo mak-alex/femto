@@ -1,0 +1,42 @@
+[package]
+name = "folioink-reader"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[features]
+esp-idf-sha256 = ["dep:esp-idf-sys"]
+
+[target.'cfg(target_os = "espidf")'.dependencies]
+esp-idf-sys = { version = "=0.38.1", optional = true }
+
+[dependencies]
+folioink-rpg = { path = "../folioink-rpg" }
+folioink-remote = { path = "../folioink-remote" }
+quireink-stardict.workspace = true
+quireink-platform.workspace = true
+epub-stream.workspace = true
+quick-xml = { version = "=0.39.4", default-features = false }
+base64 = "=0.22.1"
+crc32fast = "=1.5.4"
+encoding_rs = "=0.8.35"
+rustybuzz.workspace = true
+yoke.workspace = true
+swash.workspace = true
+unicode-bidi.workspace = true
+unicode-linebreak.workspace = true
+unicode-segmentation.workspace = true
+unicode-script.workspace = true
+unicode-normalization.workspace = true
+hypher.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+thiserror.workspace = true
+png.workspace = true
+zune-jpeg.workspace = true
+
+[target.'cfg(not(target_os = "espidf"))'.dependencies]
+tempfile.workspace = true
+

@@ -17,8 +17,8 @@ compile_error!("Tailnet TLS requires the certificate bundle and certificate date
 pub trait Socket: Read + Write {
     fn authorize(&mut self) -> io::Result<()>;
 }
-impl<D: femto_microlink::application_tcp::Driver> Socket
-    for femto_microlink::application_tcp::Stream<D>
+impl<D: folioink_microlink::application_tcp::Driver> Socket
+    for folioink_microlink::application_tcp::Stream<D>
 {
     fn authorize(&mut self) -> io::Result<()> {
         self.authorize()

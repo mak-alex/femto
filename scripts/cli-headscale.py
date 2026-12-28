@@ -10,7 +10,7 @@ from kosync_cli_fixture import check_tailnet
 
 folder, port = Path(sys.argv[1]), sys.argv[2]
 admin = ["headscale", "--config", str(folder / "config.json")]
-relay_only = os.environ.get("FEMTO_CLI_RELAY_ONLY") == "1"
+relay_only = os.environ.get("FOLIOINK_CLI_RELAY_ONLY") == "1"
 report = Path("output/headscale-cli.json")
 report.unlink(missing_ok=True)
 
@@ -24,7 +24,7 @@ def nodes():
     return json.loads(run(admin + ["nodes", "list", "--output", "json"]).stdout) or []
 
 def command(identity, ca, *extra):
-    return ["target/debug/femto", "tailnet-connect", identity, "--host", "localhost", "--endpoint", f"127.0.0.1:{port}", "--coordinator-ca", ca, "--hostname", "femto-cli-test", *extra]
+    return ["target/debug/folioink", "tailnet-connect", identity, "--host", "localhost", "--endpoint", f"127.0.0.1:{port}", "--coordinator-ca", ca, "--hostname", "folioink-cli-test", *extra]
 
 auth = ["--auth-key-file", folder / "auth.key", "--register-only"]
 wrong = run(command(folder / "wrong-cli", folder / "wrong.der", *auth), success=False)

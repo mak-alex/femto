@@ -37,7 +37,7 @@ export function session({rpc,popup,dialog,load,loading,allowed,issues,project,sa
     function save() {
         const body=JSON.stringify(project().book,null,2)+'\n';
         const href=URL.createObjectURL(new Blob([body],{type:'application/json'}));
-        el('a',{href,download:'femto-world.json'}).click();
+        el('a',{href,download:'folioink-world.json'}).click();
         setTimeout(()=>URL.revokeObjectURL(href),60000);
     }
     const download=()=>btn(tr('Скачать JSON','Download JSON','JSON жүктеу'),save,'save');

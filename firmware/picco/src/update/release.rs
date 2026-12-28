@@ -1,18 +1,18 @@
 //! Picco OTA channel. Restrict every connection here so that the common
 //! HTTP client's redirect handling remains independent of firmware policy.
-use femto_catalog::{deadline::Limit, http};
+use folioink_catalog::{deadline::Limit, http};
 use std::{
     io::{self, Write},
     sync::{Arc, atomic::AtomicBool},
 };
 
-const RELEASES: &str = "https://github.com/mak-alex/femto/releases/";
+const RELEASES: &str = "https://github.com/mak-alex/folioink/releases/";
 // GitHub uses the repository's numeric ID in signed release asset URLs.
 const ASSETS: &str =
     "https://release-assets.githubusercontent.com/github-production-release-asset/1514703273/";
-const IMAGE: &str = "femto-picco.bin";
+const IMAGE: &str = "folioink-picco.bin";
 const SLOT_BYTES: u64 = 0xE7_0000;
-pub(super) const VERSION_PREFIX: &str = "femto-";
+pub(super) const VERSION_PREFIX: &str = "folioink-";
 
 struct Channel<'a, T>(&'a mut T);
 
@@ -61,7 +61,7 @@ pub(super) fn check(transport: &mut impl http::Transport) -> Result<Manifest, St
     let mut bytes = Vec::new();
     http::download_file(
         &mut Channel(transport),
-        &format!("{RELEASES}latest/download/femto-picco.json"),
+        &format!("{RELEASES}latest/download/folioink-picco.json"),
         Limit::SILENCE,
         Arc::new(AtomicBool::new(false)),
         4096,

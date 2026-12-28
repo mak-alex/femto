@@ -27,7 +27,7 @@ def wait_for(check, process, description):
     raise RuntimeError(f"timeout: {description}")
 
 
-with tempfile.TemporaryDirectory(prefix="femto-simulator-") as directory:
+with tempfile.TemporaryDirectory(prefix="folioink-simulator-") as directory:
     state = Path(directory) / "state.json"
     library = Path(directory) / "books"
     library.mkdir()
@@ -53,8 +53,8 @@ with tempfile.TemporaryDirectory(prefix="femto-simulator-") as directory:
             return next(iter(data["books"].values()), None)
 
         def start(book="tests/fixtures/sample.epub", wait_ready=True, extra=()):
-            process = subprocess.Popen(["target/debug/femto-simulator", book, "--font", "tests/fixtures/DejaVuSerif.ttf", "--fallback-font", "tests/fixtures/DejaVuSans.ttf", "--state", str(state), "--library", str(library), *extra], env=env, stderr=subprocess.PIPE)
-            window = wait_for(lambda: xdo("search", "--name", "^Femto").stdout.strip(), process, "native window")
+            process = subprocess.Popen(["target/debug/folioink-simulator", book, "--font", "tests/fixtures/DejaVuSerif.ttf", "--fallback-font", "tests/fixtures/DejaVuSans.ttf", "--state", str(state), "--library", str(library), *extra], env=env, stderr=subprocess.PIPE)
+            window = wait_for(lambda: xdo("search", "--name", "^FolioInk").stdout.strip(), process, "native window")
             assert xdo("windowfocus", window).returncode == 0
             if wait_ready:
                 wait_for(lambda: " - page " in xdo("getwindowname", window).stdout, process, "startup indexing")

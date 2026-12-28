@@ -3,7 +3,7 @@ use esp_idf_svc::{
     sys,
     tls::{EspTls, Socket},
 };
-use femto_catalog::{
+use folioink_catalog::{
     deadline::{Bounded, Budget, Limit},
     http::{self, Stream, Url},
 };
@@ -41,7 +41,7 @@ impl Connection {
         self.inner.into_nonblocking()
     }
 }
-impl femto_microlink::derp::DeadlineIo for Connection {
+impl folioink_microlink::derp::DeadlineIo for Connection {
     fn set_deadline(&mut self, deadline: Instant) {
         self.inner.set_deadline(deadline);
     }

@@ -1,6 +1,6 @@
 //! Only served from an explicitly opened, single-client workshop hotspot.
 //! Assets live in flash. Only the game API can access a card, never by URL.
-use femto_rpg::workshop::web;
+use folioink_rpg::workshop::web;
 use std::{
     io::{self, Read, Write},
     net::TcpStream,
@@ -53,7 +53,7 @@ impl Workshop {
             let slot = match key.to_ascii_lowercase().as_str() {
                 "host" => &mut authority,
                 "origin" => &mut origin,
-                "x-femto-workshop" => &mut marker,
+                "x-folioink-workshop" => &mut marker,
                 "content-length" => &mut len,
                 "transfer-encoding" | "expect" | "content-encoding" => return None,
                 "sec-fetch-site" if !matches!(value.trim(), "same-origin" | "none") => return None,
@@ -255,7 +255,7 @@ mod tests {
             for (op, cancel_at) in [("language", 0), ("publish", 7)] {
                 let body = r#"{"language":"ru"}"#;
                 let request = format!(
-                    "POST {}{op} HTTP/1.1\r\nHost: {host}\r\nOrigin: http://{host}\r\nContent-Length: {}\r\nX-Femto-Workshop: 1\r\n\r\n{body}",
+                    "POST {}{op} HTTP/1.1\r\nHost: {host}\r\nOrigin: http://{host}\r\nContent-Length: {}\r\nX-FolioInk-Workshop: 1\r\n\r\n{body}",
                     editor.prefix,
                     body.len()
                 );
@@ -288,7 +288,7 @@ mod tests {
         let host = "192.168.4.1";
         let url = &editor.prefix;
         let valid = format!(
-            "POST {url}list HTTP/1.1\r\nHost: {host}\r\nOrigin: http://{host}\r\nContent-Length: 2\r\nX-Femto-Workshop: 1"
+            "POST {url}list HTTP/1.1\r\nHost: {host}\r\nOrigin: http://{host}\r\nContent-Length: 2\r\nX-FolioInk-Workshop: 1"
         );
         assert!(matches!(
             editor.route(valid.as_bytes(), host),
@@ -299,12 +299,12 @@ mod tests {
             valid.replace("list", "book"),
             valid.replace("list", "../secret"),
             valid.replace("http://192.168.4.1", "http://invalid"),
-            valid.replace("X-Femto-Workshop", "No-Marker"),
+            valid.replace("X-FolioInk-Workshop", "No-Marker"),
             valid.replace("Length: 2", "Length: 9999999"),
             valid.replace(url, "/"),
             format!("{valid}\r\nContent-Length: 0"),
             format!("{valid}\r\nTransfer-Encoding: chunked"),
-            format!("GET {url}../femto/private HTTP/1.1\r\nHost: {host}"),
+            format!("GET {url}../folioink/private HTTP/1.1\r\nHost: {host}"),
         ] {
             assert!(editor.route(bad.as_bytes(), host).is_none(), "{bad}");
         }

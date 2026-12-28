@@ -1,6 +1,6 @@
 //! Nonblocking device TLS adapter for the shared authorized relay pool.
-use femto_catalog::http::Stream;
-use femto_microlink::relay_pool::Transport;
+use folioink_catalog::http::Stream;
+use folioink_microlink::relay_pool::Transport;
 use std::{
     io,
     sync::{
@@ -96,21 +96,21 @@ impl Transport for Tls {
     }
 }
 
-pub type Pool = femto_microlink::relay_pool::Pool<Tls>;
-pub type AuthorizedConnection = femto_microlink::relay_pool::AuthorizedConnection<Tls>;
+pub type Pool = folioink_microlink::relay_pool::Pool<Tls>;
+pub type AuthorizedConnection = folioink_microlink::relay_pool::AuthorizedConnection<Tls>;
 
 /// Performs blocking setup outside the network-owner lock. The returned
 /// connection must be inserted under that lock before polling or packet release.
 pub fn connect(
-    plan: femto_microlink::network::RelayPlan,
+    plan: folioink_microlink::network::RelayPlan,
     address: std::net::SocketAddr,
-    key: femto_microlink::protocol::key::PrivateKey<femto_microlink::protocol::key::Node>,
+    key: folioink_microlink::protocol::key::PrivateKey<folioink_microlink::protocol::key::Node>,
     timeout: std::time::Duration,
     cancelled: Arc<AtomicBool>,
     now_ms: u64,
-) -> Result<AuthorizedConnection, femto_microlink::relay_pool::Error> {
+) -> Result<AuthorizedConnection, folioink_microlink::relay_pool::Error> {
     if key.public() != plan.local_node() {
-        return Err(femto_microlink::relay_pool::Error::Closed);
+        return Err(folioink_microlink::relay_pool::Error::Closed);
     }
     let session = crate::relay::connect(plan.node(), address, key, timeout, cancelled)?;
     AuthorizedConnection::from_session(session, plan, now_ms)

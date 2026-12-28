@@ -1,13 +1,13 @@
 //! Explicit tailnet identity provisioning in the existing NVS partition.
 use esp_idf_svc::{handle::RawHandle, nvs::EspDefaultNvs, sys};
-use femto_microlink::{
+use folioink_microlink::{
     identity_store::{Backend, IdentityStore, RECORD_LEN},
     protocol::identity::DeviceIdentity,
     rotation::RECORD_LEN as ROTATION_LEN,
 };
 use zeroize::Zeroizing;
 
-const NAMESPACE: &str = "femto_tailnet";
+const NAMESPACE: &str = "folioink_net";
 const KEY: &str = "identity";
 pub type Store = IdentityStore<NvsBackend>;
 

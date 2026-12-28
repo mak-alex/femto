@@ -1,4 +1,4 @@
-"""Exercise the Femto CLI against an isolated official KOReader service."""
+"""Exercise the FolioInk CLI against an isolated official KOReader service."""
 import hashlib
 import json
 import os
@@ -9,12 +9,12 @@ import urllib.request
 
 
 def check(url):
-    subprocess.run(["cargo", "build", "--locked", "-p", "femto", "--bin", "femto"], check=True)
+    subprocess.run(["cargo", "build", "--locked", "-p", "folioink", "--bin", "folioink"], check=True)
     book = Path("tests/fixtures/sample.epub").resolve()
     book_id = hashlib.sha256(book.read_bytes()).hexdigest()
-    username = "femto-cli-fixture-" + str(os.getpid())
+    username = "folioink-cli-fixture-" + str(os.getpid())
     password = "isolated-cli-fixture-password"
-    with tempfile.TemporaryDirectory(prefix="femto-kosync-cli-") as folder:
+    with tempfile.TemporaryDirectory(prefix="folioink-kosync-cli-") as folder:
         folder = Path(folder)
         config = folder / "kosync.json"
         config_data = {"server": url, "username": username, "password": password, "allow_http": True, "device_id": "cli-fixture"}
@@ -25,7 +25,7 @@ def check(url):
         state.write_text(json.dumps({"version":1, "layout":{"width":480,"height":800,"margin":24,"font_size":24,"line_height":1.35},"books":{book_id:{"position":bookmark["location"],"bookmarks":[bookmark],"last_opened":123}}}))
 
         def cli(action, success=True):
-            args = ["target/debug/femto", "kosync", "--config", str(config), action]
+            args = ["target/debug/folioink", "kosync", "--config", str(config), action]
             if action in ("push", "pull", "status"):
                 args += [str(book), "--state", str(state)]
             result = subprocess.run(args, capture_output=True, text=True, timeout=30)

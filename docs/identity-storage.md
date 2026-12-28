@@ -1,6 +1,6 @@
 # Host identity storage
 
-`femto_microlink::store::HostStore` implements `EpochStore` on Unix hosts other than ESP-IDF. `HostStore::open` creates a new identity only when `identity.bin` and the prior lock file are absent. A missing record with an existing lock file is an error. Invalid length, version, checksum, or upstream identity encoding also returns an error. A corrupt or missing established identity is never replaced by fresh keys. An interrupted initial creation that leaves only the lock file requires explicit recovery of the directory.
+`folioink_microlink::store::HostStore` implements `EpochStore` on Unix hosts other than ESP-IDF. `HostStore::open` creates a new identity only when `identity.bin` and the prior lock file are absent. A missing record with an existing lock file is an error. Invalid length, version, checksum, or upstream identity encoding also returns an error. A corrupt or missing established identity is never replaced by fresh keys. An interrupted initial creation that leaves only the lock file requires explicit recovery of the directory.
 
 The store directory is created with mode 0700. Existing directories and files must exclude group and other permissions. Symbolic links and unexpected file types are rejected. The parent must already exist and be trusted. The implementation assumes that other processes running as the same user do not rename or replace store files while the store is open.
 
@@ -8,7 +8,7 @@ The persistent `owner.lock` file has mode 0600. An exclusive advisory lock preve
 
 ## Record and durability
 
-The record contains the eight-byte magic `FEMTOID1`, the pinned upstream identity encoding, an eight-byte big-endian handshake epoch, and a SHA-256 checksum over the preceding bytes. The current total size is 209 bytes. Reads are bounded to one byte above that length to detect trailing data. The checksum detects accidental corruption; it does not authenticate the record against an attacker with filesystem access.
+The record contains the eight-byte magic `FOLIOID1`, the pinned upstream identity encoding, an eight-byte big-endian handshake epoch, and a SHA-256 checksum over the preceding bytes. The current total size is 209 bytes. Reads are bounded to one byte above that length to detect trailing data. The checksum detects accidental corruption; it does not authenticate the record against an attacker with filesystem access.
 
 Identity and epoch are committed together. A private temporary file in the same directory receives the complete record, then file fsync, atomic rename, and directory fsync occur before success is returned. The directory's parent is also synced after initial directory creation. Controlled serialization buffers are zeroized on drop. Private keys are stored as plaintext under Unix access permissions; encrypted storage and secure-element protection are not provided.
 
@@ -22,7 +22,7 @@ Restoring an older valid backup can restore an older epoch. The checksum and adv
 
 Tests verify identity continuity, timestamp monotonicity after reopen with a backwards wall clock, file permissions, exclusive ownership, corruption rejection without replacement, symbolic-link rejection, and write-failure poisoning. A failed rename is injected by replacing the destination with a directory; it is not a physical power-loss test. Linux host checks do not qualify other Unix filesystems, network filesystems, or Picco flash behavior.
 
-The `femto tailnet-identity DIRECTORY` command creates or inspects the record and prints public keys only. It does not reserve handshake timestamps, rotate keys, enroll a node, or contact the coordinator.
+The `folioink tailnet-identity DIRECTORY` command creates or inspects the record and prints public keys only. It does not reserve handshake timestamps, rotate keys, enroll a node, or contact the coordinator.
 
 ## Portable record backend
 
@@ -36,7 +36,7 @@ Host tests inject write failures before and after publication, corrupt every rec
 
 ## Picco NVS adapter
 
-`firmware/picco/src/identity.rs` implements the record backend over the default `nvs` partition with namespace `femto_tailnet` and blob key `identity`. It uses the existing partition table; it does not add a partition or modify boot/recovery metadata. The pinned service wrapper supplies exclusive default-partition ownership while its private handle remains alive. The adapter does not clone or expose that handle. Other code must not bypass this ownership by opening the namespace through raw SDK calls.
+`firmware/picco/src/identity.rs` implements the record backend over the default `nvs` partition with namespace `folioink_net` and blob key `identity`. It uses the existing partition table; it does not add a partition or modify boot/recovery metadata. The pinned service wrapper supplies exclusive default-partition ownership while its private handle remains alive. The adapter does not clone or expose that handle. Other code must not bypass this ownership by opening the namespace through raw SDK calls.
 
 Initialization uses `EspDefaultNvsPartition::take_with(false)`. A full, corrupt, or unsupported NVS partition returns an error without automatic erase. Ordinary open first opens the namespace read-only and requires an existing blob. Explicit provisioning can create the namespace but refuses an existing identity. There is no repair, deletion, migration, or key-replacement operation.
 

@@ -13,8 +13,8 @@
 /output/
 /_site/
 /.direnv/
-.femto-library-cache.json
-..femto-library-cache.json.*.tmp
+.folioink-library-cache.json
+..folioink-library-cache.json.*.tmp
 *.epub
 !tests/fixtures/*.epub
 __pycache__/

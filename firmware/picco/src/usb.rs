@@ -16,30 +16,30 @@ use esp_idf_svc::{
     },
     sys,
 };
-use femto_picco_board::battery::{Charger, Sample};
+use folioink_picco_board::battery::{Charger, Sample};
 use std::time::{Duration, Instant};
 
 unsafe extern "C" {
-    fn femto_storage_prepare();
-    fn femto_storage_take() -> bool;
-    fn femto_storage_finish(status: i32);
-    fn femto_storage_result() -> i32;
-    fn femto_msc_start(card: *mut sys::sdmmc_card_t) -> i32;
-    fn femto_msc_poll() -> i32;
-    fn femto_msc_busy() -> bool;
-    fn femto_msc_stop();
+    fn folioink_storage_prepare();
+    fn folioink_storage_take() -> bool;
+    fn folioink_storage_finish(status: i32);
+    fn folioink_storage_result() -> i32;
+    fn folioink_msc_start(card: *mut sys::sdmmc_card_t) -> i32;
+    fn folioink_msc_poll() -> i32;
+    fn folioink_msc_busy() -> bool;
+    fn folioink_msc_stop();
 }
 
 /// Consume the one-shot request before doing any fallible initialization.
 /// Failure always restarts in reader mode, even if the driver never started.
 pub fn boot() -> Option<Outcome> {
-    if !unsafe { femto_storage_take() } {
-        return Outcome::from_code(unsafe { femto_storage_result() });
+    if !unsafe { folioink_storage_take() } {
+        return Outcome::from_code(unsafe { folioink_storage_result() });
     }
     unsafe { sys::esp_log_level_set(c"*".as_ptr(), sys::esp_log_level_t_ESP_LOG_NONE) };
     let outcome = transfer().unwrap_or(Outcome::StartFailed);
     unsafe {
-        femto_storage_finish(outcome as i32);
+        folioink_storage_finish(outcome as i32);
         sys::esp_restart()
     }
 }
@@ -73,19 +73,19 @@ fn transfer() -> Result<Outcome, String> {
     let mut sample_at = Duration::ZERO;
     // C keeps a pointer to this writable copy only until stop. The HAL
     // driver owning its SD host stays alive throughout. All disk callbacks
-    // are synchronous on this task, serviced by femto_msc_poll.
+    // are synchronous on this task, serviced by folioink_msc_poll.
     let mut card = *driver.card();
-    if unsafe { femto_msc_start(&mut card) } != sys::ESP_OK {
+    if unsafe { folioink_msc_start(&mut card) } != sys::ESP_OK {
         return Ok(Outcome::StartFailed);
     }
     let start = Instant::now();
     let outcome = loop {
-        let status = unsafe { femto_msc_poll() };
+        let status = unsafe { folioink_msc_poll() };
         if !matches!(status, 0 | 1) {
             break Outcome::from_code(status).unwrap_or(Outcome::IoError);
         }
         let elapsed = start.elapsed();
-        if exit.manual(elapsed, key.is_low(), unsafe { femto_msc_busy() }) {
+        if exit.manual(elapsed, key.is_low(), unsafe { folioink_msc_busy() }) {
             break Outcome::Manual;
         }
         if let Some((chip, bus)) = charger.as_mut()
@@ -98,7 +98,7 @@ fn transfer() -> Result<Outcome, String> {
             }
         }
     };
-    unsafe { femto_msc_stop() };
+    unsafe { folioink_msc_stop() };
     drop(driver);
     if outcome == Outcome::Manual {
         let _ = power::wait_for_release();
@@ -160,12 +160,12 @@ pub fn prepare(
 /// Called only after all card owners have been dropped.
 pub fn enter() -> ! {
     unsafe {
-        femto_storage_prepare();
+        folioink_storage_prepare();
         sys::esp_restart()
     }
 }
 
-pub fn warning(outcome: Outcome, lang: femto_reader::ui::Language) -> Option<&'static str> {
+pub fn warning(outcome: Outcome, lang: folioink_reader::ui::Language) -> Option<&'static str> {
     match outcome {
         Outcome::StartFailed => Some(lang.tr3(
             "Ошибка подключения USB",

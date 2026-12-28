@@ -1,0 +1,83 @@
+#!/usr/bin/env python3
+"""Build FolioInk's one-time SD installer for Picco firmware 0.2.0."""
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import tempfile
+
+from picco_image import image_info
+
+
+ROOT = Path(__file__).resolve().parent.parent
+OUTPUT = ROOT / os.environ.get("FOLIOINK_PICCO_OUTPUT", "output/picco-grayscale-ru")
+SETUP = "0.2.99"
+# The installed 0.2.0 reader checks this prefix in the ESP image descriptor.
+# Only the installer needs it. The running application uses the FolioInk OTA channel.
+DESCRIPTOR = "femto-" + SETUP
+
+
+def replace_once(path, old, new):
+    code = path.read_text(encoding="utf-8")
+    if code.count(old) != 1:
+        raise SystemExit(f"Unexpected FolioInk 0.3.0 source in {path}")
+    path.write_text(code.replace(old, new), encoding="utf-8")
+
+
+def prepare(source):
+    # Keep generated SDK config, credentials and build caches out of this copy.
+    ignore = shutil.ignore_patterns("target", "target-bluetooth", ".embuild", "__pycache__",
+                                   "sdkconfig", "sdkconfig.old", "sdkconfig.bluetooth.generated*")
+    for directory in ("crates", "firmware", "nix", "scripts", "tests", "tools", "vendor"):
+        shutil.copytree(ROOT / directory, source / directory, ignore=ignore)
+    for name in ("Cargo.lock", "Cargo.toml", "flake.lock"):
+        shutil.copy2(ROOT / name, source / name)
+
+    picco = source / "firmware/picco"
+    replace_once(picco / "sdkconfig.defaults", 'CONFIG_APP_PROJECT_VER="folioink-0.3.0"',
+                 f'CONFIG_APP_PROJECT_VER="{DESCRIPTOR}"')
+    for manifest in ("Cargo.toml", "Cargo.lock"):
+        package = 'name = "folioink-picco"\nversion = '
+        replace_once(picco / manifest, package + '"0.3.0"', package + f'"{SETUP}"')
+    # Report the application version to the UI and OTA comparator. Leave the
+    # version checks for files on SD and for downloaded images untouched.
+    replace_once(picco / "src/update.rs", """pub fn running() -> String {
+    let description = unsafe { &*sys::esp_app_get_description() };
+    let bytes = description.version.map(|c| c as u8);
+    text(&bytes).into()
+}""", """pub fn running() -> String {
+    concat!("folioink-", env!("CARGO_PKG_VERSION")).into()
+}""")
+
+
+def main():
+    OUTPUT.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix=".setup-", dir=OUTPUT) as directory:
+        stage = Path(directory)
+        source, artifacts = stage / "source", stage / "artifacts"
+        prepare(source)
+        env = dict(os.environ, CARGO_TARGET_DIR=str(stage / "target"),
+                   FOLIOINK_PICCO_OUTPUT=str(artifacts), FOLIOINK_PICCO_GRAYSCALE="1",
+                   FOLIOINK_PICCO_RUSSIAN="1", FOLIOINK_PICCO_BLUETOOTH="0")
+        for key in ("ESP_IDF_SDKCONFIG", "ESP_IDF_SDKCONFIG_DEFAULTS"):
+            env.pop(key, None)
+        subprocess.run(["./scripts/build-picco"], cwd=source, env=env, check=True)
+
+        binary = artifacts / "folioink-picco.bin"
+        image = binary.read_bytes()
+        info = image_info(image, exact=True)
+        manifest = json.loads(binary.with_suffix(".json").read_text())
+        if (image[48:80].split(b"\0", 1)[0] != DESCRIPTOR.encode()
+                or f"folioink-{SETUP}".encode() not in image
+                or info["bytes"] > 0xE70000 or manifest["version"] != DESCRIPTOR
+                or manifest["display_levels"] != 4 or manifest["bluetooth"] is not False
+                or manifest["sha256"] != info["sha256"] or manifest["bytes"] != info["bytes"]):
+            raise SystemExit("Unexpected Picco setup image or manifest")
+        # The release OTA manifest must continue to identify only folioink-picco.bin.
+        binary.replace(OUTPUT / "folioink-setup.bin")
+        print(f"folioink-setup.bin · {info['bytes']} bytes · SHA-256 {info['sha256']}")
+
+
+if __name__ == "__main__":
+    main()

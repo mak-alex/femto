@@ -13,8 +13,8 @@ report = root / "output/kosync-server.json"
 report.parent.mkdir(exist_ok=True)
 report.unlink(missing_ok=True)
 with OfficialServer() as server:
-    env = dict(os.environ, FEMTO_KOSYNC_TEST_URL=server.url)
-    subprocess.run(["cargo", "test", "--locked", "-p", "femto-kosync", "--test", "official_server", "--", "--ignored"], check=True, env=env)
+    env = dict(os.environ, FOLIOINK_KOSYNC_TEST_URL=server.url)
+    subprocess.run(["cargo", "test", "--locked", "-p", "folioink-kosync", "--test", "official_server", "--", "--ignored"], check=True, env=env)
     cli = check_cli(server.url)
     ui = check_ui(server.url)
     report.write_text(json.dumps({

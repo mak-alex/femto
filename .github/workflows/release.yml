@@ -18,10 +18,10 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     env:
-      FEMTO_PICCO_GRAYSCALE: "1"
-      FEMTO_PICCO_RUSSIAN: "1"
-      FEMTO_PICCO_BLUETOOTH: "0"
-      FEMTO_PICCO_OUTPUT: output/picco-grayscale-ru
+      FOLIOINK_PICCO_GRAYSCALE: "1"
+      FOLIOINK_PICCO_RUSSIAN: "1"
+      FOLIOINK_PICCO_BLUETOOTH: "0"
+      FOLIOINK_PICCO_OUTPUT: output/picco-grayscale-ru
     steps:
       - name: Require a version tag
         shell: bash
@@ -49,30 +49,49 @@ jobs:
         run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       - name: Build
         run: ./scripts/build-picco
+      - name: Build the one-time SD installer for readers on 0.2.0
+        if: github.ref == 'refs/tags/v0.3.0'
+        run: ./scripts/build-setup
       - name: Verify the firmware, package Viy and prepare release notes
         shell: bash
         run: |
           set -euo pipefail
-          image="$FEMTO_PICCO_OUTPUT/femto-picco.bin"
-          manifest="$FEMTO_PICCO_OUTPUT/femto-picco.json"
+          image="$FOLIOINK_PICCO_OUTPUT/folioink-picco.bin"
+          manifest="$FOLIOINK_PICCO_OUTPUT/folioink-picco.json"
           sha="$(sha256sum "$image" | cut -d' ' -f1)"
           bytes="$(stat -c %s "$image")"
-          jq -e --arg version "femto-${GITHUB_REF_NAME#v}" --arg sha "$sha" --argjson bytes "$bytes" '
+          jq -e --arg version "folioink-${GITHUB_REF_NAME#v}" --arg sha "$sha" --argjson bytes "$bytes" '
             .version == $version and .sha256 == $sha and .bytes == $bytes and
-            .chip == "esp32s3" and .image == "femto-picco.bin" and
+            .chip == "esp32s3" and .image == "folioink-picco.bin" and
             .display_levels == 4 and .bluetooth == false
           ' "$manifest"
 
-          game="$FEMTO_PICCO_OUTPUT/viy-black-book.fquest"
-          cp "crates/femto-rpg/tests/fixtures/Вий — Чёрная книга.fquest" "$game"
-          python3 -B crates/femto-rpg/examples/viy-v3/build.py "$RUNNER_TEMP/viy.fquest"
+          game="$FOLIOINK_PICCO_OUTPUT/viy-black-book.fquest"
+          cp "crates/folioink-rpg/tests/fixtures/Вий — Чёрная книга.fquest" "$game"
+          python3 -B crates/folioink-rpg/examples/viy-v3/build.py "$RUNNER_TEMP/viy.fquest"
           cmp "$game" "$RUNNER_TEMP/viy.fquest"
 
           notes="docs/releases/$GITHUB_REF_NAME.md"
           if [[ -f "$notes" ]]; then
-            sed -e "s/{{SHA256}}/$sha/g" -e "s/{{BYTES}}/$bytes/g" "$notes" > "$FEMTO_PICCO_OUTPUT/notes.md"
-            test -s "$FEMTO_PICCO_OUTPUT/notes.md"
-          elif [[ "$GITHUB_REF_NAME" == v0.2.0 ]]; then
+            substitutions=(-e "s/{{SHA256}}/$sha/g" -e "s/{{BYTES}}/$bytes/g")
+            if [[ "$GITHUB_REF_NAME" == v0.3.0 ]]; then
+              setup="$FOLIOINK_PICCO_OUTPUT/folioink-setup.bin"
+              test -s "$setup"
+              setup_sha="$(sha256sum "$setup" | cut -d' ' -f1)"
+              setup_bytes="$(stat -c %s "$setup")"
+              test "$setup_sha" != "$sha"
+              grep -Fq '{{SETUP_SHA256}}' "$notes"
+              grep -Fq '{{SETUP_BYTES}}' "$notes"
+              substitutions+=(-e "s/{{SETUP_SHA256}}/$setup_sha/g" -e "s/{{SETUP_BYTES}}/$setup_bytes/g")
+            fi
+            rendered="$FOLIOINK_PICCO_OUTPUT/notes.md"
+            sed "${substitutions[@]}" "$notes" > "$rendered"
+            test -s "$rendered"
+            if grep -Fq '{{' "$rendered"; then
+              echo "Unresolved release placeholders in $notes" >&2
+              exit 1
+            fi
+          elif [[ "$GITHUB_REF_NAME" == v0.2.0 || "$GITHUB_REF_NAME" == v0.3.0 ]]; then
             echo "Missing $notes" >&2
             exit 1
           fi
@@ -86,10 +105,12 @@ jobs:
           # image under a ref that moved during the build.
           git fetch --no-tags --depth=1 origin "$GITHUB_REF"
           test "$(git rev-parse 'FETCH_HEAD^{commit}')" = "$(git rev-parse HEAD)"
-          cd "$FEMTO_PICCO_OUTPUT"
+          cd "$FOLIOINK_PICCO_OUTPUT"
           notes=(--generate-notes)
           if [[ -f notes.md ]]; then notes=(--notes-file notes.md); fi
+          assets=(folioink-picco.bin folioink-picco.json viy-black-book.fquest)
+          if [[ "$GITHUB_REF_NAME" == v0.3.0 ]]; then assets+=(folioink-setup.bin); fi
           gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --draft \
-            --verify-tag --title "Femto ${GITHUB_REF_NAME#v}" "${notes[@]}" \
-            femto-picco.bin femto-picco.json viy-black-book.fquest
+            --verify-tag --title "FolioInk ${GITHUB_REF_NAME#v}" "${notes[@]}" \
+            "${assets[@]}"
           gh release edit "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --draft=false --latest

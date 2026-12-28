@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Build a FAT-friendly FB2.ZIP tree. All sources are opened read-only.
 
-cargo +stable build --release --locked --bin femto
+cargo +stable build --release --locked --bin folioink
 scripts/prepare-fb2-collection.py [~/Documents ~/Downloads]
 The sibling .json report stays off the card. Use --verify to recheck a build.
 """
@@ -16,7 +16,7 @@ import tempfile
 import xml.etree.ElementTree as ET
 import zipfile
 
-MAX_FB2 = 128 * 1024 * 1024  # Femto's per-book uncompressed limit
+MAX_FB2 = 128 * 1024 * 1024  # FolioInk's per-book uncompressed limit
 MAX_PATH = 236  # UTF-8 bytes, leaving room for /sdcard/books/ and NUL
 SUFFIX = ".fb2.zip"
 
@@ -167,7 +167,7 @@ def build(directory, roots):
     return {"books": list(books.values()), "archives_without_fb2": skipped}
 
 
-def verify(directory, report, femto):
+def verify(directory, report, folioink):
     by_path = {b["file"]: b for b in report["books"]}
     if {str(p.relative_to(directory)) for p in directory.rglob("*") if p.is_file()} != set(by_path):
         raise ValueError("collection does not match the report")
@@ -182,7 +182,7 @@ def verify(directory, report, femto):
         sha = digest(path)
         if sha != item.setdefault("zip_sha256", sha):
             raise ValueError(f"archive checksum mismatch: {path}")
-    result = subprocess.run([femto, "library", directory], capture_output=True, check=True)
+    result = subprocess.run([folioink, "library", directory], capture_output=True, check=True)
     if result.stderr:
         raise ValueError(result.stderr.decode())
     scanned = json.loads(result.stdout)
@@ -200,14 +200,14 @@ def main():
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument("roots", type=Path, nargs="*", default=[Path.home() / name for name in ("Documents", "Downloads")])
     cli.add_argument("--output", type=Path, default=Path("output/fb2-collection"))
-    cli.add_argument("--femto", type=Path, default=Path("target/release/femto"))
+    cli.add_argument("--folioink", type=Path, default=Path("target/release/folioink"))
     cli.add_argument("--verify", action="store_true")
     args = cli.parse_args()
     destination = args.output
     report_path = destination.with_name(destination.name + ".json")
     if args.verify:
         report = json.loads(report_path.read_text(encoding="utf-8"))
-        verify(destination, report, args.femto)
+        verify(destination, report, args.folioink)
     else:
         if destination.exists() or report_path.exists():
             cli.error("output already exists, use --verify or specify a new --output")
@@ -215,7 +215,7 @@ def main():
         with tempfile.TemporaryDirectory(dir=destination.parent) as temp:
             folder = Path(temp) / "books"
             report = build(folder, args.roots)
-            verify(folder, report, args.femto)
+            verify(folder, report, args.folioink)
             folder.rename(destination)
     report_path.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 

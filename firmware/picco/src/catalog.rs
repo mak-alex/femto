@@ -1,8 +1,8 @@
-use femto_catalog::{
+use folioink_catalog::{
     BookFormat, Catalog, auth::BasicAuth, browser::Browser, deadline::Limit, foliowake, http,
     search::Search, worker::Worker,
 };
-use femto_reader::ui::{CatalogEvent, CatalogIcon, Language, ReaderUi};
+use folioink_reader::ui::{CatalogEvent, CatalogIcon, Language, ReaderUi};
 use std::{
     fs::File,
     io::{self, Read, Write},
@@ -16,13 +16,13 @@ use std::{
 use zeroize::Zeroizing;
 
 pub enum Output {
-    Feed(Box<femto_catalog::Catalog>),
+    Feed(Box<folioink_catalog::Catalog>),
     Reading(Box<foliowake::ReaderPage>),
     Fingerprint(Box<pairing::Manifest>),
     Connected(Box<pairing::Profile>),
     Book {
-        ready: Box<femto_reader::download::Ready>,
-        budget: femto_catalog::deadline::Budget,
+        ready: Box<folioink_reader::download::Ready>,
+        budget: folioink_catalog::deadline::Budget,
     },
 }
 pub type Jobs = Worker<Output>;
@@ -87,7 +87,7 @@ impl Action {
 /// Only small listings are cached. Back reloads an evicted parent by URL.
 struct Level {
     source: String,
-    feed: Option<femto_catalog::Catalog>,
+    feed: Option<folioink_catalog::Catalog>,
     position: usize,
     complete: bool,
 }
@@ -137,11 +137,11 @@ fn catalog_language(language: Language) -> http::Language {
 
 // The legacy catalog alone has an authentication and routing configuration.
 // Additional public feed URLs contain neither userinfo nor fragments.
-fn valid_url(source: &str) -> Result<femto_catalog::http::Url, String> {
+fn valid_url(source: &str) -> Result<folioink_catalog::http::Url, String> {
     if source.len() > 4096 || source.chars().any(char::is_control) || source.contains('\\') {
         return Err("Invalid catalog URL".into());
     }
-    let url = femto_catalog::http::Url::parse(source).map_err(|_| "Invalid catalog URL")?;
+    let url = folioink_catalog::http::Url::parse(source).map_err(|_| "Invalid catalog URL")?;
     if !matches!(url.scheme(), "http" | "https")
         || url.host_str().is_none()
         || !url.username().is_empty()
@@ -183,7 +183,7 @@ mod sources;
 use sources::{EditAction, Editor};
 
 pub type TransportFactory =
-    Arc<dyn Fn(&[String]) -> io::Result<Box<dyn femto_catalog::http::Transport>> + Send + Sync>;
+    Arc<dyn Fn(&[String]) -> io::Result<Box<dyn folioink_catalog::http::Transport>> + Send + Sync>;
 
 pub struct CatalogMenu {
     origins: Vec<String>,
@@ -286,7 +286,7 @@ impl CatalogMenu {
     }
     #[cfg(test)]
     pub fn load() -> Result<Option<Self>, String> {
-        Self::load_from(Path::new("/sdcard/femto"))
+        Self::load_from(Path::new("/sdcard/folioink"))
     }
     /// The file-based configuration, exercised by host tests; the device
     /// reads its settings from internal storage.
@@ -404,7 +404,7 @@ impl CatalogMenu {
     ) -> Result<Self, String> {
         let mut menu = Self::new(source)?;
         let refs: Vec<_> = origins.iter().map(String::as_str).collect();
-        femto_catalog::routing::Routed::new((), (), &refs)
+        folioink_catalog::routing::Routed::new((), (), &refs)
             .map_err(|_| "Invalid catalog tailnet origins")?;
         menu.origins = origins;
         menu.auth = auth;
@@ -428,7 +428,7 @@ impl CatalogMenu {
             wifi_requested: false,
             source_position: 0,
             configured_active: false,
-            directory: "/sdcard/femto".into(),
+            directory: "/sdcard/folioink".into(),
             auth: None,
             browser: None,
             above: Vec::new(),
@@ -541,8 +541,8 @@ impl CatalogMenu {
         let observed = count.clone();
         let id = worker.submit(Limit::SILENCE, move |budget, cancel| {
             let (transport, auth) = connection.open()?;
-            let mut staged =
-                femto_reader::download::Staged::new(&directory).map_err(std::io::Error::other)?;
+            let mut staged = folioink_reader::download::Staged::new(&directory)
+                .map_err(std::io::Error::other)?;
             http::download_book(
                 &mut http::Localized(transport, language),
                 &source,
@@ -1130,7 +1130,7 @@ impl CatalogMenu {
                         })
                         .map_err(|error| match error {
                             // Names are content hashes: the same book is there.
-                            femto_reader::Error::Io(error)
+                            folioink_reader::Error::Io(error)
                                 if error.kind() == io::ErrorKind::AlreadyExists =>
                             {
                                 tr(
@@ -1185,25 +1185,27 @@ impl CatalogMenu {
                     let _ = self.show(ui);
                 }
                 let message = match (&pending, &error) {
-                    (Pending::Discover, femto_catalog::http::Error::Status(401 | 403 | 404)) => tr(
-                        ui,
-                        "Update FolioWake for pairing",
-                        "Для привязки обновите FolioWake",
-                        "Байланыстыру үшін FolioWake жаңартыңыз",
-                    ),
+                    (Pending::Discover, folioink_catalog::http::Error::Status(401 | 403 | 404)) => {
+                        tr(
+                            ui,
+                            "Update FolioWake for pairing",
+                            "Для привязки обновите FolioWake",
+                            "Байланыстыру үшін FolioWake жаңартыңыз",
+                        )
+                    }
                     (Pending::Connect, _) => tr(
                         ui,
                         "Could not pair with FolioWake",
                         "Не удалось подключить устройство",
                         "FolioWake байланысы орнатылмады",
                     ),
-                    (_, femto_catalog::http::Error::Status(401 | 403)) if paired => tr(
+                    (_, folioink_catalog::http::Error::Status(401 | 403)) if paired => tr(
                         ui,
                         "Reconnect in Manage catalogs",
                         "Повторите привязку в управлении",
                         "Каталогтарды басқаруда қайта қосыңыз",
                     ),
-                    (_, femto_catalog::http::Error::Io(_)) if paired => tr(
+                    (_, folioink_catalog::http::Error::Io(_)) if paired => tr(
                         ui,
                         "Check Wi-Fi and trusted server",
                         "Проверьте Wi-Fi и ключ сервера",
@@ -1260,7 +1262,7 @@ impl CatalogMenu {
     /// The visible rows and the footer must always describe the active actions.
     fn extend(
         &mut self,
-        result: Result<Output, femto_catalog::http::Error>,
+        result: Result<Output, folioink_catalog::http::Error>,
         ui: &mut ReaderUi,
         _page_items: usize,
     ) -> bool {
@@ -1345,10 +1347,10 @@ fn appends_in_order(current: &Catalog, page: &Catalog) -> bool {
 
 fn request_error(
     ui: &ReaderUi,
-    error: &femto_catalog::http::Error,
+    error: &folioink_catalog::http::Error,
     download: bool,
 ) -> &'static str {
-    use femto_catalog::http::Error;
+    use folioink_catalog::http::Error;
     match error {
         Error::Status(401 | 403) => tr(
             ui,
@@ -1422,7 +1424,7 @@ fn request_error(
 fn request_transport(
     factory: Option<&TransportFactory>,
     origins: &[String],
-) -> io::Result<Box<dyn femto_catalog::http::Transport>> {
+) -> io::Result<Box<dyn folioink_catalog::http::Transport>> {
     match factory {
         Some(factory) => factory(origins),
         None if origins.is_empty() => Ok(Box::new(crate::network::Transport)),
@@ -1434,7 +1436,7 @@ fn request_transport(
 }
 
 #[cfg(test)]
-#[path = "../../../crates/femto/tests/support/catalog_network.rs"]
+#[path = "../../../crates/folioink/tests/support/catalog_network.rs"]
 pub(crate) mod test_network;
 
 #[cfg(test)]
@@ -1495,7 +1497,7 @@ mod tests {
     }
     #[test]
     fn network_errors_have_distinct_russian_messages_for_feeds_and_downloads() {
-        use femto_catalog::http::Error;
+        use folioink_catalog::http::Error;
         let mut ui = ReaderUi::default();
         ui.set_language(Language::Russian);
         for (error, expected) in [
@@ -1887,7 +1889,7 @@ mod download_progress_tests {
         let (started, ready) = std::sync::mpsc::channel();
         let id = worker
             .submit(
-                femto_catalog::deadline::Limit::Until(Instant::now() + Duration::from_secs(10)),
+                folioink_catalog::deadline::Limit::Until(Instant::now() + Duration::from_secs(10)),
                 move |_, _| {
                     started.send(()).unwrap();
                     let _ = receive.recv();

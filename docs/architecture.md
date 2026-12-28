@@ -1,6 +1,6 @@
 # Architecture
 
-Femto combines a portable reader, a desktop simulator, and an independently reusable Tailscale client. The BOOX Picco is its first hardware target.
+FolioInk combines a portable reader, a desktop simulator, and an independently reusable Tailscale client. The BOOX Picco is its first hardware target.
 
 ## Design
 
@@ -14,13 +14,13 @@ Catalog downloads use shared LAN and tailnet transport interfaces. The tailnet c
 
 | Component | Responsibility |
 | --- | --- |
-| `femto-reader` | Documents, typography, navigation, library, and persistent state |
-| `femto-catalog` | OPDS acquisition |
-| `femto-kosync` | KOReader progress sync |
-| `femto-microlink` | Reusable Rust Tailscale client |
-| `femto-remote` | Page-turner input and bindings |
-| `femto` | Host CLI and native simulator |
-| `femto-picco-board`, `firmware/picco` | Board support and ESP-IDF integration |
+| `folioink-reader` | Documents, typography, navigation, library, and persistent state |
+| `folioink-catalog` | OPDS acquisition |
+| `folioink-kosync` | KOReader progress sync |
+| `folioink-microlink` | Reusable Rust Tailscale client |
+| `folioink-remote` | Page-turner input and bindings |
+| `folioink` | Host CLI and native simulator |
+| `folioink-picco-board`, `firmware/picco` | Board support and ESP-IDF integration |
 
 Existing Rust libraries supply parsing, shaping, rasterization, and protocol primitives; platform adapters supply storage, networking, display, and input.
 

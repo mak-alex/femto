@@ -17,6 +17,6 @@ for line in output.splitlines():
 assert len(images) == 4
 report = root / "output/koreader-image-vectors.json"
 report.write_text(json.dumps({"engine_revision":"fb4d562a2765c52bff052759112a94a0b05239db", "sha256":hashlib.sha256(book.read_bytes()).hexdigest(), "images":images}, indent=2) + "\n")
-env = dict(os.environ, FEMTO_KOREADER_IMAGE_FIXTURE=str(report))
-subprocess.run(["cargo", "test", "--locked", "-p", "femto-reader", "--test", "koreader_images"], check=True, env=env)
-subprocess.run(["cargo", "test", "--locked", "-p", "femto-reader", "--test", "koreader_images", "--", "--ignored"], check=True, env=env)
+env = dict(os.environ, FOLIOINK_KOREADER_IMAGE_FIXTURE=str(report))
+subprocess.run(["cargo", "test", "--locked", "-p", "folioink-reader", "--test", "koreader_images"], check=True, env=env)
+subprocess.run(["cargo", "test", "--locked", "-p", "folioink-reader", "--test", "koreader_images", "--", "--ignored"], check=True, env=env)

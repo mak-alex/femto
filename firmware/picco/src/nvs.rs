@@ -1,4 +1,4 @@
-//! Device settings in the internal NVS partition, under femto's own namespace.
+//! Device settings in the internal NVS partition, under folioink's own namespace.
 //!
 //! Credentials kept here do not leave the device with the SD card. The
 //! partition is not encrypted: flash encryption is disabled on the Picco, so
@@ -9,7 +9,7 @@ use esp_idf_svc::sys::{self, esp};
 use std::sync::OnceLock;
 use zeroize::Zeroizing;
 
-const NAMESPACE: &str = "femto_cfg";
+const NAMESPACE: &str = "folioink_cfg";
 const MAX_VALUE_BYTES: usize = 4000;
 
 /// The default partition can be taken once per process; every user shares

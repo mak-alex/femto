@@ -2,7 +2,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 if ! command -v python >/dev/null; then
-  printf -v femto_repro_command '%q ' ./scripts/check-picco-repro "$@"
-  exec nix-shell shell.nix --run "$femto_repro_command"
+  printf -v folioink_repro_command '%q ' ./scripts/check-picco-repro "$@"
+  exec nix-shell shell.nix --run "$folioink_repro_command"
 fi
 exec python scripts/picco-repro.py "$@"

@@ -4,11 +4,13 @@ import { createHash } from "node:crypto";
 
 const local = (path) => new URL(path, import.meta.url);
 const out = (path) => local("../_site/" + path);
-const site = "https://mak-alex.github.io/femto/";
-const repo = "https://github.com/mak-alex/femto";
+const site = "https://mak-alex.github.io/folioink/";
+const repo = "https://github.com/mak-alex/folioink";
 const docs = repo + "/blob/main/docs/";
-const version = "0.2.0";
-const release = repo + "/releases/tag/v" + version;
+const version = "0.3.0";
+const serverVersion = "0.3.9";
+const release = repo + "/releases/latest";
+const serverRelease = "https://github.com/mak-alex/foliowake/releases/latest";
 const screens = ["home", "library", "viy", "translations"];
 const revisions = {};
 const languages = {
@@ -35,25 +37,25 @@ function render(locale, raw, frames) {
   const {path, og} = languages[locale];
   const root = path ? "../" : "./";
   const asset = (file) => root + "assets/" + (file.endsWith(".png") ? locale + "/" : "") + file;
-  const wiki = repo + "/wiki/" + (locale === "ru" ? "Home" : locale.toUpperCase() + "-Home");
+  const guide = repo + "/wiki/" + locale.toUpperCase() + "-";
+  const wiki = locale === "ru" ? repo + "/wiki/Home" : guide + "Home";
   const lang = Object.entries(languages);
   const canonical = site + path;
   const folio = "https://mak-alex.github.io/foliowake/" + path + "#picco";
-  const manual = docs + "foliowake.md#" + ({ru: "русский", en: "english", kk: "қазақша"})[locale];
   const t = JSON.parse(JSON.stringify(raw, (_, v) => typeof v === "string" ? escape(v) : v));
   const a = (href, text, glyph = "link") => `<a class="text-link" href="${href}">${text}${icon(glyph)}</a>`;
   const image = (name, alt) => `<a class="capture" href="${asset(name + ".png")}"><img loading="lazy" width="480" height="800" src="${asset(name + ".png")}" alt="${alt}"></a>`;
-  const brand = `<a class="brand" href="#top"><img src="${asset("logo.svg")}" width="36" height="36" alt="">Femto</a>`;
+  const brand = `<a class="brand" href="#top"><img src="${asset("logo.svg")}" width="36" height="36" alt="">FolioInk</a>`;
   const schema = {
     "@context": "https://schema.org", "@type": "SoftwareSourceCode",
-    name: "Femto", url: canonical, description: raw.description, inLanguage: locale,
+    name: "FolioInk", url: canonical, description: raw.description, inLanguage: locale,
     codeRepository: repo, programmingLanguage: "Rust", license: repo + "/blob/main/LICENSE",
     targetProduct: { "@type": "Product", name: "BOOX Picco" },
   };
   // The four small Picco frames travel with the page. The first remains visible without JS.
   const visual = screens.map((name, index) => `<img data-view="${name}" data-label="${t.screens[index]}" width="480" height="800" src="data:image/png;base64,${frames[name]}" alt="${t.alts[index]}"${index ? " hidden" : ' fetchpriority="high"'}>`).join("\n");
   const tools = ["navigation.md#reading-controls", "typography.md#text-style", "koreader-sync.md"];
-  const guides = [docs + "development.md#reader-and-simulator", docs + "install.md", docs + "install.md#updating"];
+  const guides = [docs + "development.md#reader-and-simulator", guide + "Installation", guide + "Installation"];
   return `<!doctype html>
 <html lang="${locale}" id="top">
 <head>
@@ -66,7 +68,7 @@ function render(locale, raw, frames) {
   ${lang.map(([code, value]) => `<link rel="alternate" hreflang="${code}" href="${site + value.path}">`).join("\n  ")}
   <link rel="alternate" hreflang="x-default" href="${site}">
   <meta property="og:type" content="website">
-  <meta property="og:site_name" content="Femto">
+  <meta property="og:site_name" content="FolioInk">
   <meta property="og:locale" content="${og}">
   <meta property="og:url" content="${canonical}">
   <meta property="og:title" content="${t.title}">
@@ -111,7 +113,7 @@ function render(locale, raw, frames) {
         <p class="intro">${t.intro}</p>
         <div class="actions">
           <a class="button" href="#install">${icon("down")}${t.download}</a>
-          ${a("#reader",t.more)}
+          ${a("#foliowake","FolioInk + FolioWake")}
         </div>
       </div>
       <figure class="showcase" aria-label="${t.preview}">
@@ -139,13 +141,14 @@ function render(locale, raw, frames) {
   <section id="foliowake">
     <div class="container block spread">
       <div class="prose">
-        <p class="eyebrow">Femto + FolioWake · ${t.dev}</p>
+        <p class="eyebrow">FolioInk ${version} + FolioWake ${serverVersion}</p>
         <h2>${t.duet}</h2>
         <p>${t.share}</p>
         <p class="limits">${t.limits}</p>
         <div class="actions">
           <a class="button" href="${folio}">${t.folio}${icon("out")}</a>
-          ${a(manual,t.setup)}
+          ${a(guide + "FolioWake",t.setup)}
+          ${a(serverRelease,t.getServer,"down")}
         </div>
       </div>
       <div class="pair">
@@ -163,8 +166,8 @@ function render(locale, raw, frames) {
         <p>${t.editor}</p>
         <p class="limits">${t.versions}</p>
         <div class="actions">
-          <a class="button" href="${repo}/releases/download/v${version}/viy-black-book.fquest" title="${t.downloadAlt}">${icon("down")}${t.play}</a>
-          ${a(docs+"world-builder.md",t.build)}
+          <a class="button" href="${release}/download/viy-black-book.fquest" title="${t.downloadAlt}">${icon("down")}${t.play}</a>
+          ${a(guide + "Workshop",t.build)}
         </div>
       </div>
       <div class="builder">
@@ -192,7 +195,7 @@ function render(locale, raw, frames) {
     <p>${t.credits} <a href="https://github.com/eikopf/femto">eikopf/femto</a></p>
     <a href="${wiki}">${t.wiki}</a>
     <a href="${repo}/blob/main/CHANGELOG.md">${t.log}</a>
-    <a href="${repo}">Femto · GitHub</a>
+    <a href="${repo}">FolioInk · GitHub</a>
     <a href="https://github.com/mak-alex/foliowake">FolioWake · GitHub</a>
     <a href="#top">${t.top}${icon("up")}</a>
   </div>

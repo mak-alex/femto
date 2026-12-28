@@ -1,8 +1,8 @@
-# Игры Femto. «Вий. Чёрная книга»
+# Игры FolioInk. «Вий. Чёрная книга»
 
 ## Как начать
 
-**На Picco.** Скачай [viy-black-book.fquest](https://github.com/mak-alex/femto/releases/download/v0.2.0/viy-black-book.fquest) и скопируй в `/femto/games/` на карте. Если «Вий. Чёрная книга» уже установлен, замени файл под прежним именем. Два файла с одинаковым кодом игры и номером редакции конфликтуют. Сохрани папку `/femto/.saves/` с прохождениями. После безопасного извлечения накопителя открой **Главная → Игры**. Обновление прошивки по Wi-Fi не обновляет игры на карте.
+**На Picco.** Скачай [viy-black-book.fquest](https://github.com/mak-alex/folioink/releases/download/v0.3.0/viy-black-book.fquest) и скопируй в `/folioink/games/` на карте. Если «Вий. Чёрная книга» уже установлен, замени файл под прежним именем. Два файла с одинаковым кодом игры и номером редакции конфликтуют. Сохрани папку `/folioink/.saves/` с прохождениями. После безопасного извлечения накопителя открой **Главная → Игры**. Обновление прошивки по Wi-Fi не обновляет игры на карте.
 
 **На компьютере.** В графической сессии из корня репозитория запусти
 
@@ -37,7 +37,7 @@
 - `output/viy-v3/games/Вий — Чёрная книга.fquest` содержит весь мир и иллюстрации. Копируй его целиком.
 - `output/viy-v3/.saves/` хранит две чередующиеся записи партии. При копировании прогресса переноси всю папку. Два окна с одной библиотекой используют эти же записи.
 - `output/viy-v3/reader.json` хранит состояние симулятора.
-- [Короткий «Вий»](../crates/femto-rpg/examples/viy/Вий.json) формата 1 и [кампания](../crates/femto-rpg/examples/viy-mud/Вий%20—%20Три%20ночи.json) формата 2 имеют разные идентификаторы. Их можно положить на одну полку.
+- [Короткий «Вий»](../crates/folioink-rpg/examples/viy/Вий.json) формата 1 и [кампания](../crates/folioink-rpg/examples/viy-mud/Вий%20—%20Три%20ночи.json) формата 2 имеют разные идентификаторы. Их можно положить на одну полку.
 
 ## Мастерская на читалке
 
@@ -47,7 +47,7 @@
 
 1. Выбери **Новая кампания**, чтобы получить готовый пример с двумя локациями, или нажми на установленную игру формата FQST 3. Исходный файл и его прохождение останутся на месте.
 2. В **Об игре** можно поменять автора и название. Открой **Локации** и нажми на место, чтобы изменить его описание и действия. **Новая локация** соединит два места в обе стороны. **Переходы** меняют только пути из текущей локации. Новый житель появится здесь же. Чтобы действие завершало историю, выбери **Успех → После действия** и укажи финал.
-3. В сборке для разработки строка **Язык перевода** в конце списка разделов кампании переключает два словаря. Кнопка **Текст · RU**, **Текст · EN** или **Текст · KK** вверху справа переключает оригинал и выбранный перевод для просмотра и пробной партии. В v0.2.0 доступны русский и английский. Нажми на текстовое поле, чтобы увидеть оригинал рядом с переводом. У каждой карточки своя раскладка клавиатуры. Числа и связи общие для всех языков.
+3. В FolioInk 0.3.0 строка **Язык перевода** в конце списка разделов кампании переключает два словаря. Кнопка **Текст · RU**, **Текст · EN** или **Текст · KK** вверху справа переключает оригинал и выбранный перевод для просмотра и пробной партии. Нажми на текстовое поле, чтобы увидеть оригинал рядом с переводом. У каждой карточки своя раскладка клавиатуры. Числа и связи общие для всех языков.
 4. **Проверить** собирает временный файл и читает его тем же движком, что и обычную игру. Так можно выявить неверные параметры и ссылки. Проверка не гарантирует достижимость всех финалов.
 5. **Играть** открывает пробную партию на редактируемом языке. На экране выбора героя можно сменить язык. Выход из пробной партии через **Назад** возвращает к правкам. Пробные сохранения удаляются.
 6. **На полку** проверяет проект и добавляет самостоятельный файл в `games/`. Сохранённые копии отмечены плашкой **Копия** с номером. Для дальнейших изменений снова открой нужную версию из Мастерской.
@@ -68,11 +68,11 @@
 
 Открой [Мастерскую миров](world-builder.md) командой `./scripts/world-builder`. Она откроет пример «Чёрной книги». Чтобы загрузить распакованный модуль, передай путь к файлу JSON, рядом с которым лежит папка `art`.
 
-[Источник кампании](../crates/femto-rpg/examples/viy-v3/build.py) объединяет старый мир с новыми правилами и иллюстрациями. Для редактирования разверни полную версию в отдельном каталоге. После первого шага достаточно менять JSON и вызывать упаковщик.
+[Источник кампании](../crates/folioink-rpg/examples/viy-v3/build.py) объединяет старый мир с новыми правилами и иллюстрациями. Для редактирования разверни полную версию в отдельном каталоге. После первого шага достаточно менять JSON и вызывать упаковщик.
 
 ```sh
-python3 -B crates/femto-rpg/examples/viy-v3/build.py output/story/example.fquest --json output/story/world.json
-python3 -B crates/femto-rpg/pack.py output/story/world.json output/story/library/games/story.fquest
+python3 -B crates/folioink-rpg/examples/viy-v3/build.py output/story/example.fquest --json output/story/world.json
+python3 -B crates/folioink-rpg/pack.py output/story/world.json output/story/library/games/story.fquest
 ./scripts/run-simulator --games --library output/story/library --state output/story/reader.json
 ```
 
@@ -82,7 +82,7 @@ python3 -B crates/femto-rpg/pack.py output/story/world.json output/story/library
 
 ### Жители и события
 
-В [примерах из села](../crates/femto-rpg/examples/viy-v3/village.py) видны все типы правил. В `world.living` разделы необязательны.
+В [примерах из села](../crates/folioink-rpg/examples/viy-v3/village.py) видны все типы правил. В `world.living` разделы необязательны.
 
 | Поле | Правила |
 |---|---|
@@ -104,18 +104,18 @@ python3 -B crates/femto-rpg/pack.py output/story/world.json output/story/library
 ### Проверка третьей версии
 
 ```sh
-cargo +stable run --locked -p femto-rpg --example play -- \
-  'crates/femto-rpg/tests/fixtures/Вий — Чёрная книга.fquest' bursak 1 Выслушать :journal Записная Слухи
-cargo +stable run --release --locked -p femto-rpg --example check_viy -- 1000
+cargo +stable run --locked -p folioink-rpg --example play -- \
+  'crates/folioink-rpg/tests/fixtures/Вий — Чёрная книга.fquest' bursak 1 Выслушать :journal Записная Слухи
+cargo +stable run --release --locked -p folioink-rpg --example check_viy -- 1000
 ```
 
 Вторая команда играет 1000 партий за каждую роль. Проверяются подвижные улики, обходные пути, правильность обвинения и возобновление с диска. Это проверка достижимости по известной стратегии. После количества можно передать путь к пакету, затем сдвиг начальной последовательности. Все проверки работают с временными сохранениями.
 
-Для проверки [всех 20 развязок](../crates/femto-rpg/examples/viy-v3/check_routes.py) собери пример `play` и попроси его загрузить финалы с диска. Маршруты раскрывают сюжет.
+Для проверки [всех 20 развязок](../crates/folioink-rpg/examples/viy-v3/check_routes.py) собери пример `play` и попроси его загрузить финалы с диска. Маршруты раскрывают сюжет.
 
 ```sh
-cargo +stable build --locked -p femto-rpg --example play
-python3 -B crates/femto-rpg/examples/viy-v3/check_routes.py
+cargo +stable build --locked -p folioink-rpg --example play
+python3 -B crates/folioink-rpg/examples/viy-v3/check_routes.py
 ```
 
 ## Свой модуль v2
@@ -124,14 +124,14 @@ python3 -B crates/femto-rpg/examples/viy-v3/check_routes.py
 
 ```sh
 mkdir -p output/story
-cp 'crates/femto-rpg/examples/viy-mud/Вий — Три ночи.json' output/story/world.json
-cp -R crates/femto-rpg/examples/viy-mud/art output/story/
+cp 'crates/folioink-rpg/examples/viy-mud/Вий — Три ночи.json' output/story/world.json
+cp -R crates/folioink-rpg/examples/viy-mud/art output/story/
 ```
 
 Поменяй в `output/story/world.json` поля `id`, `title`, `author` и `blurb`. Для идентификатора подойдут строчные латинские буквы, цифры, дефис и подчёркивание, всего от 1 до 32 символов. Выбери, например, `my-first-world`. После правок собери пакет и открой полку.
 
 ```sh
-python3 crates/femto-rpg/pack.py output/story/world.json output/story/library/games/story.fquest
+python3 crates/folioink-rpg/pack.py output/story/world.json output/story/library/games/story.fquest
 ./scripts/run-simulator --games --library output/story/library --state output/story/reader.json
 ```
 
@@ -190,16 +190,16 @@ python3 crates/femto-rpg/pack.py output/story/world.json output/story/library/ga
 Пример `play` запускает временную копию модуля. Укажи файл, идентификатор роли, зерно случайности и действия по номеру с единицы или уникальному началу подписи. Можно передать каталог библиотеки с одной кампанией. В конце программа печатает текущие варианты.
 
 ```sh
-cargo +stable run --locked -p femto-rpg --example play -- \
-  'crates/femto-rpg/tests/fixtures/Вий — Три ночи.fquest' bursak 1 \
+cargo +stable run --locked -p folioink-rpg --example play -- \
+  'crates/folioink-rpg/tests/fixtures/Вий — Три ночи.fquest' bursak 1 \
   'Выслушать' :travel 'Старая церковь' 'Ждать до сумерек' 'Обвести' :reload
 ```
 
 Переходы между меню доступны через `:room`, `:travel`, `:talk`, `:trade`, `:bag`, `:journal`, `:map`, `:back`. Команда `:log` показывает последние шесть событий. Команды `:1`, `:2`, `:3` вкладывают очко в навык. Результаты бросков подтверждаются автоматически. Команда `:reload` заново открывает партию с диска.
 
-Для проверки всех финалов «Трёх ночей» выполни следующие команды. [Маршруты](../crates/femto-rpg/examples/viy-mud/check_routes.py) раскрывают сюжет. Каждый из них восстанавливает финал из сохранения.
+Для проверки всех финалов «Трёх ночей» выполни следующие команды. [Маршруты](../crates/folioink-rpg/examples/viy-mud/check_routes.py) раскрывают сюжет. Каждый из них восстанавливает финал из сохранения.
 
 ```sh
-cargo +stable build --locked -p femto-rpg --example play
-python3 crates/femto-rpg/examples/viy-mud/check_routes.py
+cargo +stable build --locked -p folioink-rpg --example play
+python3 crates/folioink-rpg/examples/viy-mud/check_routes.py
 ```

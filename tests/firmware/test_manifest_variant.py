@@ -12,7 +12,7 @@ from test_update_plan import ROOT, backup, image, planner
 class ManifestVariantTests(unittest.TestCase):
     def test_all_variants_preserve_image_hash_and_offline_planner(self):
         with tempfile.TemporaryDirectory() as directory:
-            path = Path(directory) / "femto-picco.bin"
+            path = Path(directory) / "folioink-picco.bin"
             candidate = image()
             path.write_bytes(candidate)
             original = bytes(backup())

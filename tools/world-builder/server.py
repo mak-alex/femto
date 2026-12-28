@@ -17,7 +17,7 @@ import zipfile
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
-RPG = ROOT / "crates/femto-rpg"
+RPG = ROOT / "crates/folioink-rpg"
 sys.path.insert(0, str(RPG))
 import pack
 
@@ -46,7 +46,7 @@ def reader_language(profiles):
 
 
 def compile_engine():
-    result = subprocess.run(["cargo", "+stable", "build", "--offline", "--locked", "-p", "femto-rpg",
+    result = subprocess.run(["cargo", "+stable", "build", "--offline", "--locked", "-p", "folioink-rpg",
                              "--example", "builder", "--message-format=json-render-diagnostics"],
                             cwd=ROOT, check=True, text=True, stdout=subprocess.PIPE)
     for line in result.stdout.splitlines():
@@ -264,7 +264,7 @@ class Handler(BaseHTTPRequestHandler):
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Редактор приключений Femto")
+    parser = argparse.ArgumentParser(description="Редактор приключений FolioInk")
     parser.add_argument("source", type=Path, nargs="?", help="Исходник JSON с соседней папкой art")
     parser.add_argument("--no-open", action="store_true", help="Только вывести адрес")
     parser.add_argument("--state", type=Path, help="Профиль симулятора для языка интерфейса")

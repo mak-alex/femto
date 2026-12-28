@@ -1,6 +1,6 @@
 //! Catalog HTTP over the reader's selected tailnet runtime generation.
 use crate::tailnet_menu::Session;
-use femto_catalog::{
+use folioink_catalog::{
     deadline::Limit,
     http::{self, Stream, Url},
 };
@@ -65,12 +65,12 @@ impl http::Transport for Transport {
             }
         };
         let limit = match limit {
-            Limit::Until(deadline) => femto_microlink::application_tcp::Limit::Until(deadline),
-            Limit::Stall(limit) => femto_microlink::application_tcp::Limit::Stall(limit),
+            Limit::Until(deadline) => folioink_microlink::application_tcp::Limit::Until(deadline),
+            Limit::Stall(limit) => folioink_microlink::application_tcp::Limit::Stall(limit),
         };
         #[cfg(target_os = "espidf")]
         let started = std::time::Instant::now();
-        let socket = femto_microlink::application_tcp::Stream::connect(
+        let socket = folioink_microlink::application_tcp::Stream::connect(
             driver, host, port, limit, cancelled,
         )?;
         // Includes joining the tailnet when the session was not yet up.

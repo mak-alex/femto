@@ -10,7 +10,7 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 
-const DIRECTORY: &str = "/sdcard/femto";
+const DIRECTORY: &str = "/sdcard/folioink";
 /// Past this size a log becomes the previous one and a new one starts.
 const KEPT: u64 = 64 * 1024;
 
@@ -65,7 +65,7 @@ pub struct PowerLog {
 /// What the reader was set to when a line was written; each changes what
 /// the battery figures mean.
 pub struct Conditions {
-    pub battery: Option<femto_picco_board::battery::Sample>,
+    pub battery: Option<folioink_picco_board::battery::Sample>,
     pub frontlight: u8,
     pub wifi: &'static str,
 }

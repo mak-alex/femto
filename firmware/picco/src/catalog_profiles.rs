@@ -13,7 +13,7 @@ pub(super) struct Profiles {
 fn key(source: &str) -> io::Result<String> {
     // NVS keys are at most 15 bytes. The profile also stores the complete
     // address, which must match exactly before the token may be used.
-    let digest = femto_reader::hashing::digest(source.as_bytes())?;
+    let digest = folioink_reader::hashing::digest(source.as_bytes())?;
     let mut key = String::from("fw-");
     for byte in &digest[..6] {
         use std::fmt::Write;

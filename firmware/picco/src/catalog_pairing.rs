@@ -5,7 +5,7 @@ use base64::{
     Engine,
     engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD},
 };
-use femto_catalog::{
+use folioink_catalog::{
     Error,
     auth::BasicAuth,
     deadline::{Budget, Limit},
@@ -20,7 +20,7 @@ use std::{
 };
 use zeroize::Zeroizing;
 
-const NAME: &str = "femto.foliowake.local";
+const NAME: &str = "folioink.foliowake.local";
 const INVALID: Error = Error::Field("Foliowake device credentials");
 const MAX_CA: usize = 4096;
 
@@ -76,7 +76,7 @@ impl Pinned {
         {
             return Err(INVALID.into());
         }
-        let digest = femto_reader::hashing::digest(der.as_slice())?;
+        let digest = folioink_reader::hashing::digest(der.as_slice())?;
         let hex: String = digest.iter().map(|b| format!("{b:02x}")).collect();
         if !sha256.eq_ignore_ascii_case(&hex) {
             return Err(INVALID.into());
@@ -117,7 +117,9 @@ impl Transport for Pinned {
         }
         #[cfg(all(unix, not(target_os = "espidf")))]
         {
-            use femto_microlink::{derp::DeadlineIo, host_tls::TlsConnector, relay::Certificate};
+            use folioink_microlink::{
+                derp::DeadlineIo, host_tls::TlsConnector, relay::Certificate,
+            };
             use std::time::{Duration, Instant};
             let timeout = limit
                 .wait()
@@ -188,7 +190,7 @@ pub fn manifest(
     }
     let (mut url, ip) = local(source, "http")?;
     let port = url.port_or_known_default().ok_or(Error::Url)?;
-    url.set_path("/api/v1/femto");
+    url.set_path("/api/v1/folioink");
     let budget = Budget::new(limit, cancelled.clone());
     budget.check()?;
     let mut stream = transport.connect(&url, limit, cancelled.clone())?;
@@ -199,7 +201,7 @@ pub fn manifest(
         .code();
     write!(
         stream,
-        "GET /api/v1/femto HTTP/1.1\r\nHost: {ip}:{port}\r\nUser-Agent: femto\r\nAccept: application/json\r\nAccept-Language: {locale}\r\nAccept-Encoding: identity\r\nConnection: close\r\n\r\n"
+        "GET /api/v1/folioink HTTP/1.1\r\nHost: {ip}:{port}\r\nUser-Agent: folioink\r\nAccept: application/json\r\nAccept-Language: {locale}\r\nAccept-Encoding: identity\r\nConnection: close\r\n\r\n"
     )?;
     stream.flush()?;
     let info: Discovery = reply(stream, limit, &cancelled)?;
@@ -253,7 +255,7 @@ pub fn connect(
     let locale = language.code();
     write!(
         stream,
-        "POST /api/v1/auth/device-connect HTTP/1.1\r\nHost: {}\r\nUser-Agent: femto\r\nX-LibreShelf-Client: femto\r\nAccept: application/json\r\nAccept-Language: {locale}\r\nAccept-Encoding: identity\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+        "POST /api/v1/auth/device-connect HTTP/1.1\r\nHost: {}\r\nUser-Agent: folioink\r\nX-LibreShelf-Client: folioink\r\nAccept: application/json\r\nAccept-Language: {locale}\r\nAccept-Encoding: identity\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
         transport.socket,
         body.len()
     )?;

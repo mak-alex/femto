@@ -5,7 +5,7 @@ const path = require('node:path');
 const { chromium, devices } = require('playwright');
 
 const root = path.resolve(process.argv[2] || '_site');
-const site = 'https://mak-alex.github.io/femto/';
+const site = 'https://mak-alex.github.io/folioink/';
 const layouts = [
   { width: 360, height: 640 },
   { width: 412, height: 839, autoDark: true },
@@ -66,7 +66,7 @@ async function checkPage(browser, locale, { width, height, blockImages, noScript
       if (!url.startsWith(site) || (blockImages && route.request().resourceType() === 'image')) {
         return route.abort('blockedbyclient');
       }
-      const relative = decodeURIComponent(new URL(url).pathname.slice('/femto/'.length));
+      const relative = decodeURIComponent(new URL(url).pathname.slice('/folioink/'.length));
       const file = path.resolve(root, relative, relative.endsWith('/') || !relative ? 'index.html' : '');
       assert(file.startsWith(root + path.sep));
       return route.fulfill({ path: file });

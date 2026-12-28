@@ -21,7 +21,7 @@ MAX_XML = 1024 * 1024
 # convert explicit genre labels from this reader's FictionBook vocabulary.
 GENRES = {label.casefold(): code for code, label in re.findall(
     r'"(\w+)" => "([^"]+)"',
-    (Path(__file__).resolve().parents[1] / "crates/femto-reader/src/genres.rs").read_text("utf-8")
+    (Path(__file__).resolve().parents[1] / "crates/folioink-reader/src/genres.rs").read_text("utf-8")
 )}
 
 

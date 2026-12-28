@@ -6,9 +6,9 @@ if ! command -v cargo >/dev/null; then
 fi
 cargo fmt --all --check
 python -m unittest discover -s tests/firmware -v
-cargo check --workspace --features femto-catalog/tailnet --locked
-cargo clippy --workspace --all-targets --features desktop,femto-catalog/tailnet --locked -- -D warnings
-cargo test --workspace --features desktop,femto-catalog/tailnet --locked
+cargo check --workspace --features folioink-catalog/tailnet --locked
+cargo clippy --workspace --all-targets --features desktop,folioink-catalog/tailnet --locked -- -D warnings
+cargo test --workspace --features desktop,folioink-catalog/tailnet --locked
 cargo test --locked -p epub-stream --lib
 cargo test --locked -p miniz_oxide@0.9.1
 

@@ -1,5 +1,5 @@
 //! Background key renewal with thread-local NVS ownership and joined teardown.
-use femto_microlink::{
+use folioink_microlink::{
     control_session::Endpoint,
     device_config::Config,
     device_enrollment::{Context, Followup},
@@ -34,7 +34,7 @@ impl Job {
         let cancel = cancelled.clone();
         let (sender, result) = mpsc::sync_channel(1);
         let worker = std::thread::Builder::new()
-            .name("femto-renew".into())
+            .name("folioink-renew".into())
             .stack_size(128 * 1024)
             .spawn(move || {
                 let report = renew(config, followup, cancel).map_err(|_| ());
@@ -120,7 +120,7 @@ fn renew(
         cancelled,
     )?;
     let mut host = HostInfo::esp32(&config.hostname, "");
-    host.ipn_version = format!("femto/{}", env!("CARGO_PKG_VERSION"));
+    host.ipn_version = format!("folioink/{}", env!("CARGO_PKG_VERSION"));
     host.device_model = "BOOX Picco".into();
     let request = context
         .registration(

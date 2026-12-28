@@ -1,5 +1,5 @@
-use femto_picco_board::input::Turn;
-use femto_reader::{
+use folioink_picco_board::input::Turn;
+use folioink_reader::{
     controller::{Effect, Reader, ReaderStartup},
     document::Document,
     journal::StateJournal,
@@ -52,7 +52,7 @@ fn show_opening_immediately(path: &std::path::Path) -> bool {
     };
     // Avoid an extra e-paper refresh for short books.
     let threshold = if ext.eq_ignore_ascii_case("fbz")
-        || ext.eq_ignore_ascii_case("zip") && femto_reader::document::is_book(path)
+        || ext.eq_ignore_ascii_case("zip") && folioink_reader::document::is_book(path)
     {
         128 * 1024
     } else if ext.eq_ignore_ascii_case("fb2") {
@@ -67,7 +67,7 @@ fn main() {
     esp_idf_svc::sys::link_patches();
     let storage_result = usb::boot();
     esp_idf_svc::log::EspLogger::initialize_default();
-    log::info!("Book SHA-256 backend: {}", femto_reader::hashing::BACKEND);
+    log::info!("Book SHA-256 backend: {}", folioink_reader::hashing::BACKEND);
     report_heap("boot");
     crash::install();
     if let Err(error) = run(storage_result) {
@@ -144,7 +144,7 @@ fn task_shares(previous: &mut std::collections::BTreeMap<u32, u32>) -> Vec<Strin
 }
 
 /// Names the book being opened at startup until its first page is shown.
-const OPENING_MARKER: &str = "/sdcard/femto/.opening";
+const OPENING_MARKER: &str = "/sdcard/folioink/.opening";
 /// How long after the last input the loop polls a menu promptly before
 /// waiting longer for input, as on a reading page.
 const MENU_ATTENTION: Duration = Duration::from_secs(30);
@@ -187,7 +187,7 @@ fn run(storage_result: Option<usb_session::Outcome>) -> Result<(), String> {
     let mut journal = None;
     let mut state = ReaderState::default();
     if screen.storage.is_some() {
-        match StateJournal::open("/sdcard/femto") {
+        match StateJournal::open("/sdcard/folioink") {
             Ok((store, saved)) => {
                 journal = Some(store);
                 state = saved;
@@ -212,7 +212,7 @@ fn run(storage_result: Option<usb_session::Outcome>) -> Result<(), String> {
     }
     let check_card = storage_result == Some(usb_session::Outcome::IoError);
     let mut library = if screen.storage.is_some() && !check_card {
-        match Library::load_cached("/sdcard/femto", LIBRARY_LIMIT) {
+        match Library::load_cached("/sdcard/folioink", LIBRARY_LIMIT) {
             Ok(library) => library,
             Err(error) => {
                 log::warn!("Library cache unavailable: {error}");
@@ -231,11 +231,11 @@ fn run(storage_result: Option<usb_session::Outcome>) -> Result<(), String> {
     }
     if screen.storage.is_some() && !after_transfer {
         for path in [
-            "/sdcard/femto/book.epub",
-            "/sdcard/femto/book.txt",
-            "/sdcard/femto/book.fb2",
-            "/sdcard/femto/book.fb2.zip",
-            "/sdcard/femto/book.fbz",
+            "/sdcard/folioink/book.epub",
+            "/sdcard/folioink/book.txt",
+            "/sdcard/folioink/book.fb2",
+            "/sdcard/folioink/book.fb2.zip",
+            "/sdcard/folioink/book.fbz",
         ] {
             let path = std::path::PathBuf::from(path);
             if !candidates.iter().any(|(existing, _)| existing == &path) {
@@ -258,7 +258,7 @@ fn run(storage_result: Option<usb_session::Outcome>) -> Result<(), String> {
     let index_store = screen.storage.is_some().then(|| {
         let build = unsafe { (*esp_idf_svc::sys::esp_app_get_description()).app_elf_sha256 };
         let salt: String = build.iter().map(|byte| format!("{byte:02x}")).collect();
-        femto_reader::page_index::IndexStore::new("/sdcard/femto/.index", &salt)
+        folioink_reader::page_index::IndexStore::new("/sdcard/folioink/.index", &salt)
     });
     let (mut reader, resumed) = startup_reader(&mut screen, fonts, state, candidates, index_store)?;
     report_heap("reader ready");
@@ -269,7 +269,7 @@ fn run(storage_result: Option<usb_session::Outcome>) -> Result<(), String> {
             .iter()
             .any(|entry| entry.metadata.id == reader.document.metadata.id)
     {
-        match Library::load_cached("/sdcard/femto", LIBRARY_LIMIT) {
+        match Library::load_cached("/sdcard/folioink", LIBRARY_LIMIT) {
             Ok(updated) => library = updated,
             Err(error) => log::warn!("Library cache refresh unavailable: {error}"),
         }
@@ -282,8 +282,8 @@ fn run(storage_result: Option<usb_session::Outcome>) -> Result<(), String> {
     };
     ui.set_language(reader.state.ui_language.unwrap_or(first_language));
     if screen.storage.is_some() {
-        let path = std::path::PathBuf::from("/sdcard/femto/dictionary.ifo");
-        let mut paths = match femto_reader::dictionary::discover("/sdcard/femto/dictionaries") {
+        let path = std::path::PathBuf::from("/sdcard/folioink/dictionary.ifo");
+        let mut paths = match folioink_reader::dictionary::discover("/sdcard/folioink/dictionaries") {
             Ok(paths) => paths,
             Err(error) => {
                 log::warn!("Dictionary discovery failed: {error}");
@@ -318,14 +318,14 @@ fn run(storage_result: Option<usb_session::Outcome>) -> Result<(), String> {
     };
     // An absent or incomplete custom address must not hide public sources.
     if catalog.is_none() {
-        catalog = Some(catalog::CatalogMenu::presets("/sdcard/femto".into()));
+        catalog = Some(catalog::CatalogMenu::presets("/sdcard/folioink".into()));
     }
     ui.set_catalog_available(true);
     // Sync is offered once an account is set; an incomplete draft is not an error.
     let mut kosync = sync_settings
         .settings()
         .ok()
-        .map(femto_kosync::session::Session::new);
+        .map(folioink_kosync::session::Session::new);
     ui.set_kosync_available(kosync.is_some());
     ui.set_tailnet_available(true);
     ui.set_rotation_available(true);
@@ -342,7 +342,7 @@ fn run(storage_result: Option<usb_session::Outcome>) -> Result<(), String> {
     ui.set_sleep_available(journal.is_some());
     ui.set_firmware(&update::running());
     if screen.storage.is_some() {
-        ui.set_font_families(femto_reader::fontset::families(std::path::Path::new(FONTS)));
+        ui.set_font_families(folioink_reader::fontset::families(std::path::Path::new(FONTS)));
     }
     let mut updater = update::Updater::new();
     // One automatic check per start, once the network and clock allow it.
@@ -352,8 +352,8 @@ fn run(storage_result: Option<usb_session::Outcome>) -> Result<(), String> {
     let choose_book = !resumed && !library.entries.is_empty();
     ui.set_library(library);
     if screen.storage.is_some() {
-        ui.configure_games("/sdcard/femto".into());
-        ui.configure_library_scan("/sdcard/femto".into(), LIBRARY_LIMIT)
+        ui.configure_games("/sdcard/folioink".into());
+        ui.configure_library_scan("/sdcard/folioink".into(), LIBRARY_LIMIT)
             .map_err(|e| e.to_string())?;
     }
     if choose_book || failed_open.is_some() || new_library || storage_result.is_some() {
@@ -401,7 +401,7 @@ fn run(storage_result: Option<usb_session::Outcome>) -> Result<(), String> {
         ui.home(&mut reader).map_err(|e| e.to_string())?;
     }
     let mut plane =
-        vec![255; femto_picco_board::PLANE_BYTES * if cfg!(feature = "grayscale") { 2 } else { 1 }];
+        vec![255; folioink_picco_board::PLANE_BYTES * if cfg!(feature = "grayscale") { 2 } else { 1 }];
     render(&mut reader, &ui, &mut plane)?;
     screen.set_full_refresh_interval(reader.state.full_refresh_interval);
     screen.present_oriented(&plane, orientation(reader.state.rotation))?;
@@ -417,7 +417,7 @@ fn run(storage_result: Option<usb_session::Outcome>) -> Result<(), String> {
     );
     let idle_epoch = Instant::now();
     let mut idle =
-        femto_picco_board::idle::Idle::new(0, reader.state.idle_sleep.minutes() * 60 * 1000);
+        folioink_picco_board::idle::Idle::new(0, reader.state.idle_sleep.minutes() * 60 * 1000);
     let mut heap_report = Instant::now();
     let mut console = console::Console::open();
     let (mut turning_forward, mut preparing) = (true, true);
@@ -456,11 +456,11 @@ fn run(storage_result: Option<usb_session::Outcome>) -> Result<(), String> {
             let session = screen.tailnet.session();
             std::sync::Arc::new(move |origins: &[String]| {
                 let refs: Vec<_> = origins.iter().map(String::as_str).collect();
-                Ok(Box::new(femto_catalog::routing::Routed::new(
+                Ok(Box::new(folioink_catalog::routing::Routed::new(
                     network::Transport,
                     tailnet_http::Transport(session.clone()),
                     &refs,
-                )?) as Box<dyn femto_catalog::http::Transport>)
+                )?) as Box<dyn folioink_catalog::http::Transport>)
             })
         }};
     }
@@ -503,7 +503,7 @@ fn run(storage_result: Option<usb_session::Outcome>) -> Result<(), String> {
         let mut update_now = false;
         let mut storage_command = false;
         let diagnostic_event = command.and_then(|command| {
-            use femto_picco_board::console::Command;
+            use folioink_picco_board::console::Command;
             // A typed string or a selected row can contain a credential.
             match &command {
                 Command::Status => {}
@@ -538,7 +538,7 @@ fn run(storage_result: Option<usb_session::Outcome>) -> Result<(), String> {
                     unhosted = Some(Instant::now() + Duration::from_secs(seconds.into()));
                     power_log.line("test on battery", conditions(&screen, &reader.state));
                     if let Some(report) = power::modes() {
-                        let _ = std::fs::write("/sdcard/femto/power-modes-before.txt", report);
+                        let _ = std::fs::write("/sdcard/folioink/power-modes-before.txt", report);
                     }
                     task_shares(&mut window_tasks);
                     console::set_attached(false);
@@ -569,12 +569,12 @@ fn run(storage_result: Option<usb_session::Outcome>) -> Result<(), String> {
                     input::drag(orientation(reader.state.rotation), from, to)
                 }
                 Command::Slide { up } => Some(input::Event::Gesture(if up {
-                    femto_reader::ui::Gesture::SwipeUp
+                    folioink_reader::ui::Gesture::SwipeUp
                 } else {
-                    femto_reader::ui::Gesture::SwipeDown
+                    folioink_reader::ui::Gesture::SwipeDown
                 })),
-                Command::Hold => Some(input::Event::Gesture(femto_reader::ui::Gesture::Hold)),
-                Command::Switch => Some(input::Event::Gesture(femto_reader::ui::Gesture::Switch)),
+                Command::Hold => Some(input::Event::Gesture(folioink_reader::ui::Gesture::Hold)),
+                Command::Switch => Some(input::Event::Gesture(folioink_reader::ui::Gesture::Switch)),
                 Command::Tap { x, y } => Some(input::Event::Tap { x, y }),
                 Command::Type(text) => {
                     for character in text.chars() {
@@ -693,7 +693,7 @@ fn run(storage_result: Option<usb_session::Outcome>) -> Result<(), String> {
                 input::Event::EdgeBack => ui.edge_back(&mut reader),
                 input::Event::Home if ui.is_device_open() => setup
                     .leave_for_home(&mut screen, &mut ui)
-                    .map_err(femto_reader::Error::Document)
+                    .map_err(folioink_reader::Error::Document)
                     .and_then(|()| ui.home(&mut reader)),
                 input::Event::Home => ui.home(&mut reader),
                 input::Event::Brightness(steps) => ui.adjust_brightness(&mut reader, steps),
@@ -715,7 +715,7 @@ fn run(storage_result: Option<usb_session::Outcome>) -> Result<(), String> {
                 input::Event::Tap { x, y } => ui.tap(&mut reader, x.into(), y.into()),
                 input::Event::Choose if setup.transferring() => ui
                     .choose(&mut reader, &chosen)
-                    .map_err(|_| femto_reader::Error::Document("Menu choice unavailable".into())),
+                    .map_err(|_| folioink_reader::Error::Document("Menu choice unavailable".into())),
                 input::Event::Choose => ui.choose(&mut reader, &chosen),
             };
             // Changing the language returns to Settings, where the usual
@@ -792,7 +792,7 @@ fn run(storage_result: Option<usb_session::Outcome>) -> Result<(), String> {
                     let session = screen.tailnet.session();
                     catalog.set_transport_factory(std::sync::Arc::new(move |origins| {
                         let refs: Vec<_> = origins.iter().map(String::as_str).collect();
-                        Ok(Box::new(femto_catalog::routing::Routed::new(
+                        Ok(Box::new(folioink_catalog::routing::Routed::new(
                             network::Transport,
                             tailnet_http::Transport(session.clone()),
                             &refs,
@@ -1279,7 +1279,7 @@ fn run(storage_result: Option<usb_session::Outcome>) -> Result<(), String> {
             power_log.line("test on battery over", conditions(&screen, &reader.state));
             if let Some(mut report) = power::modes() {
                 report.push_str(&task_shares(&mut window_tasks).join("\n"));
-                let _ = std::fs::write("/sdcard/femto/power-modes.txt", report);
+                let _ = std::fs::write("/sdcard/folioink/power-modes.txt", report);
             }
             console::set_attached(true);
             unsafe { esp_idf_svc::sys::esp_restart() }
@@ -1345,7 +1345,7 @@ fn run(storage_result: Option<usb_session::Outcome>) -> Result<(), String> {
                         .map_err(|e| format!("Sleep screen failed: {e}"))?;
                     pack_pixels(&pixels, reader.state.rotation, &mut plane)?;
                     screen.present_clean(&plane)?;
-                    Ok(femto_picco_board::console::crc32(0, &plane))
+                    Ok(folioink_picco_board::console::crc32(0, &plane))
                 })
                 .and_then(Result::ok)
                 .filter(|_| {
@@ -1388,7 +1388,7 @@ fn run(storage_result: Option<usb_session::Outcome>) -> Result<(), String> {
                     .map_err(|e| format!("Sleep screen failed: {e}"))?;
                 pack_pixels(&pixels, reader.state.rotation, &mut plane)?;
                 // Unless it is what the panel already shows.
-                if shown != Some(femto_picco_board::console::crc32(0, &plane)) {
+                if shown != Some(folioink_picco_board::console::crc32(0, &plane)) {
                     screen.present_clean(&plane)?;
                 }
                 screen.prepare_sleep()
@@ -1425,7 +1425,7 @@ fn run(storage_result: Option<usb_session::Outcome>) -> Result<(), String> {
     }
 }
 
-const FONTS: &str = "/sdcard/femto/fonts";
+const FONTS: &str = "/sdcard/folioink/fonts";
 
 /// The chosen card family, or the card's own `regular.ttf` family, over the
 /// embedded family, with the card's fallback faces.
@@ -1437,7 +1437,7 @@ fn load_fonts(card: bool, family: Option<&str>) -> Result<Fonts, String> {
     };
     // Libron, embedded unmodified under the SIL Open Font License; see fonts/.
     #[cfg(not(feature = "russian"))]
-    let default_fonts = || -> femto_reader::Result<Fonts> {
+    let default_fonts = || -> folioink_reader::Result<Fonts> {
         let face = Font::from_static;
         let mut fonts = Fonts::new(face(include_bytes!("../fonts/Libron-Regular.ttf"))?);
         fonts.bold = Some(face(include_bytes!("../fonts/Libron-Bold.ttf"))?);
@@ -1450,7 +1450,7 @@ fn load_fonts(card: bool, family: Option<&str>) -> Result<Fonts, String> {
             .and_then(Fonts::with_cyrillic_fallback)
             .map_err(|e| e.to_string());
     }
-    let loaded = femto_reader::fontset::load(
+    let loaded = folioink_reader::fontset::load(
         std::path::Path::new(FONTS),
         family,
         default_fonts,
@@ -1472,11 +1472,11 @@ fn startup_reader(
     fonts: Fonts,
     state: ReaderState,
     candidates: Vec<(std::path::PathBuf, bool)>,
-    index_store: Option<femto_reader::page_index::IndexStore>,
+    index_store: Option<folioink_reader::page_index::IndexStore>,
 ) -> Result<(Reader, bool), String> {
     let specimen = || {
         Document::from_text(
-            "Femto reader specimen",
+            "FolioInk reader specimen",
             include_str!("../../../tests/fixtures/device-reader.txt"),
         )
     };
@@ -1487,18 +1487,18 @@ fn startup_reader(
     startup.set_index_store(index_store.clone());
     let levels = if cfg!(feature = "grayscale") { 4 } else { 2 };
     let mut plane =
-        vec![255; femto_picco_board::PLANE_BYTES * if cfg!(feature = "grayscale") { 2 } else { 1 }];
+        vec![255; folioink_picco_board::PLANE_BYTES * if cfg!(feature = "grayscale") { 2 } else { 1 }];
     'books: for (path, resumed) in candidates {
         if let Err(error) = std::fs::write(OPENING_MARKER, path.as_os_str().as_encoded_bytes()) {
             log::warn!("Cannot mark {} as opening: {error}", path.display());
         }
-        if let Err(error) = startup.open_cached_file(&path, "/sdcard/femto", LIBRARY_LIMIT) {
+        if let Err(error) = startup.open_cached_file(&path, "/sdcard/folioink", LIBRARY_LIMIT) {
             log::warn!("Cannot open {}: {error}", path.display());
             continue;
         }
         let mut pixels = startup.loading_frame(levels).map_err(|e| e.to_string())?;
         if inverted {
-            femto_reader::display::invert(&mut pixels);
+            folioink_reader::display::invert(&mut pixels);
         }
         pack_pixels(&pixels, rotation, &mut plane)?;
         drop(pixels);
@@ -1564,11 +1564,11 @@ fn render(reader: &mut Reader, ui: &ReaderUi, plane: &mut [u8]) -> Result<(), St
 
 fn pack_pixels(
     pixels: &[u8],
-    rotation: femto_reader::state::Rotation,
+    rotation: folioink_reader::state::Rotation,
     plane: &mut [u8],
 ) -> Result<(), String> {
     if cfg!(feature = "grayscale") {
-        let (msb, lsb) = plane.split_at_mut(femto_picco_board::PLANE_BYTES);
+        let (msb, lsb) = plane.split_at_mut(folioink_picco_board::PLANE_BYTES);
         orientation(rotation)
             .grayscale(pixels, msb, lsb)
             .map_err(|e| format!("{e:?}"))
@@ -1593,8 +1593,8 @@ fn wifi_label(label: &'static str, lang: Language) -> &'static str {
     }
 }
 
-fn battery_label(sample: Option<femto_picco_board::battery::Sample>, lang: Language) -> String {
-    use femto_picco_board::battery::Power;
+fn battery_label(sample: Option<folioink_picco_board::battery::Sample>, lang: Language) -> String {
+    use folioink_picco_board::battery::Power;
     let Some(sample) = sample else {
         return lang
             .tr3(
@@ -1626,14 +1626,14 @@ fn battery_label(sample: Option<femto_picco_board::battery::Sample>, lang: Langu
 }
 
 fn orientation(
-    rotation: femto_reader::state::Rotation,
-) -> femto_picco_board::orientation::Orientation {
-    use femto_picco_board::orientation::Orientation;
+    rotation: folioink_reader::state::Rotation,
+) -> folioink_picco_board::orientation::Orientation {
+    use folioink_picco_board::orientation::Orientation;
     match rotation {
-        femto_reader::state::Rotation::Portrait => Orientation::Portrait,
-        femto_reader::state::Rotation::Clockwise => Orientation::Clockwise,
-        femto_reader::state::Rotation::Inverted => Orientation::Inverted,
-        femto_reader::state::Rotation::Counterclockwise => Orientation::Counterclockwise,
+        folioink_reader::state::Rotation::Portrait => Orientation::Portrait,
+        folioink_reader::state::Rotation::Clockwise => Orientation::Clockwise,
+        folioink_reader::state::Rotation::Inverted => Orientation::Inverted,
+        folioink_reader::state::Rotation::Counterclockwise => Orientation::Counterclockwise,
     }
 }
 

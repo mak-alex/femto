@@ -1,5 +1,5 @@
 //! Device enrollment and authenticated map-worker ownership.
-use femto_microlink::{
+use folioink_microlink::{
     control_worker::{ControlledNetwork, Reconnect, ReconnectProgress, StopReason},
     coordinator::Clock,
     device_config::Config,
@@ -33,7 +33,7 @@ pub enum Registration {
 }
 struct Setup {
     config: Config,
-    identity: femto_microlink::protocol::identity::DeviceIdentity,
+    identity: folioink_microlink::protocol::identity::DeviceIdentity,
     enrollment: Context,
     followup: Option<Followup>,
     authorized: AtomicBool,
@@ -67,7 +67,7 @@ fn setup_worker(
 ) -> impl FnOnce(
     Arc<AtomicBool>,
 ) -> io::Result<(
-    femto_microlink::control_session::ControlSession<crate::network::Connection>,
+    folioink_microlink::control_session::ControlSession<crate::network::Connection>,
     MapRequest,
 )> + Send {
     move |cancel| {
@@ -85,7 +85,7 @@ fn setup_worker(
                 cancel.clone(),
             )?;
             let mut host = HostInfo::esp32(&config.hostname, "");
-            host.ipn_version = format!("femto/{}", env!("CARGO_PKG_VERSION"));
+            host.ipn_version = format!("folioink/{}", env!("CARGO_PKG_VERSION"));
             host.device_model = "BOOX Picco".into();
             let request = worker_enrollment
                 .registration(
@@ -165,14 +165,15 @@ fn setup_worker(
     }
 }
 pub struct Runtime {
-    local_address: femto_microlink::endpoints::LocalAddress,
+    local_address: folioink_microlink::endpoints::LocalAddress,
     publisher: Option<Publisher>,
     publication: Receiver<Publisher>,
     owner: ControlledNetwork<crate::identity::Store>,
     udp: UdpTransport,
     relays: crate::relay_transport::Pool,
-    dialer: femto_microlink::relay_worker::Dialer<crate::relay_transport::Tls>,
-    node_key: femto_microlink::protocol::key::PrivateKey<femto_microlink::protocol::key::Node>,
+    dialer: folioink_microlink::relay_worker::Dialer<crate::relay_transport::Tls>,
+    node_key:
+        folioink_microlink::protocol::key::PrivateKey<folioink_microlink::protocol::key::Node>,
     enrollment: Context,
     registration: Receiver<Registration>,
     started: Instant,
@@ -189,8 +190,8 @@ pub struct Runtime {
     /// The peer paths last logged.
     #[cfg(target_os = "espidf")]
     paths: Vec<(
-        femto_microlink::protocol::key::PublicKey<femto_microlink::protocol::key::Node>,
-        Option<femto_microlink::discovery::Route>,
+        folioink_microlink::protocol::key::PublicKey<folioink_microlink::protocol::key::Node>,
+        Option<folioink_microlink::discovery::Route>,
         bool,
     )>,
     /// The last poll moved no packet on an established session.
@@ -273,10 +274,13 @@ impl Runtime {
             announced: false,
         })
     }
-    pub fn set_local_address_source(&mut self, source: femto_microlink::endpoints::LocalAddress) {
+    pub fn set_local_address_source(
+        &mut self,
+        source: folioink_microlink::endpoints::LocalAddress,
+    ) {
         self.local_address = source;
     }
-    pub fn approval(&self, url: femto_microlink::enrollment::ApprovalUrl) -> Followup {
+    pub fn approval(&self, url: folioink_microlink::enrollment::ApprovalUrl) -> Followup {
         self.enrollment.followup(url)
     }
     pub fn registration(&mut self) -> Option<Registration> {
@@ -372,8 +376,9 @@ impl Runtime {
                         128 * 1024,
                         move |plan, key, cancelled| {
                             let deadline = Instant::now() + Duration::from_secs(30);
-                            let addresses = femto_microlink::relay_worker::addresses(plan.node())?;
-                            let mut last = femto_microlink::relay_pool::Error::Closed;
+                            let addresses =
+                                folioink_microlink::relay_worker::addresses(plan.node())?;
+                            let mut last = folioink_microlink::relay_pool::Error::Closed;
                             for address in addresses.into_iter().take(2) {
                                 if cancelled.load(std::sync::atomic::Ordering::Acquire) {
                                     break;
@@ -398,7 +403,7 @@ impl Runtime {
                         },
                     )
                     .map_err(|error| {
-                        femto_microlink::control_worker::Error::Network(error.into())
+                        folioink_microlink::control_worker::Error::Network(error.into())
                     })?;
             }
             let stats = socket_network::poll_with_relays(
@@ -543,14 +548,14 @@ impl Drop for Runtime {
     }
 }
 
-impl femto_microlink::application_tcp::Driver for Runtime {
+impl folioink_microlink::application_tcp::Driver for Runtime {
     type Store = crate::identity::Store;
     fn run<R>(
         &mut self,
         operation: impl FnOnce(
             &mut Network<Self::Store>,
             u64,
-        ) -> Result<R, femto_microlink::network::Error>,
+        ) -> Result<R, folioink_microlink::network::Error>,
     ) -> io::Result<R> {
         if let Err(error) = crate::clock::require_ready() {
             self.cancel();
@@ -567,8 +572,8 @@ impl femto_microlink::application_tcp::Driver for Runtime {
         self.owner
             .run(clock, |network| operation(network, clock().monotonic_ms))
             .map_err(|error| match error {
-                femto_microlink::control_worker::Error::Network(
-                    femto_microlink::network::Error::Io(error),
+                folioink_microlink::control_worker::Error::Network(
+                    folioink_microlink::network::Error::Io(error),
                 ) => error,
                 error => io::Error::new(io::ErrorKind::ConnectionAborted, error),
             })

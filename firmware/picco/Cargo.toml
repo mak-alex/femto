@@ -1,6 +1,6 @@
 [package]
-name = "femto-picco"
-version = "0.2.0"
+name = "folioink-picco"
+version = "0.3.0"
 edition = "2024"
 rust-version = "1.88"
 license = "MIT"
@@ -19,13 +19,13 @@ log = "=0.4.29"
 zeroize = { version = "=1.9.1", default-features = false, features = ["alloc", "serde"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-femto-reader = { path = "../../crates/femto-reader", features = ["esp-idf-sha256"] }
-femto-rpg = { path = "../../crates/femto-rpg" }
-femto-remote = { path = "../../crates/femto-remote" }
-femto-picco-board = { path = "../../crates/femto-picco" }
-femto-catalog = { path = "../../crates/femto-catalog" }
-femto-kosync = { path = "../../crates/femto-kosync", features = ["reader"] }
-femto-microlink = { path = "../../crates/femto-microlink" }
+folioink-reader = { path = "../../crates/folioink-reader", features = ["esp-idf-sha256"] }
+folioink-rpg = { path = "../../crates/folioink-rpg" }
+folioink-remote = { path = "../../crates/folioink-remote" }
+folioink-picco-board = { path = "../../crates/folioink-picco" }
+folioink-catalog = { path = "../../crates/folioink-catalog" }
+folioink-kosync = { path = "../../crates/folioink-kosync", features = ["reader"] }
+folioink-microlink = { path = "../../crates/folioink-microlink" }
 
 [patch.crates-io]
 esp-idf-svc = { path = "../../vendor/esp-idf-svc" }
@@ -50,4 +50,4 @@ esp_idf_version = "v5.5.2"
 esp_idf_sdkconfig_defaults = ["sdkconfig.defaults"]
 
 [[package.metadata.esp-idf-sys.extra_components]]
-component_dirs = ["components/femto_msc"]
+component_dirs = ["components/folioink_msc"]

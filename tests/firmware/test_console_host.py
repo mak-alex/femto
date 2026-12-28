@@ -23,17 +23,17 @@ class ConsoleHostTests(unittest.TestCase):
             ) as process:
                 self.assertTrue(select.select([master], [], [], 2)[0])
                 commands = bytearray()
-                expected_bytes = f"femto {' '.join(command)}\n".encode()
+                expected_bytes = f"folioink {' '.join(command)}\n".encode()
                 if command not in (("card",), ("status",), ("storage",)):
-                    expected_bytes += b"femto status\n"
+                    expected_bytes += b"folioink status\n"
                 while commands.count(b"\n") < expected_bytes.count(b"\n"):
                     self.assertTrue(select.select([master], [], [], 2)[0])
                     commands.extend(os.read(master, 1024))
                 self.assertEqual(commands, expected_bytes)
                 if partial:
-                    os.write(master, b"I (1) femto: Stack usb status: minimum_free=20100\nUSB statu")
+                    os.write(master, b"I (1) folioink: Stack usb status: minimum_free=20100\nUSB statu")
                     self.assertTrue(select.select([master], [], [], 2)[0])
-                    self.assertEqual(os.read(master, 1024), b"femto status\n")
+                    self.assertEqual(os.read(master, 1024), b"folioink status\n")
                 os.write(master, response)
                 stdout, stderr = process.communicate(timeout=4)
                 return process.returncode, stdout, stderr
@@ -43,9 +43,9 @@ class ConsoleHostTests(unittest.TestCase):
 
     def test_status_and_memory_are_parsed_after_navigation(self):
         code, output, error = self.exchange(
-            b"I (1) femto: Stack usb status: minimum_free=28000\r\n"
-            b"I (1) femto: Heap usb status psram: free=7900000 largest=7800000 minimum=7500000\r\n"
-            b"I (1) femto: USB status: page=1 pages=4 menu=false\r\n")
+            b"I (1) folioink: Stack usb status: minimum_free=28000\r\n"
+            b"I (1) folioink: Heap usb status psram: free=7900000 largest=7800000 minimum=7500000\r\n"
+            b"I (1) folioink: USB status: page=1 pages=4 menu=false\r\n")
         self.assertEqual(code, 0, error)
         status = json.loads(output)
         self.assertEqual((status["page"], status["menu"]), (1, False))
@@ -54,8 +54,8 @@ class ConsoleHostTests(unittest.TestCase):
 
     def test_device_library_timings_and_cache_hits(self):
         code, output, error = self.exchange(
-            b"I (1) femto: USB library: books=19 hits=17 ms=41 scanning=false\r\n"
-            b"I (1) femto: USB status: page=1 pages=4 menu=true\r\n")
+            b"I (1) folioink: USB library: books=19 hits=17 ms=41 scanning=false\r\n"
+            b"I (1) folioink: USB status: page=1 pages=4 menu=true\r\n")
         self.assertEqual(code, 0, error)
         self.assertEqual(json.loads(output)["library"],
                          dict(books=19, hits=17, ms=41, scanning=False))

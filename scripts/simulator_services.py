@@ -50,7 +50,7 @@ class PeerServices:
                 raise RuntimeError("private native-service peer startup failed")
             time.sleep(0.05)
         cli = ["tailscale", "--socket", str(socket)]
-        self.run(cli + ["up", f"--login-server=https://localhost:{self.coordinator_port}", "--auth-key=file:" + str(self.folder / "auth.key"), "--hostname=femto-native-service", "--accept-dns=false", "--accept-routes=false", "--netfilter-mode=off", "--timeout=20s"], env=env)
+        self.run(cli + ["up", f"--login-server=https://localhost:{self.coordinator_port}", "--auth-key=file:" + str(self.folder / "auth.key"), "--hostname=folioink-native-service", "--accept-dns=false", "--accept-routes=false", "--netfilter-mode=off", "--timeout=20s"], env=env)
         status = json.loads(self.run(cli + ["status", "--json"], env=env).stdout)
         self.peer_version = self.run(["tailscale", "version"]).stdout.splitlines()[0]
         dns = status["Self"]["DNSName"].rstrip(".")

@@ -1,8 +1,8 @@
-# Мастерская миров Femto
+# Мастерская миров FolioInk
 
 [English](#english) · [Қазақша](#қазақша)
 
-В [v0.2.0](https://github.com/mak-alex/femto/releases/tag/v0.2.0) доступны русский и английский. В сборке для разработки появился казахский язык и возможность редактировать два перевода одной кампании.
+В [FolioInk 0.3.0](https://github.com/mak-alex/folioink/releases/tag/v0.3.0) Мастерская поддерживает русский, английский и казахский языки. У одной кампании можно редактировать два перевода.
 
 На читалке открой **Игры → Мастерская**. Создание и проверка мира без компьютера описаны в [инструкции для читалки](adventures.md#мастерская-на-читалке).
 
@@ -82,7 +82,7 @@
 
 ```sh
 python3 -B -m unittest discover -s tools/world-builder
-cargo +stable test --offline --locked -p femto-rpg --test indexed
+cargo +stable test --offline --locked -p folioink-rpg --test indexed
 ```
 
 При наличии Playwright и локального Chromium можно проверить весь путь от загрузки образца до экспорта нового модуля. Запусти мастерскую с флагом `--no-open`, затем из другого терминала передай напечатанный адрес в переменной `URL`.
@@ -95,12 +95,12 @@ node tools/world-builder/smoke.cjs "$URL"
 
 ## English
 
-The released v0.2.0 workshop supports English and Russian. The development version adds Kazakh. On the reader, open **Games → Workshop**. To work in a browser, choose **In a browser** and start the hotspot. Connect to the reader’s temporary network and use the address shown on the device. On a computer you can also run `./scripts/world-builder` from this repository to edit a local copy of Viy.
+World Builder in FolioInk 0.3.0 supports English, Russian and Kazakh. On the reader, open **Games → Workshop**. To work in a browser, choose **In a browser** and start the hotspot. Connect to the reader’s temporary network and use the address shown on the device. On a computer you can also run `./scripts/world-builder` from this repository to edit a local copy of Viy.
 
 Select the interface language before making a new campaign. Existing stories keep their original language. Select **Target language** on the reader or **RU → KK** in the web editor. Choose **Side by side** to compare the original and translation. Changing the source can leave two translations awaiting review. Approve each independently. Use **Play → Game language** on the computer to test a different language. Saving a project as ZIP or JSON preserves editorial notes. The built `.fquest` includes only the playable text and assets.
 
 ## Қазақша
 
-v0.2.0 шығарылымында шеберхана ағылшын және орыс тілдерінде жұмыс істейді. Әзірлеу нұсқасында қазақ тілі қосылды. Құрылғыдан **Ойындар → Шеберхана** бөлімін ашыңыз. Браузерде жұмыс істеу үшін **Браузерде** тармағын таңдап, кіру нүктесін қосыңыз. Уақытша желіге қосылып, экрандағы мекенжайды ашыңыз. Компьютерде осы жоба қалтасынан `./scripts/world-builder` пәрменін орындасаңыз, «Вий» ойынының жергілікті көшірмесі ашылады.
+FolioInk 0.3.0 шеберханасы қазақ, ағылшын және орыс тілдерінде жұмыс істейді. Құрылғыдан **Ойындар → Шеберхана** бөлімін ашыңыз. Браузерде жұмыс істеу үшін **Браузерде** тармағын таңдап, кіру нүктесін қосыңыз. Уақытша желіге қосылып, экрандағы мекенжайды ашыңыз. Компьютерде осы жоба қалтасынан `./scripts/world-builder` пәрменін орындасаңыз, «Вий» ойынының жергілікті көшірмесі ашылады.
 
 Жаңа жоба жасамас бұрын интерфейс тілін таңдаңыз. Дайын ойынның түпнұсқа тілі өзгермейді. Құрылғыда **Аударма тілі** тармағын немесе браузерде **RU → KK** бағытын таңдаңыз. **Қатар** режимінде түпнұсқа мен аударманы салыстырыңыз. Түпнұсқаны түзеткен соң әр аударманы бөлек тексеріңіз. Компьютерде **Ойнау → Ойын тілі** арқылы ойынды басқа тілде сынауға болады. ZIP немесе JSON файлына редактордың ескертпелері де сақталады. Дайын `.fquest` модуліне тек ойынға қажетті мәтін мен суреттер кіреді.

@@ -1,9 +1,9 @@
 //! Coordinator key bootstrap over the device's certificate-verified TLS adapter.
-use femto_catalog::{
+use folioink_catalog::{
     deadline::{Budget, Limit},
     http::{Transport, Url},
 };
-use femto_microlink::{
+use folioink_microlink::{
     bootstrap,
     protocol::key::{Machine, PublicKey},
 };
@@ -34,17 +34,17 @@ pub fn fetch_control_key(
 
 /// The endpoint key must come from authenticated bootstrap for this host.
 pub fn connect_session(
-    endpoint: &femto_microlink::control_session::Endpoint,
-    machine: &femto_microlink::protocol::key::PrivateKey<Machine>,
+    endpoint: &folioink_microlink::control_session::Endpoint,
+    machine: &folioink_microlink::protocol::key::PrivateKey<Machine>,
     timeout: std::time::Duration,
     cancelled: Arc<AtomicBool>,
-) -> io::Result<femto_microlink::control_session::ControlSession<crate::network::Connection>> {
+) -> io::Result<folioink_microlink::control_session::ControlSession<crate::network::Connection>> {
     let stream = dial(endpoint, timeout, cancelled.clone())?;
     upgrade(stream, endpoint, machine, timeout, cancelled)
 }
 
 fn dial(
-    endpoint: &femto_microlink::control_session::Endpoint,
+    endpoint: &folioink_microlink::control_session::Endpoint,
     timeout: std::time::Duration,
     cancelled: Arc<AtomicBool>,
 ) -> io::Result<crate::network::Connection> {
@@ -55,12 +55,12 @@ fn dial(
 
 fn upgrade(
     stream: crate::network::Connection,
-    endpoint: &femto_microlink::control_session::Endpoint,
-    machine: &femto_microlink::protocol::key::PrivateKey<Machine>,
+    endpoint: &folioink_microlink::control_session::Endpoint,
+    machine: &folioink_microlink::protocol::key::PrivateKey<Machine>,
     timeout: std::time::Duration,
     cancelled: Arc<AtomicBool>,
-) -> io::Result<femto_microlink::control_session::ControlSession<crate::network::Connection>> {
-    let session = femto_microlink::control_session::ControlSession::upgrade(
+) -> io::Result<folioink_microlink::control_session::ControlSession<crate::network::Connection>> {
+    let session = folioink_microlink::control_session::ControlSession::upgrade(
         stream, endpoint, machine, timeout, cancelled,
     )?;
     crate::clock::require_ready()?;
@@ -89,14 +89,14 @@ pub fn open_session(
     host: &str,
     port: u16,
     version: u16,
-    machine: &femto_microlink::protocol::key::PrivateKey<Machine>,
+    machine: &folioink_microlink::protocol::key::PrivateKey<Machine>,
     cancelled: Arc<AtomicBool>,
 ) -> io::Result<(
-    femto_microlink::control_session::Endpoint,
-    femto_microlink::control_session::ControlSession<crate::network::Connection>,
+    folioink_microlink::control_session::Endpoint,
+    folioink_microlink::control_session::ControlSession<crate::network::Connection>,
 )> {
     let authority = bootstrap::authority(host, port)?;
-    let endpoint = |control_key| femto_microlink::control_session::Endpoint {
+    let endpoint = |control_key| folioink_microlink::control_session::Endpoint {
         host: host.to_owned(),
         port,
         control_key,

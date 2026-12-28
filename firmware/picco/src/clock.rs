@@ -1,5 +1,5 @@
 use esp_idf_svc::sntp::{EspSntp, SntpConf};
-use femto_picco_board::clock::{Gate, valid_server};
+use folioink_picco_board::clock::{Gate, valid_server};
 use std::{
     fs::File,
     io::{self, Read},
@@ -48,7 +48,7 @@ pub struct Service {
 }
 impl Service {
     pub fn start() -> Result<Self, String> {
-        let server = match File::open("/sdcard/femto/time-server") {
+        let server = match File::open("/sdcard/folioink/time-server") {
             Ok(file) => {
                 let mut bytes = Vec::new();
                 file.take(257)

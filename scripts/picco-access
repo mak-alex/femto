@@ -51,9 +51,9 @@ def identify(port):
 
 
 def rule(serial):
-    name = "70-femto-picco-" + serial.replace(":", "").lower() + ".rules"
+    name = "70-folioink-picco-" + serial.replace(":", "").lower() + ".rules"
     text = (
-        "# Managed by Femto scripts/picco-access\n"
+        "# Managed by FolioInk scripts/picco-access\n"
         'ACTION=="add|change", SUBSYSTEM=="tty", KERNEL=="ttyACM[0-9]*", '
         'ATTRS{idVendor}=="303a", ATTRS{idProduct}=="1001", '
         f'ATTRS{{serial}}=="{serial}", TAG+="uaccess"\n'
@@ -70,7 +70,7 @@ def installed(path, data):
     except FileNotFoundError:
         return False
     if not stat.S_ISREG(info.st_mode) or info.st_size != len(data) or path.read_bytes() != data:
-        raise ValueError(f"Файл {path} не принадлежит Femto или изменён. Оставляю его на месте.")
+        raise ValueError(f"Файл {path} не принадлежит FolioInk или изменён. Оставляю его на месте.")
     return True
 
 
