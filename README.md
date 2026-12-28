@@ -150,4 +150,6 @@ In menus, the page buttons move the selection, the power button selects, and hol
 
 ## Credits and license
 
-Thanks to the contributors to [eikopf/femto](https://github.com/eikopf/femto) for the original Rust reader, firmware and simulator. FolioInk retains the [MIT license](LICENSE). Bundled fonts and vendored libraries have their own [licenses](docs/licenses) and [dependency notes](docs/dependencies.md).
+Thanks to the [eikopf/femto](https://github.com/eikopf/femto) contributors for the original Rust reader, firmware and simulator. They retain copyright in the original code. FolioInk contributors hold copyright in their changes. Both the original code and the changes are available under the [MIT license](LICENSE).
+
+Bundled fonts and vendored libraries have their own [licenses](docs/licenses) and [dependency notes](docs/dependencies.md).

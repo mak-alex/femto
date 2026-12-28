@@ -4,6 +4,12 @@ This log tracks user-facing changes in [FolioInk](README.md).
 The starting point is [eikopf/femto at `0abd775`](https://github.com/eikopf/femto/commit/0abd775b998f77c45ace6011b973cb72dee8e83a).
 Earlier work and test reports are in the [upstream history](docs/status.md#upstream-history).
 
+## Documentation · Credits and license
+
+- The [MIT license](LICENSE) now credits FolioInk contributors for their changes alongside the original Femto contributors. The license terms are unchanged.
+- В [лицензии MIT](LICENSE) рядом с авторами исходного кода Femto указаны авторы изменений в FolioInk. Условия лицензии остались прежними.
+- [MIT лицензиясында](LICENSE) Femto жобасының бастапқы кодын жазғандармен бірге FolioInk жобасына өзгеріс енгізген авторлар да көрсетілді. Лицензия шарттары өзгерген жоқ.
+
 ## Documentation · Repository home
 
 - The [English README](README.md) has a new header with shortcuts to USB installation, the simulator and FolioWake, followed by a visual comparison of Picco and X4.
