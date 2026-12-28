@@ -2,7 +2,7 @@
 
 [English](../../README.md) · [Русский](../../README.ru.md) · [Қазақша](../../README.kk.md) · [GitHub Pages](https://mak-alex.github.io/folioink/)
 
-**FolioInk 0.3.0** · [FolioWake 0.3.9](https://github.com/mak-alex/foliowake/releases/tag/v0.3.9) · [Download the reader](https://github.com/mak-alex/folioink/releases/tag/v0.3.0)
+**FolioInk 0.3.1** · [FolioWake 0.3.9](https://github.com/mak-alex/foliowake/releases/tag/v0.3.9) · [Download the reader](https://github.com/mak-alex/folioink/releases/tag/v0.3.1)
 
 Choose an image to see its full size. Reader screens come from the desktop simulator at 480 × 800. See [pairing and online footnotes](../foliowake.md#english).
 

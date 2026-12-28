@@ -7,7 +7,7 @@ const out = (path) => local("../_site/" + path);
 const site = "https://mak-alex.github.io/folioink/";
 const repo = "https://github.com/mak-alex/folioink";
 const docs = repo + "/blob/main/docs/";
-const version = "0.3.0";
+const version = "0.3.1";
 const serverVersion = "0.3.9";
 const release = repo + "/releases/latest";
 const serverRelease = "https://github.com/mak-alex/foliowake/releases/latest";

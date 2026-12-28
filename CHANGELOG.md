@@ -4,6 +4,12 @@ This log tracks user-facing changes in [FolioInk](README.md).
 The starting point is [eikopf/femto at `0abd775`](https://github.com/eikopf/femto/commit/0abd775b998f77c45ace6011b973cb72dee8e83a).
 Earlier work and test reports are in the [upstream history](docs/status.md#upstream-history).
 
+## [0.3.1](https://github.com/mak-alex/folioink/releases/tag/v0.3.1) · 2026-12-28
+
+- Home now separates the FolioInk title from refresh, sleep and search. Compact 24 px icons sit inside generous touch areas, even with a full battery reading.
+- На главном экране уменьшены значки и добавлен отступ между названием FolioInk и обновлением библиотеки. Области касания остаются крупными.
+- Басты экрандағы белгішелер кішірейіп, FolioInk атауы мен кітапхананы жаңарту түймесінің арасы ашылды. Түймелердің басылатын аумағы кең.
+
 ## [0.3.0](https://github.com/mak-alex/folioink/releases/tag/v0.3.0) · 2026-12-28
 
 **FolioInk 0.3.0 + [FolioWake 0.3.9](https://github.com/mak-alex/foliowake/releases/tag/v0.3.9)** · [See the reader](https://mak-alex.github.io/folioink/#foliowake) · [Set up the server](https://mak-alex.github.io/foliowake/#picco) · [Connect them](docs/foliowake.md#english)

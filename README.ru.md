@@ -4,7 +4,7 @@
 
 На Picco можно читать книги с карты, пройти приключение и написать своё. Библиотека и игры работают без интернета и регистрации. На компьютере их можно попробовать в симуляторе.
 
-> **[FolioInk 0.3.0](https://github.com/mak-alex/folioink/releases/tag/v0.3.0) + [FolioWake 0.3.9](https://github.com/mak-alex/foliowake/releases/tag/v0.3.9)** · [Домашний сервер](https://mak-alex.github.io/foliowake/ru/#picco) · [Как подключиться](docs/foliowake.md#русский)
+> **[FolioInk 0.3.1](https://github.com/mak-alex/folioink/releases/tag/v0.3.1) + [FolioWake 0.3.9](https://github.com/mak-alex/foliowake/releases/tag/v0.3.9)** · [Домашний сервер](https://mak-alex.github.io/foliowake/ru/#picco) · [Как подключиться](docs/foliowake.md#русский)
 >
 > Добавьте папки или архивы ZIP с индексом INPX в [FolioWake](https://github.com/mak-alex/foliowake). В домашней сети откройте на Picco **Каталоги OPDS → Добавить FolioWake**. Найдите книгу и читайте по главам как гость. Коснитесь сноски, чтобы открыть её поверх страницы. Перед поездкой [привяжите читалку по HTTPS](https://github.com/mak-alex/folioink/wiki/RU-FolioWake) и сохраните EPUB, FB2 или TXT на карту.
 >
@@ -67,17 +67,17 @@ rustup run stable cargo fetch --locked
 
 ## На устройстве
 
-[FolioInk 0.3.0](https://github.com/mak-alex/folioink/releases/tag/v0.3.0) поддерживает четыре градации серого. Bluetooth отключён. При первом запуске интерфейс русский, а если вы уже выбирали язык, сохранится ваш выбор. Эту сборку, новый канал обновлений и точку доступа Мастерской ещё предстоит проверить на физической Picco.
+[FolioInk 0.3.1](https://github.com/mak-alex/folioink/releases/tag/v0.3.1) поддерживает четыре градации серого. Bluetooth отключён. При первом запуске интерфейс русский, а если вы уже выбирали язык, сохранится ваш выбор. Эту сборку, новый канал обновлений и точку доступа Мастерской ещё предстоит проверить на физической Picco.
 
 | Что сейчас на читалке | Как установить |
 | --- | --- |
 | Штатная прошивка BOOX | Следуйте [инструкции по первой установке через USB](docs/install.md). Сначала сделайте и проверьте резервную копию. |
-| [Версия 0.2.0 или более ранняя](https://github.com/mak-alex/folioink/wiki/RU-Installation) | Сохраните копию карты. Сверьте SHA-256 [folioink-setup.bin](https://github.com/mak-alex/folioink/releases/tag/v0.3.0) и скопируйте файл в `/update/firmware.bin`. В **Настройках → Обновление прошивки** сверьте версию **0.2.99** и установите её. Это временная сборка для загрузки FolioInk **0.3.0** по Wi-Fi. |
+| [Версия 0.2.0 или более ранняя](https://github.com/mak-alex/folioink/wiki/RU-Installation) | Сохраните копию карты. Сверьте SHA-256 [folioink-setup.bin · v0.3.0](https://github.com/mak-alex/folioink/releases/tag/v0.3.0) и скопируйте файл в `/update/firmware.bin`. В **Настройках → Обновление прошивки** сверьте версию **0.2.99** и установите её. Это временная сборка для загрузки FolioInk **0.3.1** по Wi-Fi. |
 | Временная сборка или FolioInk с версии 0.3.0 | Подключите Picco к питанию и Wi-Fi. Откройте **Настройки → Обновление прошивки → Проверить обновления**. Сверьте предложенную версию, нажмите **Загрузить**, а после проверки файла — **Установить и перезапустить**. После `Update complete` нажмите **Restart**. |
 
 **Перенос библиотеки.** Скопируйте из резервной копии книги, `fonts/`, `games/` и скрытую папку `.saves/` в `/folioink/` в корне карты. Заново настройте Wi-Fi и сетевые службы. [Подробная инструкция](https://github.com/mak-alex/folioink/wiki/RU-Installation).
 
-**Игра обновляется отдельно.** Скопируйте трёхъязычный модуль [viy-black-book.fquest](https://github.com/mak-alex/folioink/releases/download/v0.3.0/viy-black-book.fquest) в `/folioink/games/` на карте. Если «Вий. Чёрная книга» уже есть на полке, замените его под прежним именем. Два файла с одинаковым кодом и редакцией игры вызывают конфликт. Сохранения лежат в `/folioink/.saves/`.
+**Игра обновляется отдельно.** Скопируйте трёхъязычный модуль [viy-black-book.fquest](https://github.com/mak-alex/folioink/releases/download/v0.3.1/viy-black-book.fquest) в `/folioink/games/` на карте. Если «Вий. Чёрная книга» уже есть на полке, замените его под прежним именем. Два файла с одинаковым кодом и редакцией игры вызывают конфликт. Сохранения лежат в `/folioink/.saves/`.
 
 ### Книги и файлы
 

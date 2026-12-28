@@ -77,7 +77,7 @@
     ],
     [
       "Moving from 0.2.0 or earlier?",
-      "Back up the card. Use folioink-setup.bin on the SD card first. The old menu shows 0.2.99. Then download FolioInk 0.3.0 over Wi-Fi. Future updates use Wi-Fi directly.",
+      "Back up the card. Get <a href=\"https://github.com/mak-alex/folioink/releases/tag/v0.3.0\">folioink-setup.bin</a> from release 0.3.0 and install it from the SD card. The old menu shows 0.2.99. Reconnect to Wi-Fi and download the latest stable FolioInk release.",
       "Update instructions"
     ]
   ],

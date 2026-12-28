@@ -4,7 +4,7 @@
 
 Read your own books, play a turn-based adventure and write the next one. FolioInk runs on the pocket-sized BOOX Picco and in a desktop simulator. Your library and game saves work offline without an account.
 
-> **[FolioInk 0.3.0](https://github.com/mak-alex/folioink/releases/tag/v0.3.0) + [FolioWake 0.3.9](https://github.com/mak-alex/foliowake/releases/tag/v0.3.9)** · [Explore the home server](https://mak-alex.github.io/foliowake/#picco) · [Connection guide](docs/foliowake.md#english)
+> **[FolioInk 0.3.1](https://github.com/mak-alex/folioink/releases/tag/v0.3.1) + [FolioWake 0.3.9](https://github.com/mak-alex/foliowake/releases/tag/v0.3.9)** · [Explore the home server](https://mak-alex.github.io/foliowake/#picco) · [Connection guide](docs/foliowake.md#english)
 >
 > Add folders or ZIP + INPX archives to [FolioWake](https://github.com/mak-alex/foliowake). On your home Wi-Fi, choose **OPDS catalogs → Add FolioWake** on Picco. Search the collection, read a chapter as a guest and tap a footnote to open it in place. [Pair over HTTPS](https://github.com/mak-alex/folioink/wiki/EN-FolioWake) to save EPUB, FB2 or TXT books for a trip.
 >
@@ -70,17 +70,17 @@ Open **Games → Workshop** to create a campaign or edit a copy of an FQST 3 gam
 
 ## On a Picco
 
-[FolioInk 0.3.0](https://github.com/mak-alex/folioink/releases/tag/v0.3.0) uses four gray levels, Russian on a fresh profile and no Bluetooth. Choose **Настройки → Язык → English** to switch. The reader remembers your preference. This image, the update channel and the workshop hotspot still need testing on a physical Picco.
+[FolioInk 0.3.1](https://github.com/mak-alex/folioink/releases/tag/v0.3.1) uses four gray levels, Russian on a fresh profile and no Bluetooth. Choose **Настройки → Язык → English** to switch. The reader remembers your preference. This image, the update channel and the workshop hotspot still need testing on a physical Picco.
 
 | Currently on the reader | How to install |
 | --- | --- |
 | Stock BOOX software | Follow the [backup and first installation guide](docs/install.md) before writing the application over USB. |
-| [Version 0.2.0 or earlier](docs/install.md#updating) | Back up the card. Verify [folioink-setup.bin](https://github.com/mak-alex/folioink/releases/tag/v0.3.0) and copy it to `/update/firmware.bin`. In **Settings → Firmware update**, confirm **0.2.99** and install. This temporary build lets you download FolioInk **0.3.0** over Wi-Fi. |
+| [Version 0.2.0 or earlier](docs/install.md#updating) | Back up the card. Verify [folioink-setup.bin · v0.3.0](https://github.com/mak-alex/folioink/releases/tag/v0.3.0) and copy it to `/update/firmware.bin`. In **Settings → Firmware update**, confirm **0.2.99** and install. This temporary build lets you download FolioInk **0.3.1** over Wi-Fi. |
 | [Temporary installer or FolioInk 0.3.0 and later](docs/install.md#update-over-wi-fi) | Connect Picco to power and Wi-Fi. Choose **Settings → Firmware update → Check for updates**. Verify the offered version and choose **Download**. After verification, choose **Install and restart**. At `Update complete`, tap **Restart**. |
 
 **Move your library.** Copy books, `fonts/`, `games/` and the hidden `.saves/` folder from your backup into `/folioink/` at the root of the card. Set up Wi-Fi and network services again. [Migration details](docs/install.md#move-your-data).
 
-**The game updates separately.** Copy the three-language [viy-black-book.fquest](https://github.com/mak-alex/folioink/releases/download/v0.3.0/viy-black-book.fquest) to `/folioink/games/` on the SD card. If you already have *Viy. The Black Book*, replace it under its existing filename. Two files with the same module ID and revision conflict. Keep `/folioink/.saves/` for your progress.
+**The game updates separately.** Copy the three-language [viy-black-book.fquest](https://github.com/mak-alex/folioink/releases/download/v0.3.1/viy-black-book.fquest) to `/folioink/games/` on the SD card. If you already have *Viy. The Black Book*, replace it under its existing filename. Two files with the same module ID and revision conflict. Keep `/folioink/.saves/` for your progress.
 
 ### Books and files
 
