@@ -104,6 +104,8 @@ pub(crate) enum CellStyle {
     Compact,
     /// A label of the given pixel size, centered vertically.
     Label { size: u32, bold: bool },
+    /// A centered title rendered from the already loaded reading typeface.
+    HomeTitle { size: u32 },
     /// The sample in the text panel must update with each book preference.
     BookLabel(crate::state::BookTypography, &'static str),
 }
@@ -945,11 +947,14 @@ impl Reader {
         if let Some(now) = now {
             let mut state = self.state.clone();
             state.set_position(&self.document.metadata.id, position, now);
-            state
-                .books
-                .get_mut(&self.document.metadata.id)
-                .unwrap()
-                .typography = Some(BookTypography::current(&state));
+            let typography = BookTypography::current(&state);
+            let book = state.books.get_mut(&self.document.metadata.id).unwrap();
+            book.typography = Some(typography);
+            book.progress_percent = self.document.estimated_progress(
+                position.chapter,
+                pagination.selected() + 1,
+                pagination.pages.len(),
+            );
             save(&mut state)?;
             self.state = state;
         }
@@ -1700,11 +1705,14 @@ impl Reader {
         self.state
             .set_position(&self.document.metadata.id, self.position, now);
         let typography = BookTypography::current(&self.state);
-        self.state
+        let percent = self.book_progress_percent();
+        let book = self
+            .state
             .books
             .get_mut(&self.document.metadata.id)
-            .unwrap()
-            .typography = Some(typography);
+            .unwrap();
+        book.typography = Some(typography);
+        book.progress_percent = percent;
     }
 
     /// Menu rows share their partition with pointer hit testing.
@@ -1822,6 +1830,7 @@ impl Reader {
         let (size, bold, fonts) = match style {
             CellStyle::Compact => (18, false, self.fonts.menu(text, false)),
             CellStyle::Label { size, bold } => (size, bold, self.fonts.menu(text, bold)),
+            CellStyle::HomeTitle { size } => (size, true, &self.fonts),
             CellStyle::BookLabel(book, _) => (book.font_size.round() as u32, false, &self.fonts),
         };
         let weight = TextStyle {
@@ -1846,7 +1855,7 @@ impl Reader {
         };
         let fitting = ((height as f32 / (size as f32 * line_height)) as usize).max(1);
         let mut label = text.to_owned();
-        if fitting == 1 && matches!(style, CellStyle::Label { .. }) {
+        if fitting == 1 && matches!(style, CellStyle::Label { .. } | CellStyle::HomeTitle { .. }) {
             fonts.elide_label(&mut label, width - 2 * margin, size, weight);
         }
         let chapter = Chapter {

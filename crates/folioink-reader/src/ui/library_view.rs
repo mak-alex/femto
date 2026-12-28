@@ -1256,7 +1256,11 @@ fn format_name(entry: &LibraryEntry) -> String {
     }
 }
 
-fn progress(reader: &Reader, entry: &LibraryEntry, language: Language) -> Option<String> {
+pub(super) fn progress(
+    reader: &Reader,
+    entry: &LibraryEntry,
+    language: Language,
+) -> Option<String> {
     let id = &entry.metadata.id;
     if *id == reader.document.metadata.id
         && let Some(percent) = reader.book_progress_percent()

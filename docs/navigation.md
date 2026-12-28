@@ -30,6 +30,8 @@ The controls and Home use the 480 × 800 portrait view when a library is configu
 
 ## Home screen
 
+**Development builds** add [Settings → Home](home.md#english) for Now reading, Shelf, cover visibility, title length and two shortcuts. The following instructions describe the Classic layout, the default for existing cards and the only layout in FolioInk 0.3.1.
+
 Swipe up from the bottom edge or tap the house at the top left of the [reading controls](#reading-controls). The [simulator](development.md#reader-and-simulator) accepts `--home` to start here.
 
 Tap anywhere on **Now reading** (Сейчас читаю) to resume at your saved position. The card shows the title, author, chapter, page within that chapter and an estimated reading percentage when available. During [FB2 indexing](#fictionbook) the bar shows processing progress. FolioInk keeps the current cover thumbnail in memory and draws a landscape if it cannot load a cover.

@@ -83,6 +83,15 @@ class Page(HTMLParser):
         if tag == "a":
             self.current_link = None
 
+    def handle_data(self, data):
+        require(not re.search(r"</?a(?:\s|>)", data, re.I), f"{self.url} visible HTML anchor in text")
+        if "folioink-setup.bin" in data:
+            self.setup_links.append(self.current_link)
+
+    def handle_endtag(self, tag):
+        if tag == "a":
+            self.current_link = None
+
     def handle_starttag(self, tag, attrs):
         attr = dict(attrs)
         if anchor := attr.get("id"):
