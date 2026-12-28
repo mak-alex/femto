@@ -1,5 +1,6 @@
 // Static pages for a GitHub project site. No API calls or package install required.
 import { copyFile, cp, mkdir, readFile, writeFile } from "node:fs/promises";
+import { createHash } from "node:crypto";
 
 const local = (path) => new URL(path, import.meta.url);
 const out = (path) => local("../_site/" + path);
@@ -9,6 +10,7 @@ const docs = repo + "/blob/main/docs/";
 const version = "0.2.0";
 const release = repo + "/releases/tag/v" + version;
 const screens = ["home", "library", "viy", "translations"];
+const revisions = {};
 const languages = {
   en: { name: "English", path: "", og: "en_US" },
   ru: { name: "Русский", path: "ru/", og: "ru_RU" },
@@ -29,7 +31,7 @@ const paths = {
 const icon = (id) => `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths[id]}</svg>`;
 const escape = (value) => value.replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 
-function render(locale, raw) {
+function render(locale, raw, frames) {
   const {path, og} = languages[locale];
   const root = path ? "../" : "./";
   const asset = (file) => root + "assets/" + (file.endsWith(".png") ? locale + "/" : "") + file;
@@ -48,7 +50,8 @@ function render(locale, raw) {
     codeRepository: repo, programmingLanguage: "Rust", license: repo + "/blob/main/LICENSE",
     targetProduct: { "@type": "Product", name: "BOOX Picco" },
   };
-  const visual = screens.map((name, index) => `<img data-screen data-label="${t.screens[index]}" width="480" height="800" src="${asset(name + ".png")}" alt="${t.alts[index]}"${index ? " hidden" : ' fetchpriority="high"'}>`).join("\n");
+  // The four small Picco frames travel with the page. The first remains visible without JS.
+  const visual = screens.map((name, index) => `<img data-view="${name}" data-label="${t.screens[index]}" width="480" height="800" src="data:image/png;base64,${frames[name]}" alt="${t.alts[index]}"${index ? " hidden" : ' fetchpriority="high"'}>`).join("\n");
   const tools = ["navigation.md#reading-controls", "typography.md#text-style", "koreader-sync.md"];
   const guides = [docs + "development.md#reader-and-simulator", docs + "install.md", docs + "install.md#updating"];
   return `<!doctype html>
@@ -77,9 +80,9 @@ function render(locale, raw) {
   <meta name="twitter:image" content="${site}assets/${locale}/social.png">
   <meta name="twitter:image:alt" content="${t.socialAlt}">
   <link rel="icon" type="image/svg+xml" href="${asset("logo.svg")}">
-  <link rel="stylesheet" href="${asset("styles.css")}">
+  <link rel="stylesheet" href="${asset("styles.css")}?v=${revisions["styles.css"]}">
   <script type="application/ld+json">${JSON.stringify(schema).replaceAll("<","\\u003c")}</script>
-  <script defer src="${asset("interactions.js")}"></script>
+  <script defer src="${asset("interactions.js")}?v=${revisions["interactions.js"]}"></script>
 </head>
 <body>
 <a href="#main" class="skip">${t.skip}</a>
@@ -112,11 +115,11 @@ function render(locale, raw) {
         </div>
       </div>
       <figure class="showcase" aria-label="${t.preview}">
-        <div class="device"><div id="screens">${visual}</div></div>
+        <div class="device"><div id="picco-display">${visual}</div></div>
         <figcaption hidden>
-          <button type="button" aria-label="${t.previous}" aria-controls="screens" data-step="-1">${icon("left")}</button>
+          <button type="button" aria-label="${t.previous}" aria-controls="picco-display" data-step="-1">${icon("left")}</button>
           <span role="status" aria-atomic="true">${t.screens[0]}</span>
-          <button type="button" aria-label="${t.next}" aria-controls="screens" data-step="1">${icon("right")}</button>
+          <button type="button" aria-label="${t.next}" aria-controls="picco-display" data-step="1">${icon("right")}</button>
         </figcaption>
       </figure>
     </div>
@@ -202,17 +205,21 @@ function render(locale, raw) {
 await mkdir(out("assets"), { recursive: true });
 for (const file of ["styles.css", "interactions.js", "logo.svg", "landscape.svg"]) {
   await copyFile(local(file), out("assets/" + file));
+  revisions[file] = createHash("sha256").update(await readFile(local(file))).digest("hex").slice(0, 12);
 }
 await cp(local("fonts"), out("assets/fonts"), { recursive: true });
 for (const [locale, {path}] of Object.entries(languages)) {
   const folder = "assets/" + locale + "/";
+  const frames = {};
   await mkdir(out(folder), { recursive: true });
   for (const screen of [...screens, "workshop", "footnote", "foliowake", "social"]) {
-    await copyFile(local("screens/" + locale + "/" + screen + ".png"), out(folder + screen + ".png"));
+    const source = local("screens/" + locale + "/" + screen + ".png");
+    await copyFile(source, out(folder + screen + ".png"));
+    if (screens.includes(screen)) frames[screen] = await readFile(source, "base64");
   }
   await mkdir(out(path), { recursive: true });
   const text = JSON.parse(await readFile(local("locales/" + locale + ".json"), "utf8"));
-  await writeFile(out(path + "index.html"), render(locale, text));
+  await writeFile(out(path + "index.html"), render(locale, text, frames));
 }
 const entries = Object.values(languages).map(({path}) => `  <url><loc>${site + path}</loc></url>`);
 await writeFile(out("sitemap.xml"), `<?xml version="1.0" encoding="UTF-8"?>

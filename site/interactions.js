@@ -7,7 +7,7 @@ function updateLinks() {
 updateLinks();
 window.addEventListener("hashchange", updateLinks);
 
-const screens = [...document.querySelectorAll("[data-screen]")];
+const screens = [...document.querySelectorAll("#picco-display img")];
 const caption = document.querySelector(".showcase figcaption");
 const device = document.querySelector(".device");
 let current = 0;
