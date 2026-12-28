@@ -478,7 +478,9 @@ impl ReaderUi {
         };
         // With OPDS in the bottom row, keep refresh alongside search.
         let refresh = self.catalog_available && self.scan_root.is_some();
-        let button = if refresh { 64 } else { 74 };
+        // Even with battery, sleep and search visible, keep a gap between
+        // the wordmark and the first 54 × 76 button. Hits and ink share a centre.
+        let button = if refresh { 54 } else { 74 };
         if self.catalog_available || self.scan_root.is_some() {
             entries.push((
                 l.search,
@@ -565,8 +567,8 @@ impl ReaderUi {
             levels,
             language: self.language,
         };
-        view.canvas.icon(Icon::Read, 38, 36, 0);
-        view.label("FolioInk", Area(68, 11, 146, 49), 30, true, false)?;
+        view.canvas.header_icon(Icon::Read, 34, 36);
+        view.label("FolioInk", Area(57, 11, 146, 49), 30, true, false)?;
         let entries = self.home_items();
         let selected = self.selected.min(entries.len() - 1);
         view.current(selected == 0)?;
@@ -586,13 +588,15 @@ impl ReaderUi {
                     .border(Area(x + 6, y + 6, w - 12, h - 12), 10, 2);
             }
             match command {
-                Command::Open(Panel::Search) if y == 0 => view.canvas.icon(Icon::Search, cx, cy, 0),
-                Command::Rescan if y == 0 => view.canvas.icon(Icon::Refresh, cx, cy, 0),
-                Command::Sleep => view.canvas.moon(cx, cy),
+                Command::Open(Panel::Search) if y == 0 => {
+                    view.canvas.header_icon(Icon::Search, cx, cy)
+                }
+                Command::Rescan if y == 0 => view.canvas.header_icon(Icon::Refresh, cx, cy),
+                Command::Sleep => view.canvas.header_glyph(cx, cy, Canvas::moon),
                 Command::Noop => {
                     if i == selected {
-                        view.canvas.fill(16, 8, 198, 60, 255);
-                        view.label(name, Area(18, 9, 194, 57), 14, false, false)?;
+                        view.canvas.fill(16, 8, 190, 60, 255);
+                        view.label(name, Area(18, 9, 186, 57), 14, false, false)?;
                     }
                 }
                 _ => {
@@ -625,7 +629,7 @@ impl ReaderUi {
             view.canvas.fill(460, 33, 3, 7, 0);
             view.canvas.fill(436, 32, 20 * percent as usize / 100, 9, 0);
         } else if self.device_status.is_some() {
-            view.canvas.icon(Icon::Errors, 424, 37, 0);
+            view.canvas.header_icon(Icon::Errors, 424, 37);
         }
         Ok(view.canvas.pixels)
     }
@@ -819,6 +823,26 @@ impl Canvas {
                 let t = weight + inset(dy - weight) - dx;
                 self.fill(x + dx, y + i, t, 1, 0);
                 self.fill(x + w - dx - t, y + i, t, 1, 0);
+            }
+        }
+    }
+
+    // Reuse the library glyphs at 24 px without reducing the hit areas.
+    fn header_icon(&mut self, icon: Icon, cx: usize, cy: usize) {
+        self.header_glyph(cx, cy, |canvas, x, y| canvas.icon(icon, x, y, 0));
+    }
+
+    fn header_glyph(&mut self, cx: usize, cy: usize, draw: impl FnOnce(&mut Self, usize, usize)) {
+        let mut glyph = Canvas {
+            width: 34,
+            pixels: vec![255; 34 * 34],
+        };
+        draw(&mut glyph, 17, 17);
+        for y in 0..24 {
+            for x in 0..24 {
+                let source = |i: usize| 1 + (4 * i).div_ceil(3);
+                let ink = glyph.pixels[source(y) * glyph.width + source(x)];
+                self.fill(cx + x - 12, cy + y - 12, 1, 1, ink);
             }
         }
     }

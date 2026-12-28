@@ -2,7 +2,7 @@
 
 [Русский](#русский) · [English](#english) · [Қазақша](#қазақша) · [Скриншоты / Screenshots](screenshots/README.md#folioink--foliowake) · [FolioWake](https://github.com/mak-alex/foliowake) · [Server setup](https://github.com/mak-alex/foliowake/blob/main/docs/USER_GUIDE.md#подключить-читалку-folioink) · [API](https://github.com/mak-alex/foliowake/blob/main/docs/API.md#читалка-folioink)
 
-[FolioInk 0.3.0](https://github.com/mak-alex/folioink/releases/tag/v0.3.0) · [FolioWake 0.3.9](https://github.com/mak-alex/foliowake/releases/tag/v0.3.9)
+[FolioInk 0.3.1](https://github.com/mak-alex/folioink/releases/tag/v0.3.1) · [FolioWake 0.3.9](https://github.com/mak-alex/foliowake/releases/tag/v0.3.9)
 
 ## Русский
 
@@ -11,10 +11,10 @@
 | Версии | Возможности |
 | --- | --- |
 | 0.2.0 | [Обычные каталоги OPDS](catalogs.md#on-the-reader). Для пункта **Добавить FolioWake** [перейдите на FolioInk через SD-карту](https://github.com/mak-alex/folioink/wiki/RU-Installation). |
-| FolioInk 0.3.0 и FolioWake 0.3.7–0.3.8 | Поиск, фильтры и чтение по главам как гость при включённом гостевом доступе. |
-| FolioInk 0.3.0 и [FolioWake 0.3.9](https://github.com/mak-alex/foliowake/releases/tag/v0.3.9) | Дополнительно доступны сноски поверх страницы, привязка и сохранение книг на карту. [Настройка сервера](https://github.com/mak-alex/foliowake/blob/main/docs/USER_GUIDE.md#подключить-читалку-folioink). |
+| FolioInk 0.3.0–0.3.1 и FolioWake 0.3.7–0.3.8 | Поиск, фильтры и чтение по главам как гость при включённом гостевом доступе. |
+| FolioInk 0.3.0–0.3.1 и [FolioWake 0.3.9](https://github.com/mak-alex/foliowake/releases/tag/v0.3.9) | Дополнительно доступны сноски поверх страницы, привязка и сохранение книг на карту. [Настройка сервера](https://github.com/mak-alex/foliowake/blob/main/docs/USER_GUIDE.md#подключить-читалку-folioink). |
 
-FolioInk 0.3.0 передаёт язык меню (`ru`, `en` или `kk`) в заголовке `Accept-Language`. Сервер с поддержкой локализации может вернуть сообщения на этом языке. Текст книги не меняется.
+FolioInk 0.3.0–0.3.1 передаёт язык меню (`ru`, `en` или `kk`) в заголовке `Accept-Language`. Сервер с поддержкой локализации может вернуть сообщения на этом языке. Текст книги не меняется.
 
 ### Найти и прочитать книгу
 
@@ -50,10 +50,10 @@ Point [FolioWake](https://github.com/mak-alex/foliowake) at folders or ZIP archi
 | Versions | Available features |
 | --- | --- |
 | 0.2.0 | [Standard OPDS catalogs](catalogs.md#on-the-reader). [Switch to FolioInk via SD card](https://github.com/mak-alex/folioink/wiki/EN-Installation) for **Add FolioWake**. |
-| FolioInk 0.3.0 and FolioWake 0.3.7–0.3.8 | Search, filters and online reading by chapter with guest access enabled. |
-| FolioInk 0.3.0 and [FolioWake 0.3.9](https://github.com/mak-alex/foliowake/releases/tag/v0.3.9) | Also offers pop-up notes, device pairing and offline downloads. [Set up the server](https://github.com/mak-alex/foliowake/wiki/EN-Home-Server#read-on-a-boox-picco-with-folioink). |
+| FolioInk 0.3.0–0.3.1 and FolioWake 0.3.7–0.3.8 | Search, filters and online reading by chapter with guest access enabled. |
+| FolioInk 0.3.0–0.3.1 and [FolioWake 0.3.9](https://github.com/mak-alex/foliowake/releases/tag/v0.3.9) | Also offers pop-up notes, device pairing and offline downloads. [Set up the server](https://github.com/mak-alex/foliowake/wiki/EN-Home-Server#read-on-a-boox-picco-with-folioink). |
 
-FolioInk 0.3.0 sends the menu language (`en`, `ru` or `kk`) in `Accept-Language`. Compatible servers can return messages in that language. The book text stays unchanged.
+FolioInk 0.3.0–0.3.1 sends the menu language (`en`, `ru` or `kk`) in `Accept-Language`. Compatible servers can return messages in that language. The book text stays unchanged.
 
 ### Find a book and read online
 
@@ -103,10 +103,10 @@ The [server API](https://github.com/mak-alex/foliowake/blob/main/docs/API.md#ч�
 | Нұсқа | Мүмкіндіктер |
 | --- | --- |
 | 0.2.0 | Кәдімгі OPDS каталогтары. **FolioWake қосу** тармағын пайдалану үшін [SD картасы арқылы FolioInk бағдарламасына ауысыңыз](https://github.com/mak-alex/folioink/wiki/KK-Installation). |
-| FolioInk 0.3.0 және FolioWake 0.3.7–0.3.8 | Қонақтарға рұқсат берілсе, кітап іздеуге, сүзгілерді қолдануға және тарауларды оқуға болады. |
-| FolioInk 0.3.0 және [FolioWake 0.3.9](https://github.com/mak-alex/foliowake/releases/tag/v0.3.9) | Беттегі түсіндірмелер, құрылғыны [сервермен байланыстыру](https://github.com/mak-alex/foliowake/wiki/KK-Home-Server#folioink-орнатылған-boox-picco-құрылғысында-оқу) және кітапты картаға сақтау. |
+| FolioInk 0.3.0–0.3.1 және FolioWake 0.3.7–0.3.8 | Қонақтарға рұқсат берілсе, кітап іздеуге, сүзгілерді қолдануға және тарауларды оқуға болады. |
+| FolioInk 0.3.0–0.3.1 және [FolioWake 0.3.9](https://github.com/mak-alex/foliowake/releases/tag/v0.3.9) | Беттегі түсіндірмелер, құрылғыны [сервермен байланыстыру](https://github.com/mak-alex/foliowake/wiki/KK-Home-Server#folioink-орнатылған-boox-picco-құрылғысында-оқу) және кітапты картаға сақтау. |
 
-FolioInk 0.3.0 `Accept-Language` тақырыбында мәзір тілін (`kk`, `ru` немесе `en`) жібереді. Осы тілді қолдайтын сервер хабарларды сол тілде қайтара алады. Кітап мәтіні өзгермейді.
+FolioInk 0.3.0–0.3.1 `Accept-Language` тақырыбында мәзір тілін (`kk`, `ru` немесе `en`) жібереді. Осы тілді қолдайтын сервер хабарларды сол тілде қайтара алады. Кітап мәтіні өзгермейді.
 
 ### Қонақ ретінде оқу
 

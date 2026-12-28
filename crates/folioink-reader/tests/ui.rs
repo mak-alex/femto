@@ -887,13 +887,13 @@ fn portrait_home_shares_touch_button_and_console_targets() {
     for levels in [2, 4, 256] {
         assert_eq!(ui.render(&mut reader, levels).unwrap().len(), 480 * 800);
     }
-    ui.tap(&mut reader, 335, 40).unwrap();
+    ui.tap(&mut reader, 341, 38).unwrap();
     assert!(ui.is_editing());
     ui.back(&mut reader).unwrap();
     ui.tap(&mut reader, 100, 730).unwrap();
     assert_eq!(ui.take_catalog_event(), Some(CatalogEvent::Open));
     ui.open();
-    ui.tap(&mut reader, 256, 40).unwrap();
+    ui.tap(&mut reader, 287, 38).unwrap();
     assert!(ui.take_sleep_request());
     assert_eq!(reader.position(), original);
 }

@@ -352,6 +352,33 @@ fn usb_handoff_is_static_readable_and_fits_both_picco_orientations() {
 }
 
 #[test]
+fn home_header_keeps_actions_clear_of_the_wordmark_at_full_charge() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut reader = reader();
+    let mut ui = ReaderUi::default();
+    ui.configure_library_scan(dir.path().into(), 256).unwrap();
+    ui.set_sleep_available(true);
+    ui.set_catalog_available(true);
+    ui.set_battery(Some(100));
+    ui.set_device_status("100%");
+    ui.open();
+    let pixels = ui.render(&mut reader, 2).unwrap();
+    for row in pixels.as_chunks::<480>().0.iter().take(76) {
+        assert!(row[202..220].iter().all(|&p| p == 255));
+    }
+    for cx in [233, 287, 341] {
+        let rows = pixels.as_chunks::<480>().0.iter().take(76);
+        assert!(rows.clone().any(|row| row[cx - 12..cx + 12].contains(&0)));
+        for row in rows {
+            assert!(row[cx - 27..cx - 12].iter().all(|&p| p == 255));
+            assert!(row[cx + 12..cx + 27].iter().all(|&p| p == 255));
+        }
+    }
+    ui.tap(&mut reader, 341, 38).unwrap();
+    assert!(ui.is_editing());
+}
+
+#[test]
 fn opds_home_shelf_and_russian_search_share_touch_and_button_actions() {
     let dir = tempfile::tempdir().unwrap();
     let mut reader = reader();
@@ -363,7 +390,7 @@ fn opds_home_shelf_and_russian_search_share_touch_and_button_actions() {
     ui.set_catalog_available(true);
     ui.open();
     assert_eq!(ui.entries(&reader)[7].0, "Каталоги OPDS");
-    ui.tap(&mut reader, 205, 32).unwrap();
+    ui.tap(&mut reader, 233, 38).unwrap();
     assert!(ui.is_scanning());
     ui.back(&mut reader).unwrap();
     ui.tap(&mut reader, 90, 740).unwrap();

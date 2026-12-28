@@ -1,11 +1,11 @@
 # Installing FolioInk on a BOOX Picco
 
-[English](https://github.com/mak-alex/folioink/wiki/EN-Installation) · [Русский](https://github.com/mak-alex/folioink/wiki/RU-Installation) · [Қазақша](https://github.com/mak-alex/folioink/wiki/KK-Installation) · [FolioInk 0.3.0](https://github.com/mak-alex/folioink/releases/tag/v0.3.0)
+[English](https://github.com/mak-alex/folioink/wiki/EN-Installation) · [Русский](https://github.com/mak-alex/folioink/wiki/RU-Installation) · [Қазақша](https://github.com/mak-alex/folioink/wiki/KK-Installation) · [FolioInk 0.3.1](https://github.com/mak-alex/folioink/releases/tag/v0.3.1)
 
 | Installed on Picco | Start here |
 | --- | --- |
 | Stock BOOX application | Back up your own reader and install `folioink-picco.bin` over USB as described below. |
-| Version 0.2.0 or earlier | [Use the temporary installer on the SD card](#updating) and then download 0.3.0 over Wi-Fi. |
+| Version 0.2.0 or earlier | [Use the temporary installer on the SD card](#updating) and then download 0.3.1 over Wi-Fi. |
 | FolioInk 0.3.0 or later | [Check for updates directly over Wi-Fi](#update-over-wi-fi). |
 
 > [!WARNING]
@@ -65,7 +65,7 @@ FolioInk keeps its data in a `folioink` directory on the SD card. Copy `.epub`, 
 
 To copy books over a USB data cable, choose **Settings → USB and network → USB storage → Connect**. The computer can read and change the entire card. After copying, eject the drive on your computer and wait for Picco to return to the library. See [USB storage](picco-firmware.md#usb-storage).
 
-To install [Viy. The Black Book](https://github.com/mak-alex/folioink/releases/download/v0.3.0/viy-black-book.fquest), copy `viy-black-book.fquest` directly into `/folioink/games/` on the card. Create the folder if needed. If you already have the same campaign, replace its file under the existing filename. Two files with the same module ID and revision conflict. Keep `/folioink/.saves/` for your progress. Eject the drive, then open [**Home → Games**](navigation.md#games) (Игры).
+To install [Viy. The Black Book](https://github.com/mak-alex/folioink/releases/download/v0.3.1/viy-black-book.fquest), copy `viy-black-book.fquest` directly into `/folioink/games/` on the card. Create the folder if needed. If you already have the same campaign, replace its file under the existing filename. Two files with the same module ID and revision conflict. Keep `/folioink/.saves/` for your progress. Eject the drive, then open [**Home → Games**](navigation.md#games) (Игры).
 
 Picco scans automatically on first use with an empty library and after USB storage. If you changed files in a separate card reader, tap the middle of the reading page, then the house at the top left. Open All books (Все книги) and tap the refresh icon. If you replaced files while preserving sizes and timestamps, choose Settings → Library → Verify all books (Настройки → Библиотека → Управление → Полная проверка книг in portrait). The [library guide](navigation.md#browsing-the-library) covers browsing and INPX export.
 
@@ -78,7 +78,7 @@ Set up Wi-Fi and KOReader sync under **Home → Settings → USB and network**. 
 The older updater checks a different repository and accepts only images with its original version prefix. Use the temporary **0.2.99** build once to reach the new update service. It is only for readers already running the previous application.
 
 1. Back up the entire SD card, including hidden files. Use a card reader or [USB storage](picco-firmware.md#usb-storage). Move any existing `/femto/firmware.bin`, `/folioink/firmware.bin` and `/update/firmware.bin` to your computer first. The old updater prioritizes the first path. FolioInk prioritizes the second.
-2. Download [folioink-setup.bin](https://github.com/mak-alex/folioink/releases/download/v0.3.0/folioink-setup.bin). Compare both values printed below with the **setup** entry in the [release notes](https://github.com/mak-alex/folioink/releases/tag/v0.3.0). Stop on any mismatch. The `folioink-picco.json` manifest describes the regular image only.
+2. Download [folioink-setup.bin · v0.3.0](https://github.com/mak-alex/folioink/releases/download/v0.3.0/folioink-setup.bin). Compare both values printed below with the **setup** entry in the [v0.3.0 release notes](https://github.com/mak-alex/folioink/releases/tag/v0.3.0). Stop on any mismatch. The `folioink-picco.json` manifest describes the regular image only.
 
    ```sh
    python3 -c 'from pathlib import Path; import hashlib; b=Path("folioink-setup.bin").read_bytes(); print(len(b), hashlib.sha256(b).hexdigest())'
@@ -86,7 +86,7 @@ The older updater checks a different repository and accepts only images with its
 
 3. If needed, create `update` at the root of the card. Copy the verified **setup** image to `/update/firmware.bin`. Eject safely and restart Picco with the card inserted.
 4. Connect Picco to power. Open **Settings → Firmware update** (**Настройки → Обновление прошивки**). Check that the package shows **0.2.99**. Stop and check both paths if it differs. [Install and restart](#install-the-update).
-5. Configure Wi-Fi again and [check for updates](#update-over-wi-fi). Download **0.3.0**, install it and confirm the version in **Settings**. [Move your files](#move-your-data) after the final restart.
+5. Configure Wi-Fi again and [check for updates](#update-over-wi-fi). Download **0.3.1**, install it and confirm the version in **Settings**. [Move your files](#move-your-data) after the final restart.
 
 ### Update over Wi-Fi
 
