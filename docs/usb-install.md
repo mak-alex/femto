@@ -8,8 +8,8 @@
 
 | Reader | What the installer can write |
 | --- | --- |
-| BOOX Picco, ESP32-S3, 16 MiB | [FolioInk 0.3.1](https://github.com/mak-alex/folioink/releases/tag/v0.3.1) in the stock application slot. The installer preserves the factory recovery image. For an existing FolioInk installation, see [Wi-Fi updates](install.md#update-over-wi-fi). |
-| Original seven-button Xteink X4, ESP32-C3, SSD1677, 16 MiB | [X4 Preview](https://github.com/mak-alex/folioink/releases/tag/x4-preview-1), an experimental application for the layout observed on one X4 running CrossInk. It has a separate release channel. X3, X4 Pro and X4 Classic are unsupported. |
+| BOOX Picco, ESP32-S3, 16 MiB | [FolioInk 0.3.2](https://github.com/mak-alex/folioink/releases/tag/v0.3.2) in the stock application slot. The installer preserves the factory recovery image. For an existing FolioInk installation, see [Wi-Fi updates](install.md#update-over-wi-fi). |
+| Original seven-button Xteink X4, ESP32-C3, SSD1677, 16 MiB | [X4 Preview 2](https://github.com/mak-alex/folioink/releases/tag/x4-preview-2), an experimental application for the layout observed on one X4 running CrossInk. It has a separate release channel. X3, X4 Pro and X4 Classic are unsupported. |
 
 **Check the X4 display before connecting.** Only SSD1677 is supported. On a working CrossPoint installation with the [Display Controller field](https://github.com/crosspoint-reader/crosspoint-reader/blob/develop/src/activities/settings/AboutActivity.cpp#L148-L174), open Settings and look under About. If your firmware does not show the controller, check with the manufacturer. The installer checks the ESP32-C3 revision at connection and again before writing. It blocks unknown, unreadable or incompatible revisions for safety. Neither the ESP32-C3 revision nor the partition table identifies the display. **Stop if you see UC8179 or UC8279, or cannot confirm SSD1677.**
 
@@ -20,7 +20,7 @@
 3. Start the backup. The installer reads all 16 MiB twice, compares both copies and validates the existing images. Save the file on your computer, wait for the download to finish and check its size. Keep it private. It belongs to this reader and may contain credentials. The installer processes the backup locally.
 4. Confirm that you saved the backup and check the model again. Start installation. Keep the cable connected and the page open until the complete flash readback succeeds. Wait for the reader to restart. If verification fails, keep the backup and record the error.
 
-The X4 profile requires two valid applications, the exact partition table and two valid, committed boot records with different sequence numbers. The installer replaces only the selected application. It preserves the other slot, bootloader, partition table, OTA selection and data. A different X4 layout can fail these checks even on the same model.
+To update an X4, open the [X4 installer](https://mak-alex.github.io/folioink/install/#x4) and confirm it shows **Preview 2**. X4 has no Wi-Fi updates. The X4 profile requires two valid applications, the exact partition table and two valid, committed boot records with different sequence numbers. The installer replaces only the selected application. It preserves the other slot, bootloader, partition table, OTA selection and data. A different X4 layout can fail these checks even on the same model.
 
 ### Using X4 Preview
 
@@ -28,7 +28,9 @@ The default front buttons from left to right are **OK**, **Back**, **←**, **�
 
 On an empty shelf, **Refresh library** is selected. Press **OK** to scan again. The next rows are **Settings** and **Language**. To play, press **Back** on Home and choose **Sections → Games**.
 
-**Switch from English to Русский.** From **Refresh library**, press the lower side button twice to reach **Language**, then **OK** once. Press **OK** again for Қазақша. From anywhere on Home you can also tap **Power** to open **Settings**, move down one row, choose the language with **OK** and press **Back**.
+**Switch from English to Русский.** From **Refresh library**, press the lower side button twice to reach **Language**, then **OK** once. Press **OK** again for Қазақша. From any row on Home, press **Back** to open **Sections**, then choose **Settings → Language**. Press **OK** to cycle through languages.
+
+**Power in Preview 2.** Tap the button above the side rocker to sleep. Leave the microSD inserted. Tap again to return to the same page, menu or game. To shut down, hold for at least 1.5 seconds while awake and release. X4 saves progress to a writable card and unmounts it. With USB power it enters deep sleep. To start again, hold until the screen begins refreshing and release. Home opens.
 
 **Books on microSD.** Use a card reader to copy books to the root of a FAT32 card or a regular folder such as `/folioink/books/`. Insert it before powering on. Open UTF-8 TXT, unencrypted EPUB with UTF-8 XHTML, Picco OPUB (BFPE v3) and FB2 in UTF-8 or declared Windows-1251. A ZIP, FB2.ZIP or FBZ archive must contain exactly one FB2 file.
 
@@ -38,8 +40,9 @@ The shelf shows up to 64 books by filename. The scan covers up to 8 folder level
 
 - **Back** on Home opens **Sections**. Choose **Games** and press **OK**. In book lists and games, the front arrows move one row and side buttons move one page. Returning from a short last page restores the previous row.
 - Under **Settings**, **Home** cycles through **Now reading** (up to three recent books), **Shelf** (current book first) and **Classic** (sorted list). Set compact or detailed titles, language, type size and the first section.
-- **Settings → Display** controls full refreshes. The first frame is clean. After that the default is every 10 changed frames. Choose 5, 10, 15 or every frame. Longer intervals reduce flashing but may leave faint traces. For a clean page, select **OK → Refresh now** in the book. **Indicator** shows battery voltage or the language on Home and in the library, or hides the indicator.
-- **Buttons** swaps row and page controls, reverses either physical pair and swaps **OK** with **Back**. Tap **Power** inside **Buttons** to reset the controls. Hold **Power** for at least 1.5 seconds and release to sleep. Press it again to wake.
+- **Settings → Display** controls full refreshes. The first frame is clean. After that the default is every 10 changed frames. Choose 5, 10, 15, every frame or **Auto**. Auto tracks how often each area changes. Longer intervals reduce flashing but may leave faint traces. For a clean page, select **OK → Refresh now** in the book. **Indicator** shows battery voltage or the language on Home and in the library, or hides the indicator.
+- **Display → Speed** defaults to **Normal**. **Fast** speeds up repeated menu moves. Single page turns take about the same time in both modes.
+- **Buttons** swaps row and page controls, reverses either physical pair and swaps **OK** with **Back**. To restore the default controls, choose **Reset buttons** and press **OK**.
 - In a book, use either pair to turn pages. **OK** opens the book menu with a bookmark. **Back** returns to the list.
 
 **Covers.** Enable **Settings → Cover** for **Now reading** or **Shelf**. Place `Author — Title.pbm` beside `Author — Title.txt` or `Author — Title.fb2`. The name before the dash supplies the author. Use a 64 × 96 binary PBM with the exact nine-byte header `P4\n64 96\n` (LF line endings, no comments) and 768 bytes of pixels, eight bytes per row, most significant bit first, 1 for black. The file is 777 bytes. If it is missing or unsupported, the reader draws an ornament.
@@ -56,8 +59,8 @@ The web installer provides the public preview. USB key control and screen captur
 
 | Читалка | Что установится |
 | --- | --- |
-| BOOX Picco, ESP32-S3, 16 МиБ | [FolioInk 0.3.1](https://github.com/mak-alex/folioink/releases/tag/v0.3.1) в штатный раздел приложения. Заводской раздел восстановления сохранится. Уже установленную FolioInk можно [обновить по Wi-Fi](install.md#update-over-wi-fi). |
-| Первая Xteink X4 с семью кнопками, ESP32-C3, SSD1677, 16 МиБ | [X4 Preview](https://github.com/mak-alex/folioink/releases/tag/x4-preview-1), отдельная экспериментальная сборка. Поддерживается разметка, проверенная на одной X4 с CrossInk. Для X3, X4 Pro и X4 Classic этот образ не подходит. |
+| BOOX Picco, ESP32-S3, 16 МиБ | [FolioInk 0.3.2](https://github.com/mak-alex/folioink/releases/tag/v0.3.2) в штатный раздел приложения. Заводской раздел восстановления сохранится. Уже установленную FolioInk можно [обновить по Wi-Fi](install.md#update-over-wi-fi). |
+| Первая Xteink X4 с семью кнопками, ESP32-C3, SSD1677, 16 МиБ | [X4 Preview 2](https://github.com/mak-alex/folioink/releases/tag/x4-preview-2), отдельная экспериментальная сборка. Поддерживается разметка, проверенная на одной X4 с CrossInk. Для X3, X4 Pro и X4 Classic этот образ не подходит. |
 
 **До подключения проверьте экран X4.** Поддерживается только SSD1677. Если у вас уже работает CrossPoint, найдите в настройках раздел About и посмотрите поле [Display Controller](https://github.com/crosspoint-reader/crosspoint-reader/blob/develop/src/activities/settings/AboutActivity.cpp#L148-L174). Если прошивка не указывает контроллер, уточните его у производителя. Установщик проверяет ревизию ESP32-C3 при подключении и перед записью. Для безопасности он блокирует установку, если ревизия неизвестна, несовместима или её не удалось прочитать. По ревизии ESP32-C3 и таблице разделов определить экран нельзя. **При UC8179, UC8279 или неизвестном контроллере не устанавливайте X4 Preview.**
 
@@ -68,7 +71,7 @@ The web installer provides the public preview. USB key control and screen captur
 3. Нажмите **Создать копию**. Установщик дважды прочитает все 16 МиБ, сверит копии и проверит образы в памяти. Сохраните файл на компьютере, дождитесь окончания загрузки и проверьте размер. Установщик обрабатывает копию локально. Не публикуйте её. Она подходит только для этой читалки и может содержать данные входа.
 4. Подтвердите сохранение и ещё раз сверьте модель. Нажмите **Установить FolioInk**. Не закрывайте страницу и не отсоединяйте кабель до конца повторного чтения и проверки всей памяти. Дождитесь перезапуска. Если проверка не прошла, сохраните резервную копию и запишите текст ошибки.
 
-Для X4 нужны два исправных приложения, точная таблица разделов и две подтверждённые записи загрузки с разными порядковыми номерами. Установщик заменит только активное приложение. Второй слот, загрузчик, таблица разделов, выбор загрузки OTA и данные останутся на месте. На другой X4 разметка может отличаться.
+Чтобы обновить X4, откройте [установщик для X4](https://mak-alex.github.io/folioink/ru/install/#x4) и проверьте, что указана **Preview 2**. Обновлений по Wi-Fi на X4 нет. Для X4 нужны два исправных приложения, точная таблица разделов и две подтверждённые записи загрузки с разными порядковыми номерами. Установщик заменит только активное приложение. Второй слот, загрузчик, таблица разделов, выбор загрузки OTA и данные останутся на месте. На другой X4 разметка может отличаться.
 
 ### Как пользоваться X4 Preview
 
@@ -76,7 +79,9 @@ The web installer provides the public preview. USB key control and screen captur
 
 На пустой полке выделен пункт **Обновить библиотеку**. Нажмите **ОК**, чтобы повторить поиск. Ниже находятся **Настройки** и **Язык**. Для игры нажмите **Назад** на главной и выберите **Разделы → Игры**.
 
-**Как включить русский язык.** От пункта **Refresh library** дважды нажмите нижнюю боковую кнопку. На строке **Language** нажмите **ОК** один раз. Появится «Русский». С любой строки главной можно коротко нажать **Питание**, в меню **Settings** спуститься на одну строку, нажать **ОК**, затем **Назад**.
+**Как включить русский язык.** От пункта **Refresh library** дважды нажмите нижнюю боковую кнопку. На строке **Language** нажмите **ОК** один раз. Появится «Русский». С любой строки главной нажмите **Back**, чтобы открыть **Sections**, затем выберите **Settings → Language**. Кнопка **ОК** меняет язык.
+
+**Питание в Preview 2.** Для сна коротко нажмите кнопку над боковой качелькой. Оставьте microSD в читалке. Ещё одно нажатие вернёт вас на ту же страницу, в меню или игру. Для выключения на активном экране удерживайте кнопку не менее 1,5 секунды и отпустите. X4 сохранит прогресс, если на карту можно писать, и отключит её. При питании по USB читалка перейдёт в глубокий сон. Для включения удерживайте кнопку до начала обновления экрана и отпустите. Откроется главная.
 
 **Книги на microSD.** Через картридер скопируйте книги в корень карты FAT32 или обычную папку, например `/folioink/books/`. Вставьте карту до включения читалки. X4 открывает TXT в UTF-8, EPUB без защиты с текстом XHTML в UTF-8, Picco OPUB (BFPE v3) и FB2 в UTF-8 или с указанной кодировкой Windows-1251. В архиве ZIP, FB2.ZIP или FBZ должен быть ровно один файл FB2.
 
@@ -86,8 +91,9 @@ X4 показывает основной текст. В EPUB разделы ид
 
 - На главном экране **Назад** открывает **Разделы**. Выберите **Игры** и нажмите **ОК**. В списке книг и в игре передние стрелки перемещают выделение на строку, а боковые кнопки листают страницы. При возврате с неполной страницы восстанавливается выбранная строка.
 - В меню **Настройки → Главная** доступны **Сейчас читаю** (до трёх недавних книг), **Полка** (текущая книга сверху) и **Классика** (список по алфавиту). Выберите краткие или подробные названия, язык, размер текста и первый пункт разделов.
-- В **Настройки → Экран** выберите частоту полной очистки. После первого кадра экран по умолчанию очищается раз в 10 изменений изображения. Можно выбрать 5, 10, 15 или каждый кадр. Чем больше интервал, тем реже вспышки, но могут остаться следы текста. В книге нажмите **ОК → Очистить экран**, чтобы сразу обновить страницу. **Индикатор** на главной и в библиотеке показывает напряжение батареи или язык. Его можно скрыть.
-- В **Кнопках** можно поменять местами шаг и перелистывание, развернуть направление каждой пары и обменять **ОК** и **Назад**. Короткое нажатие **Питания** в этом меню вернёт исходное управление. Для сна удерживайте **Питание** не менее 1,5 секунды и отпустите. Для пробуждения нажмите снова.
+- В **Настройки → Экран** выберите частоту полной очистки. После первого кадра экран по умолчанию очищается раз в 10 изменений изображения. Можно выбрать 5, 10, 15, каждый кадр или **Авто**. В автоматическом режиме учитываются изменения каждого участка экрана. Чем больше интервал, тем реже вспышки, но могут остаться следы текста. В книге нажмите **ОК → Очистить экран**, чтобы сразу обновить страницу. **Индикатор** на главной и в библиотеке показывает напряжение батареи или язык. Его можно скрыть.
+- В разделе **Экран → Скорость** по умолчанию выбрана **Обычная**. Вариант **Быстрая** ускоряет переходы по меню при серии нажатий. Время одного перелистывания почти не меняется.
+- В **Кнопках** можно поменять местами шаг и перелистывание, развернуть направление каждой пары и обменять **ОК** и **Назад**. Для возврата к исходной раскладке выберите **Сбросить кнопки** и нажмите **ОК**.
 - В книге обе пары кнопок листают страницы. **ОК** открывает меню книги с закладкой. **Назад** возвращает к списку.
 
 **Обложки.** Включите **Настройки → Обложка** для «Сейчас читаю» или «Полки». Положите `Автор — Название.pbm` рядом с `Автор — Название.txt` или `Автор — Название.fb2`. Имя автора берётся из части до тире. Формат обложки — двоичный PBM 64 × 96. Сначала идут ровно девять байт `P4\n64 96\n` (переносы LF, без комментариев), затем 768 байт пикселей по восемь на строку, старший бит слева, 1 означает чёрный. Итого 777 байт. Если обложка отсутствует или формат не подходит, появится орнамент.
@@ -104,8 +110,8 @@ X4 показывает основной текст. В EPUB разделы ид
 
 | Құрылғы | Орнатылатын нұсқа |
 | --- | --- |
-| BOOX Picco, ESP32-S3, 16 МиБ | [FolioInk 0.3.1](https://github.com/mak-alex/folioink/releases/tag/v0.3.1) қолданбаның бастапқы бөліміне жазылады. Зауыттық қалпына келтіру бөлімі сақталады. FolioInk орнатылған болса, [Wi-Fi арқылы жаңартуға](install.md#update-over-wi-fi) болады. |
-| Жеті түймесі бар алғашқы Xteink X4, ESP32-C3, SSD1677, 16 МиБ | [X4 Preview](https://github.com/mak-alex/folioink/releases/tag/x4-preview-1) — бөлек тәжірибелік жинақ. CrossInk орнатылған бір X4 құрылғысында тексерілген бөлімдер кестесіне арналған. X3, X4 Pro және X4 Classic үшін жарамайды. |
+| BOOX Picco, ESP32-S3, 16 МиБ | [FolioInk 0.3.2](https://github.com/mak-alex/folioink/releases/tag/v0.3.2) қолданбаның бастапқы бөліміне жазылады. Зауыттық қалпына келтіру бөлімі сақталады. FolioInk орнатылған болса, [Wi-Fi арқылы жаңартуға](install.md#update-over-wi-fi) болады. |
+| Жеті түймесі бар алғашқы Xteink X4, ESP32-C3, SSD1677, 16 МиБ | [X4 Preview 2](https://github.com/mak-alex/folioink/releases/tag/x4-preview-2) — бөлек тәжірибелік жинақ. CrossInk орнатылған бір X4 құрылғысында тексерілген бөлімдер кестесіне арналған. X3, X4 Pro және X4 Classic үшін жарамайды. |
 
 **Қоспас бұрын X4 экран контроллерін тексеріңіз.** Тек SSD1677 қолдау табады. Егер CrossPoint қазір жұмыс істеп тұрса, баптаулардағы About бөлімінен [Display Controller](https://github.com/crosspoint-reader/crosspoint-reader/blob/develop/src/activities/settings/AboutActivity.cpp#L148-L174) жолын қараңыз. Контроллер көрсетілмесе, өндірушіден нақтылаңыз. Орнатқыш ESP32-C3 нұсқасын құрылғыны қосқанда және жазу алдында тексереді. Нұсқа белгісіз, үйлесімсіз немесе оны оқу мүмкін болмаса, қауіпсіздік үшін орнатуға тыйым салады. ESP32-C3 нұсқасы мен бөлімдер кестесі арқылы экранды анықтау мүмкін емес. **Контроллер UC8179, UC8279 болса немесе түрін білмесеңіз, X4 Preview орнатпаңыз.**
 
@@ -116,7 +122,7 @@ X4 показывает основной текст. В EPUB разделы ид
 3. Сақтық көшірмені жасаңыз. Орнатқыш барлық 16 МиБ жадты екі рет оқиды, көшірмелерін салыстырады және бағдарламаларды тексереді. Файлды компьютерге сақтап, жүктеу аяқталған соң көлемін тексеріңіз. Көшірме компьютерде өңделеді. Ол тек осы құрылғыға арналған және кіру деректерін қамтуы мүмкін. Оны жарияламаңыз.
 4. Көшірмені сақтағаныңызды растап, үлгіні қайта тексеріңіз. Орнатуды бастаңыз. Жад толық оқылып, тексеріліп болғанша бетті жаппаңыз, кабельді ажыратпаңыз. Құрылғының қайта қосылуын күтіңіз. Тексеру сәтсіз болса, көшірмені сақтап, қате мәтінін жазып алыңыз.
 
-X4 үшін екі жарамды қолданба, дәл сәйкес бөлімдер кестесі және реттік нөмірлері әртүрлі екі расталған жүктеу жазбасы қажет. Орнатқыш тек белсенді қолданбаны ауыстырады. Екінші бөлім, жүктеуші, бөлімдер кестесі, OTA таңдауы мен деректер сақталады. Басқа X4 құрылғысында бөлімдер кестесі өзгеше болуы мүмкін.
+X4 құрылғысын жаңарту үшін [X4 орнатқышын](https://mak-alex.github.io/folioink/kk/install/#x4) ашып, **Preview 2** көрсетілгенін тексеріңіз. X4 құрылғысында Wi-Fi арқылы жаңарту жоқ. X4 үшін екі жарамды қолданба, дәл сәйкес бөлімдер кестесі және реттік нөмірлері әртүрлі екі расталған жүктеу жазбасы қажет. Орнатқыш тек белсенді қолданбаны ауыстырады. Екінші бөлім, жүктеуші, бөлімдер кестесі, OTA таңдауы мен деректер сақталады. Басқа X4 құрылғысында бөлімдер кестесі өзгеше болуы мүмкін.
 
 ### X4 Preview басқаруы
 
@@ -124,7 +130,9 @@ X4 үшін екі жарамды қолданба, дәл сәйкес бөлі
 
 Бос сөреде **Кітапхананы жаңарту** тармағы таңдалады. Қайта іздеу үшін **OK** түймесін басыңыз. Одан кейін **Баптаулар** және **Тіл** жолдары бар. Ойнау үшін басты бетте **Артқа** түймесін басып, **Бөлімдер → Ойындар** тармағын таңдаңыз.
 
-**Тілді ауыстыру.** Бос кітапханада **Refresh library** тармағынан бүйірдегі төменгі түймені екі рет басып, **Language** жолына өтіңіз. «Қазақша» үшін **OK** түймесін екі рет, «Русский» үшін бір рет басыңыз. Басты беттің кез келген жолында **Қуат** түймесін қысқа бассаңыз, **Settings** ашылады. Бір жол төмен түсіп, **OK** арқылы тілді таңдаңыз да, **Артқа** түймесін басыңыз.
+**Тілді ауыстыру.** Бос кітапханада **Refresh library** тармағынан бүйірдегі төменгі түймені екі рет басып, **Language** жолына өтіңіз. «Қазақша» үшін **OK** түймесін екі рет, «Русский» үшін бір рет басыңыз. Басты беттің кез келген жолында **Back** түймесін басып, **Sections** мәзірінен **Settings → Language** тармағын таңдаңыз. **OK** арқылы тілді ауыстырыңыз.
+
+**Preview 2 нұсқасындағы қуат түймесі.** Ұйқы режиміне өту үшін бүйірдегі қос түйменің үстіндегі түймені қысқа басыңыз. microSD картасын шығармаңыз. Қайта бассаңыз, сол бетке, мәзірге немесе ойынға ораласыз. Құрылғыны өшіру үшін ояу кезде түймені кемінде 1,5 секунд басып тұрып, жіберіңіз. X4 жазуға болатын картаға деректерді сақтап, картаны ажыратады. USB арқылы қуат келіп тұрса, құрылғы терең ұйқыға өтеді. Қайта қосу үшін экран жаңара бастағанша түймені басып тұрып, жіберіңіз. Басты бет ашылады.
 
 **microSD картасындағы кітаптар.** Картридер арқылы кітаптарды FAT32 картасының түбіріне не кәдімгі қалтаға, мысалы `/folioink/books/` қалтасына көшіріңіз. Картаны құрылғыны қоспай тұрып салыңыз. X4 UTF-8 кодтамасындағы TXT, мәтіні UTF-8 XHTML түрінде сақталған қорғалмаған EPUB, Picco OPUB (BFPE v3) және UTF-8 не Windows-1251 кодтамасы көрсетілген FB2 файлдарын ашады. ZIP, FB2.ZIP немесе FBZ мұрағатында бір ғана FB2 файлы болуы керек.
 
@@ -134,8 +142,9 @@ X4 кітаптың негізгі мәтінін көрсетеді. EPUB бө�
 
 - Басты бетте **Артқа** түймесі **Бөлімдер** мәзірін ашады. **Ойындар** тармағын таңдап, **OK** түймесін басыңыз. Кітап тізімі мен ойында алдыңғы көрсеткілер бір жолға жылжытады, бүйір түймелері бет ауыстырады. Қысқа беттен оралғанда алдыңғы жол таңдалады.
 - **Баптаулар → Басты бет** тармағында **Оқып жатырмын** (соңғы үш кітапқа дейін), **Сөре** (ашық кітап бірінші тұрады) және **Классика** (реттелген тізім) бар. Қысқа не толық атауды, тілді, мәтін өлшемін және бірінші бөлімді таңдаңыз.
-- **Баптаулар → Экран** бөлімінде толық тазарту жиілігін таңдаңыз. Алғашқы кадрдан кейін экран әдепкіде кескін 10 рет өзгергенде тазарады. 5, 10, 15 кадр сайын немесе әр кадрда тазартуға болады. Аралық ұзарса, экран сирек жыпылықтайды, бірақ мәтін іздері қалуы мүмкін. Кітапта бетті бірден жаңарту үшін **OK → Экранды тазарту** тармағын таңдаңыз. **Индикатор** басты бет пен кітапханада батарея кернеуін не тілді көрсетеді. Оны жасыруға болады.
-- **Түймелер** мәзірінде жол мен бет басқаруын ауыстыруға, әр жұптың бағытын өзгертуге, **OK** және **Артқа** түймелерін алмастыруға болады. Сол мәзірде **Қуат** түймесін қысқа бассаңыз, бастапқы басқару қалпына келеді. Ұйқы үшін **Қуат** түймесін кемінде 1,5 секунд ұстап, жіберіңіз. Ояту үшін қайта басыңыз.
+- **Баптаулар → Экран** бөлімінде толық тазарту жиілігін таңдаңыз. Алғашқы кадрдан кейін экран әдепкіде кескін 10 рет өзгергенде тазарады. 5, 10, 15 кадр сайын немесе әр кадрда тазартуға болады. **Авто** режимі әр аймақтың өзгерісін ескереді. Аралық ұзарса, экран сирек жыпылықтайды, бірақ мәтін іздері қалуы мүмкін. Кітапта бетті бірден жаңарту үшін **OK → Экранды тазарту** тармағын таңдаңыз. **Индикатор** басты бет пен кітапханада батарея кернеуін не тілді көрсетеді. Оны жасыруға болады.
+- **Экран → Жылдамдық** бөлімінде әдепкіде **Қалыпты** режимі таңдалады. **Жылдам** режимінде түймелерді қатарынан басқанда мәзірдегі таңдау тезірек ауысады. Бір бетті аудару уақыты екі режимде де шамалас.
+- **Түймелер** мәзірінде жол мен бет басқаруын ауыстыруға, әр жұптың бағытын өзгертуге, **OK** және **Артқа** түймелерін алмастыруға болады. Бастапқы басқаруды қайтару үшін **Түймелерді қалпына келтіру** тармағын таңдап, **OK** түймесін басыңыз.
 - Кітапта екі жұп та бет аударады. **OK** түймесі бетбелгісі бар кітап мәзірін ашады. **Артқа** түймесі тізімге қайтарады.
 
 **Мұқаба.** «Оқып жатырмын» немесе «Сөре» үшін **Баптаулар → Мұқаба** параметрін қосыңыз. `Автор — Атау.pbm` файлын `Автор — Атау.txt` не `Автор — Атау.fb2` файлының жанына салыңыз. Сызықшаға дейінгі мәтін автор аты болады. 64 × 96 өлшемді екілік PBM қолданыңыз. Алдымен `P4\n64 96\n` деген дәл тоғыз байттық тақырып (LF жол ауысымы, түсініктемесіз), содан кейін әр жолға сегіз байттан 768 байт пиксель жазылады. Үлкен бит сол жақта, 1 қара түсті білдіреді. Барлығы 777 байт. Жарамды файл болмаса, өрнек шығады.

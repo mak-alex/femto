@@ -2,7 +2,7 @@
 
 [Русский](#русский) · [English](#english) · [Қазақша](#қазақша) · [Скриншоты / Screenshots](screenshots/README.md#folioink--foliowake) · [FolioWake](https://github.com/mak-alex/foliowake) · [Server setup](https://github.com/mak-alex/foliowake/blob/main/docs/USER_GUIDE.md#подключить-читалку-folioink) · [API](https://github.com/mak-alex/foliowake/blob/main/docs/API.md#читалка-folioink)
 
-[FolioInk 0.3.1](https://github.com/mak-alex/folioink/releases/tag/v0.3.1) · [FolioWake 0.3.10](https://github.com/mak-alex/foliowake/releases/tag/v0.3.10)
+[FolioInk 0.3.2](https://github.com/mak-alex/folioink/releases/tag/v0.3.2) · [FolioWake 0.3.10+](https://github.com/mak-alex/foliowake/releases/latest)
 
 ## Русский
 
@@ -11,11 +11,11 @@
 | Версии | Возможности |
 | --- | --- |
 | 0.2.0 | [Обычные каталоги OPDS](catalogs.md#on-the-reader). Для пункта **Добавить FolioWake** [перейдите на FolioInk через SD-карту](https://github.com/mak-alex/folioink/wiki/RU-Installation). |
-| FolioInk 0.3.0–0.3.1 и FolioWake 0.3.7–0.3.8 | Поиск, фильтры и чтение по главам как гость при включённом гостевом доступе. |
-| FolioInk 0.3.0–0.3.1 и [FolioWake 0.3.9](https://github.com/mak-alex/foliowake/releases/tag/v0.3.9) | Дополнительно доступны сноски поверх страницы, привязка и сохранение книг на карту. [Настройка сервера](https://github.com/mak-alex/foliowake/blob/main/docs/USER_GUIDE.md#подключить-читалку-folioink). |
-| FolioInk 0.3.0–0.3.1 и [FolioWake 0.3.10](https://github.com/mak-alex/foliowake/releases/tag/v0.3.10) | На Synology можно включить [«Мой каталог» по HTTP](#мой-каталог) с отдельным паролем OPDS. |
+| FolioInk 0.3.0–0.3.2 и FolioWake 0.3.7–0.3.8 | Поиск, фильтры и чтение по главам как гость при включённом гостевом доступе. |
+| FolioInk 0.3.0–0.3.2 и [FolioWake 0.3.9](https://github.com/mak-alex/foliowake/releases/tag/v0.3.9) | Дополнительно доступны сноски поверх страницы, привязка и сохранение книг на карту. [Настройка сервера](https://github.com/mak-alex/foliowake/blob/main/docs/USER_GUIDE.md#подключить-читалку-folioink). |
+| FolioInk 0.3.0–0.3.2 и [FolioWake 0.3.10 или новее](https://github.com/mak-alex/foliowake/releases/latest) | На Synology можно включить [«Мой каталог» по HTTP](#мой-каталог) с отдельным паролем OPDS. |
 
-FolioInk 0.3.0–0.3.1 передаёт язык меню (`ru`, `en` или `kk`) в заголовке `Accept-Language`. Сервер с поддержкой локализации может вернуть сообщения на этом языке. Текст книги не меняется.
+FolioInk 0.3.0–0.3.2 передаёт язык меню (`ru`, `en` или `kk`) в заголовке `Accept-Language`. Сервер с поддержкой локализации может вернуть сообщения на этом языке. Текст книги не меняется.
 
 ### Найти и прочитать книгу
 
@@ -44,7 +44,7 @@ FolioInk 0.3.0–0.3.1 передаёт язык меню (`ru`, `en` или `kk
 
 Так можно скачать книгу из опубликованного каталога OPDS без привязки Picco. Если адрес и пароль OPDS уже есть, начните с шага 3.
 
-1. В [мастере Synology](https://github.com/mak-alex/foliowake/blob/v0.3.10/packaging/synology/README.md#управление-по-http) при установке или обновлении FolioWake до 0.3.10 укажите частный IPv4 NAS. Разрешите чтение по HTTP и включите **Доступ admin**. Задайте отдельный пароль. По умолчанию этот вход выключен.
+1. В [мастере Synology](https://github.com/mak-alex/foliowake/blob/main/packaging/synology/README.md#управление-по-http) при установке или обновлении FolioWake до 0.3.10 или более новой версии укажите частный IPv4 NAS. Разрешите чтение по HTTP и включите **Доступ admin**. Задайте отдельный пароль. По умолчанию этот вход выключен.
 2. В браузере откройте `http://192.168.1.10:17410/#settings` со своим IP и войдите как `admin`. В **Каталог OPDS** отметьте доступные гостям источники и нажмите **Включить и выдать пароль**. Сохраните адрес и показанный один раз пароль OPDS. Выйдите из настроек.
 3. На Picco откройте **Настройки → USB и сеть → Каталог**. Выключите **FolioWake API**. Сначала введите **Адрес**, например `http://192.168.1.10:17410/opds/v2` (OPDS 2) или `http://192.168.1.10:17410/opds` (OPDS 1). Затем укажите **Имя пользователя** `foliowake` и **Пароль**, выданный для OPDS. Пароль `admin` нужен только в браузере.
 4. Для HTTP включите **Разрешить HTTP**. При прямом подключении к NAS оставьте **Через Tailnet** выключенным. Нажмите **Назад → Применить и перезапустить**.
@@ -65,11 +65,11 @@ Point [FolioWake](https://github.com/mak-alex/foliowake) at folders or ZIP archi
 | Versions | Available features |
 | --- | --- |
 | 0.2.0 | [Standard OPDS catalogs](catalogs.md#on-the-reader). [Switch to FolioInk via SD card](https://github.com/mak-alex/folioink/wiki/EN-Installation) for **Add FolioWake**. |
-| FolioInk 0.3.0–0.3.1 and FolioWake 0.3.7–0.3.8 | Search, filters and online reading by chapter with guest access enabled. |
-| FolioInk 0.3.0–0.3.1 and [FolioWake 0.3.9](https://github.com/mak-alex/foliowake/releases/tag/v0.3.9) | Also offers pop-up notes, device pairing and offline downloads. [Set up the server](https://github.com/mak-alex/foliowake/wiki/EN-Home-Server#read-on-a-boox-picco-with-folioink). |
-| FolioInk 0.3.0–0.3.1 and [FolioWake 0.3.10](https://github.com/mak-alex/foliowake/releases/tag/v0.3.10) | Synology users can set up [My catalog over HTTP](#my-catalog) with a separate OPDS password. |
+| FolioInk 0.3.0–0.3.2 and FolioWake 0.3.7–0.3.8 | Search, filters and online reading by chapter with guest access enabled. |
+| FolioInk 0.3.0–0.3.2 and [FolioWake 0.3.9](https://github.com/mak-alex/foliowake/releases/tag/v0.3.9) | Also offers pop-up notes, device pairing and offline downloads. [Set up the server](https://github.com/mak-alex/foliowake/wiki/EN-Home-Server#read-on-a-boox-picco-with-folioink). |
+| FolioInk 0.3.0–0.3.2 and [FolioWake 0.3.10 or later](https://github.com/mak-alex/foliowake/releases/latest) | Synology users can set up [My catalog over HTTP](#my-catalog) with a separate OPDS password. |
 
-FolioInk 0.3.0–0.3.1 sends the menu language (`en`, `ru` or `kk`) in `Accept-Language`. Compatible servers can return messages in that language. The book text stays unchanged.
+FolioInk 0.3.0–0.3.2 sends the menu language (`en`, `ru` or `kk`) in `Accept-Language`. Compatible servers can return messages in that language. The book text stays unchanged.
 
 ### Find a book and read online
 
@@ -98,7 +98,7 @@ To remove local credentials, choose **OPDS catalogs → Manage catalogs → your
 
 Download books from a published OPDS feed without pairing Picco. If you already have the feed URL and OPDS password, start at step 3.
 
-1. In the [Synology installer](https://github.com/mak-alex/foliowake/blob/v0.3.10/packaging/synology/README.md#управление-по-http), install or update to FolioWake 0.3.10. Enter the private IPv4 address of the NAS, allow HTTP guest reading and enable `admin` access. Set a separate password. This login is off by default.
+1. In the [Synology installer](https://github.com/mak-alex/foliowake/blob/main/packaging/synology/README.md#управление-по-http), install or update to FolioWake 0.3.10 or later. Enter the private IPv4 address of the NAS, allow HTTP guest reading and enable `admin` access. Set a separate password. This login is off by default.
 2. Open `http://192.168.1.10:17410/#settings` in a browser using your NAS IP and sign in as `admin`. Under **OPDS catalogue**, select guest sources and choose **Enable and issue a password**. Save the feed URL and the OPDS password shown once. Sign out.
 3. On Picco, choose **Settings → USB and network → Catalog**. Turn **FolioWake API** off. Enter **Address** first, for example `http://192.168.1.10:17410/opds/v2` (OPDS 2) or `http://192.168.1.10:17410/opds` (OPDS 1). Set **Username** to `foliowake` and **Password** to the issued OPDS password. The `admin` login is only for the web interface.
 4. For HTTP, enable **Allow plain HTTP**. Leave **Reach through tailnet** off for a direct LAN connection. Choose **Back → Restart to apply changes**.
@@ -133,11 +133,11 @@ The [server API](https://github.com/mak-alex/foliowake/blob/main/docs/API.md#ч�
 | Нұсқа | Мүмкіндіктер |
 | --- | --- |
 | 0.2.0 | Кәдімгі OPDS каталогтары. **FolioWake қосу** тармағын пайдалану үшін [SD картасы арқылы FolioInk бағдарламасына ауысыңыз](https://github.com/mak-alex/folioink/wiki/KK-Installation). |
-| FolioInk 0.3.0–0.3.1 және FolioWake 0.3.7–0.3.8 | Қонақтарға рұқсат берілсе, кітап іздеуге, сүзгілерді қолдануға және тарауларды оқуға болады. |
-| FolioInk 0.3.0–0.3.1 және [FolioWake 0.3.9](https://github.com/mak-alex/foliowake/releases/tag/v0.3.9) | Беттегі түсіндірмелер, құрылғыны [сервермен байланыстыру](https://github.com/mak-alex/foliowake/wiki/KK-Home-Server#folioink-орнатылған-boox-picco-құрылғысында-оқу) және кітапты картаға сақтау. |
-| FolioInk 0.3.0–0.3.1 және [FolioWake 0.3.10](https://github.com/mak-alex/foliowake/releases/tag/v0.3.10) | Synology серверінде [«Менің каталогым» профилін HTTP арқылы](#менің-каталогым) бөлек OPDS құпиясөзімен баптауға болады. |
+| FolioInk 0.3.0–0.3.2 және FolioWake 0.3.7–0.3.8 | Қонақтарға рұқсат берілсе, кітап іздеуге, сүзгілерді қолдануға және тарауларды оқуға болады. |
+| FolioInk 0.3.0–0.3.2 және [FolioWake 0.3.9](https://github.com/mak-alex/foliowake/releases/tag/v0.3.9) | Беттегі түсіндірмелер, құрылғыны [сервермен байланыстыру](https://github.com/mak-alex/foliowake/wiki/KK-Home-Server#folioink-орнатылған-boox-picco-құрылғысында-оқу) және кітапты картаға сақтау. |
+| FolioInk 0.3.0–0.3.2 және [FolioWake 0.3.10 немесе одан жаңасы](https://github.com/mak-alex/foliowake/releases/latest) | Synology серверінде [«Менің каталогым» профилін HTTP арқылы](#менің-каталогым) бөлек OPDS құпиясөзімен баптауға болады. |
 
-FolioInk 0.3.0–0.3.1 `Accept-Language` тақырыбында мәзір тілін (`kk`, `ru` немесе `en`) жібереді. Осы тілді қолдайтын сервер хабарларды сол тілде қайтара алады. Кітап мәтіні өзгермейді.
+FolioInk 0.3.0–0.3.2 `Accept-Language` тақырыбында мәзір тілін (`kk`, `ru` немесе `en`) жібереді. Осы тілді қолдайтын сервер хабарларды сол тілде қайтара алады. Кітап мәтіні өзгермейді.
 
 ### Қонақ ретінде оқу
 
@@ -165,7 +165,7 @@ API арқылы қонақ ретінде оқу үшін сервер меке
 
 Жарияланған OPDS каталогынан кітапты Picco құрылғысын сервермен байланыстырмай жүктеуге болады. Каталог мекенжайы мен OPDS құпиясөзі қолыңызда болса, 3-қадамнан бастаңыз.
 
-1. FolioWake 0.3.10 нұсқасын орнатқанда немесе жаңартқанда [Synology шеберінде](https://github.com/mak-alex/foliowake/blob/v0.3.10/packaging/synology/README.md#управление-по-http) NAS құрылғысының жеке IPv4 мекенжайын енгізіңіз. HTTP арқылы қонақ ретінде оқуға рұқсат беріп, `admin` тіркелгісін қосыңыз. Бөлек құпиясөз орнатыңыз. Әдепкіде бұл мүмкіндік өшірулі.
+1. FolioWake 0.3.10 немесе одан жаңа нұсқаны орнатқанда немесе жаңартқанда [Synology шеберінде](https://github.com/mak-alex/foliowake/blob/main/packaging/synology/README.md#управление-по-http) NAS құрылғысының жеке IPv4 мекенжайын енгізіңіз. HTTP арқылы қонақ ретінде оқуға рұқсат беріп, `admin` тіркелгісін қосыңыз. Бөлек құпиясөз орнатыңыз. Әдепкіде бұл мүмкіндік өшірулі.
 2. Браузерде өз NAS мекенжайыңызды пайдаланып, `http://192.168.1.10:17410/#settings` бетін ашыңыз. `admin` ретінде кіріңіз. **OPDS каталогы** бөлімінен қонаққа қолжетімді дереккөздерді таңдап, **Қосу және құпиясөз беру** түймесін басыңыз. Каталог мекенжайы мен бір рет көрсетілетін OPDS құпиясөзін сақтап, жүйеден шығыңыз.
 3. Picco-да **Баптаулар → USB және желі → Каталог** тармағын ашыңыз. **FolioWake API** параметрін өшіріңіз. Алдымен **Мекенжай** өрісіне `http://192.168.1.10:17410/opds/v2` (OPDS 2) немесе `http://192.168.1.10:17410/opds` (OPDS 1) сияқты толық мекенжайды енгізіңіз. **Пайдаланушы аты** өрісіне `foliowake`, **Құпиясөз** өрісіне OPDS құпиясөзін жазыңыз. `admin` тіркелгісі тек браузерге қажет.
 4. HTTP үшін **HTTP рұқсат ету** параметрін қосыңыз. NAS құрылғысына тікелей қосылсаңыз, **Tailnet арқылы** параметрін өшірулі қалдырыңыз. **Артқа → Қолдану және қайта қосу** тармағын таңдаңыз.

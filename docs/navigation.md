@@ -2,7 +2,7 @@
 
 ## Language
 
-Open **Home → Settings → Language** (**Главная → Настройки → Язык**, **Басты бет → Баптаулар → Тіл**). Choose **English**, **Русский** or **Қазақша** in FolioInk 0.3.0. The change applies immediately to the reader, the default keyboard layout, the games shelf and the on-device workshop. The reader stores the choice in the SD card state journal. The simulator stores it in its active state file. For a temporary override, launch the simulator with `--language en`, `--language ru` or `--language kk`.
+Open **Home → Settings → Language** (**Главная → Настройки → Язык**, **Басты бет → Баптаулар → Тіл**). Choose **English**, **Русский** or **Қазақша** in FolioInk 0.3.0 or later. The change applies immediately to the reader, the default keyboard layout, the games shelf and the on-device workshop. The reader stores the choice in the SD card state journal. The simulator stores it in its active state file. For a temporary override, launch the simulator with `--language en`, `--language ru` or `--language kk`.
 
 The book language and hyphenation are independent of this setting. To practise another language in a game, choose **Language** on the adventure page or **Hero → Game language** (**Герой → Язык игры**) while playing a world such as Viy. **Use device language** follows the reader. An explicit language applies only to that module and persists across sessions. Untranslated passages retain the author's original wording. See [World Builder](world-builder.md) for editing a module's translations.
 
@@ -30,7 +30,7 @@ The controls and Home use the 480 × 800 portrait view when a library is configu
 
 ## Home screen
 
-**Development builds** add [Settings → Home](home.md#english) for Now reading, Shelf, cover visibility, title length and two shortcuts. The following instructions describe the Classic layout, the default for existing cards and the only layout in FolioInk 0.3.1.
+In **FolioInk 0.3.2**, open [Settings → Home](home.md#english) to choose Now reading, Shelf or Classic, hide the cover, adjust title length or assign two shortcuts. If Settings is hidden, choose **More → Settings**. The following instructions describe the Classic layout, the default for existing cards and the only layout in FolioInk 0.3.1.
 
 Swipe up from the bottom edge or tap the house at the top left of the [reading controls](#reading-controls). The [simulator](development.md#reader-and-simulator) accepts `--home` to start here.
 

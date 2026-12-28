@@ -297,18 +297,25 @@ The [Pages workflow](../.github/workflows/pages.yml) checks site changes on pull
 
 The Pages build downloads both fixed tags and validates the canonical manifests and ESP application images before staging them under `_site/install/`. The browser fetches only local copies from its own origin. A missing release asset, a mismatched descriptor, size or SHA-256 stops the build. Never commit the binary or put a flash backup under `_site/`.
 
-Stage X4 Preview from `output/x4/` only. The separate developer build (`FOLIOINK_X4_DEBUG=1 scripts/build-x4`) writes to `output/x4-debug/` and accepts physical key presses and framebuffer requests over USB Serial/JTAG. Its ESP project and version fields match the public preview. Keep the debug image, captures and device logs out of the public release and Pages.
+Stage X4 Preview from `output/x4/` only. Starting with Preview 2, [version.txt](../firmware/x4/version.txt) sets the public ESP application version to the release tag. The separate developer build (`FOLIOINK_X4_DEBUG=1 scripts/build-x4`) writes to `output/x4-debug/`, uses version `x4-dev` and accepts simulated key presses and framebuffer requests over USB Serial/JTAG. Both builds use the project name `folioink-x4`. Keep the debug image, captures and device logs out of the public release and Pages.
 
 For offline staging after `node site/build.mjs`, give the script both release directories. The local X4 build can use the checked-in manifest when only the image is available. Use `--check` for read-only checks on one model. A final optional argument to `--check` is the path to a private full backup.
 
 ```sh
-node scripts/prepare-site-release.mjs output/releases/v0.3.1 output/x4
-node scripts/prepare-site-release.mjs --check output/releases/v0.3.1
+node scripts/prepare-site-release.mjs output/releases/v0.3.2 output/x4
+node scripts/prepare-site-release.mjs --check output/releases/v0.3.2
 node scripts/prepare-site-release.mjs --check --model x4 output/x4
 FOLIOINK_TEST_SITE_RELEASE=1 node --test site/install/*.test.mjs
 ```
 
-To change Picco, verify the next stable application and replace `pin.json` with its matching unmodified `folioink-picco.json`. For X4, review the ESP project name, version, length and digest, then update `pin-x4.json` and its `release_tag`. Publish the reviewed `folioink-x4.bin` and the pin as `folioink-x4.json` on a dedicated `x4-preview-N` prerelease. Keep that tag separate from the Picco stable release and OTA channel. Run the normal online staging and test command before publishing Pages.
+To change Picco, verify the next stable application and replace `pin.json` with its matching unmodified `folioink-picco.json`.
+
+For X4, use a dedicated `x4-preview-N` prerelease. The Picco OTA channel follows the latest stable release.
+
+1. Set the preview tag in `firmware/x4/version.txt`. Run the [board checks and ordinary build](../firmware/x4/README.md#build). The X4 workflow runs host tests and compiles the Rust library. It does not publish a flash image.
+2. Review the ESP project name, version, length and SHA-256. Set both `version` and `release_tag` in `pin-x4.json` to the preview tag and update the length and digest. Check the image locally with `--check --model x4` as above.
+3. Publish the reviewed `folioink-x4.bin`, the exact pin as `folioink-x4.json`, [LICENSE](../LICENSE) and [DejaVu-LICENSE.txt](../tests/fixtures/DejaVu-LICENSE.txt) on the prerelease. Publish the assets before opening a Pages pull request that depends on them.
+4. Run `node scripts/prepare-site-release.mjs` without local directories and repeat the installer tests. Verify that the [X4 installer](https://mak-alex.github.io/folioink/install/#x4) shows the new preview after deployment.
 
 The USB installer cannot determine the X4 display controller from the ESP32-C3 revision or flash layout. The preview supports SSD1677 only. It requires the user to confirm that controller before writing. Identifying UltraChip variants requires a separate [panel bus probe](https://github.com/Free-Ink/freeink-sdk/blob/main/libs/hardware/XteinkDetect/src/XteinkDetect.cpp#L93-L181). A failed read alone cannot establish the panel type.
 

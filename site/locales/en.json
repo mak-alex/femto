@@ -30,6 +30,8 @@
   ],
   "readTitle": "Make the page your own",
   "readTag": "On the SD card",
+  "homeTip": "Choose Settings → Home to switch between Classic with eight shortcuts, Now reading with two recent books and Shelf with up to six more titles.",
+  "homeGuide": "Customize Home",
   "features": [
     [
       "A shelf in reading order",
@@ -122,7 +124,7 @@
     "private": "Your backup stays on this computer.",
     "other": "Downloads and USB help",
     "otaTitle": "Already using FolioInk on Picco?",
-    "ota": "From 0.3.0 onward, use Wi-Fi. Connect to power and choose Settings → Firmware update → Check for updates.",
+    "ota": "On 0.3.0 or later, or the 0.2.99 setup build, connect power and Wi-Fi. Go to Settings → Firmware update → Check for updates. Download the update and choose Install and restart. At “Update complete”, press Restart.",
     "legacy": "On 0.2.0 or earlier, follow the manual guide. Install folioink-setup.bin from release 0.3.0 using the SD card, then update over Wi-Fi.",
     "troubleTitle": "Can’t find the USB port?",
     "trouble": "Use a desktop browser with Web Serial over HTTPS. Close other tabs and tools using the port. Reconnect directly with a data cable and check the USB permissions on your computer.",
