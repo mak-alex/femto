@@ -1,0 +1,11 @@
+{
+  "image": "folioink-x4.bin",
+  "version": "x4-dev",
+  "project": "folioink-x4",
+  "release_tag": "x4-preview-1",
+  "sha256": "239e968a0c76120d4ebf9d10157a2c7810844296ae9f5b45e4f50f05a650c5d2",
+  "bytes": 549904,
+  "chip": "esp32c3",
+  "reference_app_size": "0x640000",
+  "hardware_verified": false
+}

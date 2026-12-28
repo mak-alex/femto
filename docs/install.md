@@ -2,6 +2,10 @@
 
 [English](https://github.com/mak-alex/folioink/wiki/EN-Installation) · [Русский](https://github.com/mak-alex/folioink/wiki/RU-Installation) · [Қазақша](https://github.com/mak-alex/folioink/wiki/KK-Installation) · [FolioInk 0.3.1](https://github.com/mak-alex/folioink/releases/tag/v0.3.1)
 
+**[Install over USB from the browser](https://mak-alex.github.io/folioink/install/)** · [Reader selection and backup](usb-install.md#english)
+
+This page describes manual installation on Picco. For an original Xteink X4 with an SSD1677 display controller, see [X4 Preview](usb-install.md#using-x4-preview). Picco flash commands and images are incompatible with X4.
+
 | Installed on Picco | Start here |
 | --- | --- |
 | Stock BOOX application | Back up your own reader and install `folioink-picco.bin` over USB as described below. |

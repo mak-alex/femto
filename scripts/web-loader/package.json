@@ -1,0 +1,9 @@
+{
+  "name": "folioink-web-loader",
+  "private": true,
+  "dependencies": {
+    "@noble/hashes": "1.8.0",
+    "esbuild": "0.28.2",
+    "esptool-js": "0.7.1"
+  }
+}
