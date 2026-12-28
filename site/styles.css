@@ -96,6 +96,7 @@ h1 em { display: block; color: var(--accent); }
 
 .showcase {
   display: grid;
+  grid-template-rows: auto minmax(46px, auto);
   align-content: center;
   justify-items: center;
   padding: 3rem 0 1.7rem;
@@ -103,6 +104,7 @@ h1 em { display: block; color: var(--accent); }
 }
 .device {
   width: clamp(236px, 22vw, 277px);
+  color-scheme: only light;
   touch-action: pan-y pinch-zoom;
   user-select: none;
   cursor: pointer;
@@ -112,15 +114,18 @@ h1 em { display: block; color: var(--accent); }
   padding: 0;
   background: linear-gradient(125deg, #fffdf8, #ece6dc 35%, #faf9f5 75%, #f2eadd);
   box-shadow: inset 0 1px 2px white, inset 0 -2px 4px #9b827562, 1px 3px 0 #e4d7c8, 2px 5px 0 #b8a698, 4px 9px 9px #41223650, 8px 25px 42px #41223648;
-  transform: rotate(5.5deg);
 }
-.device img { pointer-events: none; mix-blend-mode: multiply; opacity: .92; }
-#screens {
+/* Keep small touch screens free of transforms and blended image layers. */
+@media (min-width: 741px) and (hover: hover) and (pointer: fine) {
+  .device { transform: rotate(5.5deg); }
+}
+.device img { pointer-events: none; border-radius: inherit; }
+#picco-display {
   margin: 6.6% 7% 16%;
-  overflow: hidden;
+  aspect-ratio: 3 / 5;
   background: #ecece3;
   border-radius: 6px;
-  box-shadow: 0 0 0 2px #d7d2c7, 0 0 0 3px #faf9ef, inset 1px 1px 5px #3b332f73;
+  box-shadow: 0 0 0 2px #d7d2c7, 0 0 0 3px #faf9ef;
 }
 figcaption {
   gap: .8rem;

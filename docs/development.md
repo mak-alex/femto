@@ -289,6 +289,21 @@ Check both directions between the Femto `#foliowake` section and [FolioWake’s 
 
 The [Pages workflow](../.github/workflows/pages.yml) checks site changes on pull requests. Only `main` in `mak-alex/femto` can publish the generated `_site/` directory on push or manual dispatch. For the initial setup, choose **Settings → Pages → Build and deployment → Source → GitHub Actions**. To redeploy, open **Actions → Femto Pages → Run workflow** and select `main`. Firmware releases use a separate workflow.
 
+### Check the Picco preview on mobile
+
+The Pages check compares each of the four embedded preview images with its localized PNG. It also verifies that only Home is visible initially and that the stylesheet and script URLs carry their current content hashes. Run the optional browser test after changing the preview, layout or colors. With Playwright and its Chromium browser already installed, run `node scripts/check-site-mobile.cjs` after building the site. For a separate local installation, use the following commands from the repository root.
+
+```sh
+npm install --prefix target/site-qa --no-save playwright
+target/site-qa/node_modules/.bin/playwright install chromium
+node site/build.mjs
+NODE_PATH="$PWD/target/site-qa/node_modules" node scripts/check-site-mobile.cjs
+```
+
+Set `CHROMIUM_PATH` to use an existing compatible Chromium executable. The test serves `_site/` through local request interception with the GitHub Pages URL structure. It checks all three languages at 320, 360 and 412 CSS pixels wide using the Pixel 7 profile. Scenarios include Chromium’s forced Auto Dark mode, blocked external images and JavaScript disabled. It samples the actual screenshot inside the bezel after scrolling down and back, then taps through all four screens when controls are available.
+
+The pixel check catches a blank or nearly black display even when the PNG decoded successfully. It cannot assess text accuracy or reproduce every Android GPU and browser setting. Check the published URL on a physical phone as well, particularly when changing blending or transforms.
+
 ## Releases
 
 For an ordinary contribution, push the reviewed branch to your fork. Check the destination with `git remote -v` before publishing. Building locally does not require a GitHub release.

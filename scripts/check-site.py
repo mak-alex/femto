@@ -1,5 +1,7 @@
 """Check the rendered GitHub Pages artifact offline at its deployed subpath."""
 
+import base64
+import hashlib
 import re
 import struct
 from html.parser import HTMLParser
@@ -13,7 +15,8 @@ SITE = "https://mak-alex.github.io/femto/"
 FOLIOWAKE = "https://mak-alex.github.io/foliowake/"
 REPOSITORY = "https://github.com/mak-alex/femto/blob/main/"
 LOCALES = {"en": "", "ru": "ru/", "kk": "kk/"}
-IMAGES = {name: (480, 800) for name in ("home", "library", "viy", "translations", "foliowake", "footnote")}
+SCREENS = ("home", "library", "viy", "translations")
+IMAGES = {name: (480, 800) for name in (*SCREENS, "foliowake", "footnote")}
 IMAGES.update(workshop=(1440, 920), social=(1200, 630))
 
 
@@ -29,12 +32,17 @@ class Page(HTMLParser):
         self.ids = set()
         self.links = set()
         self.resources = set()
+        self.screens = []
         self.alternates = {}
         self.canonical = self.language = self.image = self.twitter = None
         self.feed((ROOT / directory / "index.html").read_text(encoding="utf-8"))
         self.close()
         require(self.language == locale, f"{self.url} has the wrong html language")
         require(self.canonical == self.url, f"{self.url} has a broken canonical URL")
+        require(tuple(self.screens) == SCREENS, f"{self.url} unexpected Picco screens: {self.screens}")
+        for name in ("styles.css", "interactions.js"):
+            revision = hashlib.sha256((ROOT / "assets" / name).read_bytes()).hexdigest()[:12]
+            require(f"{SITE}assets/{name}?v={revision}" in self.resources, f"{self.url} stale {name} URL")
         images = {f"{SITE}assets/{locale}/{name}.png": size for name, size in IMAGES.items()}
         require(self.image == self.twitter == f"{SITE}assets/{locale}/social.png",
                 f"{self.url} missing localized social preview")
@@ -61,6 +69,18 @@ class Page(HTMLParser):
             self.language = attr.get("lang")
         if tag == "img":
             require("alt" in attr, f"{self.url} missing image alt text")
+            if "data-view" in attr:
+                name = attr["data-view"]
+                require(name in SCREENS, f"{self.url} unknown screen {name}")
+                require(("hidden" in attr) == bool(self.screens), f"{self.url} wrong initial screen visibility")
+                require(attr["alt"] and attr.get("data-label"), f"{self.url} missing label for {name}")
+                asset = f"{SITE}assets/{self.language}/{name}.png"
+                encoded = base64.b64encode(check_resource(asset).read_bytes()).decode("ascii")
+                require(attr.get("src") == "data:image/png;base64," + encoded,
+                        f"{self.url} must embed the matching {name} PNG")
+                self.resources.add(asset)
+                self.screens.append(name)
+                return
         if tag == "meta" and attr.get("property") == "og:image":
             self.image = attr.get("content")
         if tag == "meta" and attr.get("name") == "twitter:image":
