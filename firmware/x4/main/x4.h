@@ -1,0 +1,38 @@
+#pragma once
+
+#include "logic.h"
+#include "esp_err.h"
+#include "driver/gpio.h"
+#include "driver/spi_master.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/queue.h"
+
+#define PIN_LATCH GPIO_NUM_13
+#define PIN_POWER GPIO_NUM_3
+#define PIN_SCK   GPIO_NUM_8
+#define PIN_MOSI  GPIO_NUM_10
+#define PIN_MISO  GPIO_NUM_7
+#define PIN_SD_CS GPIO_NUM_12
+#define PIN_CS    GPIO_NUM_21
+#define PIN_DC    GPIO_NUM_4
+#define PIN_RST   GPIO_NUM_5
+#define PIN_BUSY  GPIO_NUM_6
+
+#define X4_SPI SPI2_HOST
+#define X4_MOUNT "/sdcard"
+
+uint16_t x4_battery_mv(void);
+esp_err_t x4_start_input(QueueHandle_t queue);
+void x4_enable_input(void);
+// First draw and recovery initialize the controller. Zero forces a clean
+// refresh even if the page is unchanged, N cleans on changed frame N.
+esp_err_t x4_panel_draw(const uint8_t *page, uint8_t interval);
+esp_err_t x4_panel_sleep(void);
+void folioink_books_first_frame(void);
+
+// Rust owns the page contents for the life of the process. All calls are
+// synchronous, serialized on app_main, with no input during a Rust call.
+extern void folioink_x4_init(uint8_t *frame, bool sd_ready);
+extern void folioink_x4_key(uint8_t key);
+extern uint8_t folioink_x4_refresh_interval(void);
+extern void folioink_x4_suspend(void);

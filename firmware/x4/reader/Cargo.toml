@@ -1,0 +1,21 @@
+[package]
+name = "folioink-x4"
+version = "0.1.0-dev"
+edition = "2024"
+rust-version = "1.88"
+publish = false
+license = "MIT"
+
+[lib]
+crate-type = ["staticlib", "rlib"]
+
+[workspace]
+
+[profile.release]
+opt-level = "s"
+panic = "abort"
+lto = true
+codegen-units = 1
+
+[profile.dev]
+panic = "abort"

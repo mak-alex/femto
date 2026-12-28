@@ -1,0 +1,20 @@
+#!/usr/bin/env bash
+# Run the same shelf tests with the real ESP-IDF adapter and board C wrappers
+# against a host POSIX filesystem. Only FreeRTOS scheduling is stubbed.
+set -euo pipefail
+cd "$(dirname "$0")"
+tmp=$(mktemp -d)
+trap 'rm -rf -- "$tmp"' EXIT
+mkdir "$tmp/books"
+ln -s "$PWD/../books.rs" "$tmp/books.rs"
+ln -s "$PWD/fb2.rs" "$PWD/scan.rs" "$PWD/tests.rs" "$tmp/books/"
+# Select the unmodified device implementation in the host module slot.
+ln -s "$PWD/device.rs" "$tmp/books/host.rs"
+cat > "$tmp/test.rs" <<'RUST'
+mod books;
+#[unsafe(no_mangle)]
+pub extern "C" fn vTaskDelay(_ticks: u32) {}
+RUST
+"${CC:-cc}" -std=gnu17 -O2 -Wall -Wextra -Werror -c ../../../main/books.c -o "$tmp/books.o"
+rustc --edition=2024 --test -D warnings -C link-arg="$tmp/books.o" "$tmp/test.rs" -o "$tmp/abi"
+"$tmp/abi"
