@@ -24,8 +24,8 @@ Femto арқылы Picco-да кітап оқып, шытырман оқиғағ
 
 ```sh
 rustup toolchain install stable --profile minimal
-cargo +stable fetch --locked
-cargo +stable build --locked --features desktop --bin femto-simulator
+rustup run stable cargo fetch --locked
+rustup run stable cargo build --locked --features desktop --bin femto-simulator
 ./scripts/run-simulator tests/fixtures/sample.epub --home --language kk
 ```
 

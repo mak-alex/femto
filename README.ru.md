@@ -27,7 +27,7 @@
 
 ```sh
 rustup toolchain install stable --profile minimal
-cargo +stable fetch --locked
+rustup run stable cargo fetch --locked
 ./scripts/run-simulator tests/fixtures/russian.fb2.zip --home
 ```
 

@@ -1,6 +1,6 @@
 # Femto + FolioWake
 
-[Русский](#русский) · [English](#english) · [Скриншоты / Screenshots](screenshots/README.md#femto--foliowake) · [FolioWake](https://github.com/mak-alex/foliowake) · [Server setup](https://github.com/mak-alex/foliowake/blob/main/docs/USER_GUIDE.md#подключить-читалку-femto) · [API](https://github.com/mak-alex/foliowake/blob/main/docs/API.md#читалка-femto)
+[Русский](#русский) · [English](#english) · [Қазақша](#қазақша) · [Скриншоты / Screenshots](screenshots/README.md#femto--foliowake) · [FolioWake](https://github.com/mak-alex/foliowake) · [Server setup](https://github.com/mak-alex/foliowake/blob/main/docs/USER_GUIDE.md#подключить-читалку-femto) · [API](https://github.com/mak-alex/foliowake/blob/main/docs/API.md#читалка-femto)
 
 ## Русский
 
@@ -89,3 +89,39 @@ The simulator only reads a manual profile from an explicit `--catalog-directory`
 Femto requests `GET /api/v1/reader/{session}/chapters/{index}?view=text-notes` with the same session permissions as the normal chapter view. The response contains `id`, `title`, text `blocks` and optional `notes`. It omits HTML. Each note's `start` and exclusive `end` are UTF-8 byte offsets into the concatenation of trimmed, nonempty `blocks[].text` values joined by one newline. The note body is plain `text`.
 
 The [server API](https://github.com/mak-alex/foliowake/blob/main/docs/API.md#читалка-femto) limits a chapter to 4,096 blocks and 4 MiB of markup. Femto accepts up to 128 notes per response, 8 KiB per note and 32 KiB in total. If adding notes would exceed the 512 KiB response budget, the server sends the text blocks alone. If the text still exceeds the limit, it returns HTTP 413.
+
+## Қазақша
+
+[FolioWake үй серверіне](https://github.com/mak-alex/foliowake/blob/main/README.kk.md) кітап қалталарын және INPX индексі бар ZIP мұрағаттарын қосыңыз. Femto каталогты тікелей FolioWake API арқылы ашады. Серверде OPDS жариялау міндетті емес. [Экрандармен берілген нұсқаулық](https://github.com/mak-alex/femto/wiki/KK-FolioWake) · [Галерея](screenshots/README.md#femto--foliowake)
+
+| Нұсқа | Мүмкіндіктер |
+| --- | --- |
+| Femto 0.2.0 | Кәдімгі OPDS каталогтары бар. **FolioWake қосу** тармағы әзірге жоқ. |
+| Femto жүйесінің `main` тармағы мен FolioWake 0.3.7 | Іздеу, сүзгілер, кітап сипаттамасы және қонақ ретінде тарау бойынша оқу. |
+| Екі жобаның да әзірлеу нұсқасы | Беттегі түсіндірмелер, құрылғыны сервермен байланыстыру және кітапты жад картасына сақтау. |
+
+### Қонақ ретінде оқу
+
+1. Picco мен серверді бір сенімді жергілікті желіге қосыңыз. Серверде жергілікті желіден қонақ ретінде оқуға рұқсат беріп, қолжетімді жинақтарды таңдаңыз.
+2. Басты беттен **OPDS каталогтары → FolioWake қосу** тармағын ашыңыз. Сервер мекенжайын портымен бірге енгізіңіз. Браузердегі `/#library` жұрнағы бар мекенжай да жарайды. Мекенжайға құпиясөз немесе токен қоспаңыз.
+3. **Дайын** түймесін басып, сақталған дереккөзді ашыңыз. Кітапты іздеу арқылы немесе жанр, тіл, дереккөз бойынша таңдаңыз. Кітап бетінен онлайн оқуды бастаңыз.
+4. Асты сызылған нөмірді бассаңыз, түсіндірме ашылады. Оқуды сол жолдан жалғастыру үшін түсіндірменің сыртындағы бетті басыңыз. Ескі сервер тарауды түсіндірмелерсіз береді.
+
+Қонақ режимінде кітап жад картасына сақталмайды. Құрылғы бір тарауды жадқа жүктейді. Келесі тарау үшін Wi-Fi қайта қажет. HTTP қолданғанда сұрау мекенжайы мен мәтінді желідегі басқа адамдар көре алады.
+
+### Құрылғыны байланыстыру және кітапты сақтау
+
+Серверде Femto құрылғысын тіркеуге қолдау болуы керек. FolioWake 0.3.7 нұсқасында ол жоқ. Жаңа серверді командалық жолдан іске қосқанда `serve-mobile` режимін `--lan-web` параметрімен қолданыңыз. Picco құрылғысына сервердің жергілікті IPv4 мекенжайын және HTTP арқылы анықтау портын енгізіңіз.
+
+1. Дереккөзді ашып, **Құрылғыны байланыстыру** түймесін басыңыз.
+2. Экрандағы SHA-256 мәнінің барлық 64 таңбасын сервер консоліндегі **Femto CA SHA-256** мәнімен салыстырыңыз. Android үшін бөлек мән көрсетіледі. Сәйкес болмаса, **Бас тарту** түймесін басыңыз. Толық сәйкес болғанда ғана **Сәйкес · Қосу** тармағын таңдаңыз.
+3. **FolioWake · Қосылды** деген жазу шығады. Енді осы профильдің авторларын, серияларын, оқып жатқан кітаптары мен таңдаулыларын қарай аласыз.
+4. Кітап бетінде **Офлайн сақтау** түймесін басыңыз. Тексеруден кейін **Кітапты ашу** тармағын таңдаңыз. Кітап жергілікті кітапханаға қосылады.
+
+Жергілікті тіркеу деректерін өшіру үшін **OPDS каталогтары → Каталогтарды басқару → өз серверіңіз → Құрылғы байланысын үзу** тармағын таңдаңыз. Жүктелген кітаптар сақталады. Серверден рұқсатты қайтарып алу үшін FolioWake ішіндегі құрылғы профилін өшіріңіз.
+
+### Шектеулер
+
+- EPUB, FB2 және TXT файлдарын жүктеуге болады. Бір кітаптың шегі 64 МиБ, бір API жауабының шегі 512 КиБ.
+- Онлайн оқу кезінде тек мәтін беріледі. HTML мен суреттер жүктелмейді. Оқу сақталған тараудың басынан жалғасады. Femto оқу орнын, бетбелгілер мен жазбаларды серверге кері жібермейді.
+- Picco профильді ішкі NVS жадында сақтайды. Толық сақтық көшірмесін жарияламаңыз. Симуляторда сол `--state` жолын қайта қолданыңыз. Нақты Picco құрылғысында осы мүмкіндіктерді әлі тексеру керек.

@@ -27,7 +27,7 @@ From the repository root in a graphical session, use Rust stable via rustup, Bas
 
 ```sh
 rustup toolchain install stable --profile minimal
-cargo +stable fetch --locked
+rustup run stable cargo fetch --locked
 ./scripts/run-simulator tests/fixtures/sample.epub --home --language en
 ```
 
