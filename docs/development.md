@@ -251,7 +251,7 @@ Keep the manifest with its corresponding image. The firmware embeds the workshop
 
 Follow the [installation and backup steps](install.md) before using `./scripts/picco-flash`. This writes the default image, or the image given as its argument, to the application slot of a connected Picco. For the Russian grayscale build, pass `output/picco-grayscale-ru/femto-picco.bin` explicitly. A Picco that already runs femto is updated with `./scripts/picco-update` or from its SD card. See [Updates](picco-firmware.md#updates).
 
-**Check the source before updating.** The built-in online updater points to `eikopf/femto`. To keep the fork's features, use its own image and the [SD card update procedure](install.md#updating). [Picco firmware](picco-firmware.md) describes variants, device configuration, toolchain pins and recovery requirements. The [fork status](status.md#fork-status) lists hardware checks still needed.
+**Update channel.** From v0.2.0 the [updater](../firmware/picco/src/update/release.rs) checks [mak-alex/femto](https://github.com/mak-alex/femto/releases/latest). Earlier builds require [one manual update](install.md#updating). The public image is the Russian-default grayscale build without Bluetooth. OTA replaces the entire application, including build options. To keep custom options, build your own upgrade. [Picco firmware](picco-firmware.md) describes variants, device configuration, toolchain pins and recovery requirements. The [fork status](status.md#fork-status) lists hardware checks still needed.
 
 [Qualification](qualification.md) distinguishes implementation from verified behavior. [Status history](status.md) and evidence files identify the source tested at each checkpoint. [Network diagnostics](diagnostics.md) describes counters and device logging.
 
@@ -273,4 +273,14 @@ For USB storage changes, run `firmware/picco/tests/msc/run` with a host C compil
 
 For an ordinary contribution, push the reviewed branch to your fork. Check the destination with `git remote -v` before publishing. Building locally does not require a GitHub release.
 
-For maintainers, [the release script](../scripts/release) changes the firmware manifest, lockfile and SDK configuration, runs the full check, commits the version and pushes **both** `main` and a `vX.Y.Z` tag to `origin`. The inherited [Release workflow](../.github/workflows/release.yml) runs on version tag pushes when enabled. It builds the default grayscale image with the pinned Nix toolchain, checks the tag against its version, uploads the image and manifest to a draft release and publishes it in that repository. Check the fork's Actions permissions and release settings separately. Publishing a release does not change the firmware's online update source.
+For maintainers, [the release script](../scripts/release) changes the firmware manifest, lockfile and SDK configuration, runs the full check, commits the version and pushes **both** `main` and a `vX.Y.Z` tag to `origin`. Check that Actions is enabled for the repository and that the workflow can publish releases.
+
+The [Release workflow](../.github/workflows/release.yml) builds the four-level grayscale image with `FEMTO_PICCO_RUSSIAN=1` and Bluetooth disabled. It checks the version against the tag, verifies the image length and SHA-256 against the manifest, and compares a fresh build of *Viy* with the checked-in campaign. The draft receives three assets before publication as the latest release.
+
+| Release asset | Consumer |
+| --- | --- |
+| `femto-picco.json` | Picco checks the manifest via `releases/latest/download/`. |
+| `femto-picco.bin` | Picco downloads from the specific tag matching the manifest version. |
+| `viy-black-book.fquest` | The user copies this optional campaign to the games folder on the card. |
+
+Put bilingual release notes in `docs/releases/vX.Y.Z.md` before tagging. The workflow substitutes the image digest and byte count into the [v0.2.0 template](releases/v0.2.0.md). For later tags, the workflow can generate notes if no template is present. Check the published manifest, binary and campaign against the build outputs. Keep asset names stable for existing readers.

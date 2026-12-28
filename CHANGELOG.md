@@ -4,7 +4,9 @@ This log tracks user-facing changes in the [mak-alex fork](README.md).
 The starting point is [eikopf/femto at `0abd775`](https://github.com/eikopf/femto/commit/0abd775b998f77c45ace6011b973cb72dee8e83a).
 Earlier work and test reports are in the [upstream history](docs/status.md#upstream-history).
 
-## Unreleased
+## [0.2.0](https://github.com/mak-alex/femto/releases/tag/v0.2.0) · 2026-12-28
+
+First release of the mak-alex fork for the BOOX Picco. The firmware uses four gray levels, Russian on a fresh profile and no Bluetooth. The [release assets](https://github.com/mak-alex/femto/releases/tag/v0.2.0) include the firmware image, its manifest and a separate bilingual *Viy. The Black Book* adventure.
 
 ### Reading and the library
 
@@ -33,7 +35,7 @@ Earlier work and test reports are in the [upstream history](docs/status.md#upstr
 
 ### Compatibility and upgrades
 
-- This is a development snapshot. The upstream firmware download and the built-in online update check still point to **eikopf/femto**. Installing an upstream image replaces the fork. See [building the fork](docs/development.md#firmware) and the [backup procedure](docs/install.md).
+- The online updater now checks [mak-alex/femto releases](https://github.com/mak-alex/femto/releases/latest). Earlier builds check `eikopf/femto` and require [one manual update](docs/install.md#updating) to switch channels. Start from the [backup procedure](docs/install.md) if the reader still runs stock BOOX software.
 - Picco currently lists up to 512 books and 128 game modules. Allow space for one expanded FB2 archive. Its cache contains readable book text.
 - Keep `femto/.saves/` with the games when moving cards. The engine still plays earlier FQST formats. The editors work with version 3. Changes to translations alone keep existing saves compatible. Changes to the original world can invalidate a save.
 - The [verification summary](docs/status.md#fork-status) distinguishes host checks from tests still needed on Picco.

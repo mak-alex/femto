@@ -12,24 +12,24 @@
 //! fetches the manifest of the latest release, and downloads the image to
 //! the card when its version is newer. Installing is a separate step.
 use esp_idf_svc::sys;
-use femto_catalog::{deadline::Limit, http};
+use femto_catalog::http;
 use femto_reader::ui::{UpdateStep, UpdateView};
+use release::{Manifest, VERSION_PREFIX};
 use std::{
     fs,
     io::{Read, Write},
     path::Path,
     sync::{
         Arc,
-        atomic::{AtomicBool, AtomicUsize, Ordering},
+        atomic::{AtomicUsize, Ordering},
     },
     thread::JoinHandle,
     time::Duration,
 };
 
-const RELEASE: &str = "https://github.com/eikopf/femto/releases/latest/download/";
+mod release;
+
 const PARTIAL: &str = "/sdcard/update/firmware.bin.part";
-/// The application slot of the stock partition table.
-const SLOT_BYTES: u64 = 0xE7_0000;
 
 /// Where a USB push leaves a package; the console writes below the data directory.
 const PUSHED: &str = "/sdcard/femto/firmware.bin";
@@ -37,7 +37,6 @@ const PACKAGE: &str = "/sdcard/update/firmware.bin";
 const MARKER: &str = "/sdcard/update/.ota_pending";
 /// Image and segment headers precede the application description.
 const DESCRIPTION: usize = 32;
-const VERSION_PREFIX: &str = "femto-";
 
 fn text(field: &[u8]) -> &str {
     let end = field.iter().position(|&b| b == 0).unwrap_or(field.len());
@@ -106,58 +105,8 @@ pub fn install() -> String {
     }
 }
 
-/// The numbers of a `femto-X.Y.Z` version, for ordering.
-fn numbers(version: &str) -> Option<[u32; 3]> {
-    let mut parts = version.strip_prefix(VERSION_PREFIX)?.split('.');
-    let numbers = [(); 3].map(|()| parts.next().and_then(|part| part.parse().ok()));
-    match (numbers, parts.next()) {
-        ([Some(major), Some(minor), Some(patch)], None) => Some([major, minor, patch]),
-        _ => None,
-    }
-}
-
 fn short(version: &str) -> &str {
     version.strip_prefix(VERSION_PREFIX).unwrap_or(version)
-}
-
-/// A release's manifest, as published beside its image.
-#[derive(Clone, serde::Deserialize)]
-struct Manifest {
-    version: String,
-    bytes: u64,
-    sha256: String,
-}
-
-fn fetch(
-    name: &str,
-    limit: usize,
-    offset: u64,
-    output: &mut impl Write,
-) -> Result<(), http::Error> {
-    http::download_file(
-        &mut crate::network::Transport,
-        &format!("{RELEASE}{name}"),
-        Limit::SILENCE,
-        Arc::new(AtomicBool::new(false)),
-        limit,
-        offset,
-        output,
-    )
-    .map(|_| ())
-}
-
-fn check() -> Result<Manifest, String> {
-    let mut bytes = Vec::new();
-    fetch("femto-picco.json", 4096, 0, &mut bytes).map_err(|e| e.to_string())?;
-    let manifest: Manifest =
-        serde_json::from_slice(&bytes).map_err(|_| "Release manifest is not valid")?;
-    if numbers(&manifest.version).is_none()
-        || manifest.bytes > SLOT_BYTES
-        || manifest.sha256.len() != 64
-    {
-        return Err("Release manifest is not valid".into());
-    }
-    Ok(manifest)
 }
 
 /// Attempts that receive nothing before a download gives up.
@@ -195,12 +144,7 @@ fn download(manifest: &Manifest, received: &AtomicUsize) -> Result<(), String> {
             .open(partial)
             .map_err(|e| e.to_string())?;
         let mut file = Counted(file, received);
-        let result = fetch(
-            "femto-picco.bin",
-            (manifest.bytes - offset) as usize,
-            offset,
-            &mut file,
-        );
+        let result = manifest.fetch_image(&mut crate::network::Transport, offset, &mut file);
         file.0.sync_all().map_err(|e| e.to_string())?;
         drop(file);
         let Err(error) = result else { break };
@@ -438,7 +382,9 @@ impl Updater {
     /// Starts looking for a newer release. `quiet` suppresses its failure.
     pub fn check(&mut self, quiet: bool) -> Result<(), String> {
         if self.job.is_none() {
-            self.job = Some(Job::Check(Self::spawn(check)?));
+            self.job = Some(Job::Check(Self::spawn(|| {
+                release::check(&mut crate::network::Transport)
+            })?));
             self.step = Step::Checking;
             self.quiet = quiet;
         }
@@ -483,7 +429,7 @@ impl Updater {
         }
         let result = match self.job.take() {
             Some(Job::Check(task)) => flatten(task.join()).map(|release| {
-                let newer = numbers(&release.version) > numbers(&running());
+                let newer = release.newer_than(&running());
                 log::info!("Update check: latest {} newer={newer}", release.version);
                 // A newer release is looked for again at every start, which
                 // is what shows it there until it is installed.

@@ -6,14 +6,40 @@ name: Release
 on:
   push:
     tags: ["v*"]
+  workflow_dispatch:
+concurrency:
+  group: picco-release-${{ github.ref }}
+  cancel-in-progress: false
 permissions:
   contents: write
 jobs:
   release:
+    if: github.ref_type == 'tag' && startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-24.04
     timeout-minutes: 90
+    env:
+      FEMTO_PICCO_GRAYSCALE: "1"
+      FEMTO_PICCO_RUSSIAN: "1"
+      FEMTO_PICCO_BLUETOOTH: "0"
+      FEMTO_PICCO_OUTPUT: output/picco-grayscale-ru
     steps:
+      - name: Require a version tag
+        shell: bash
+        run: |
+          [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+      # Both push and manual runs check out the event's exact revision.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+      - name: Leave existing releases and drafts untouched
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tags="$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[].tag_name')"
+          if grep -Fxq "$GITHUB_REF_NAME" <<< "$tags"; then
+            echo "A release or draft already exists for $GITHUB_REF_NAME" >&2
+            exit 1
+          fi
       - uses: cachix/install-nix-action@bb0495a1086c46893eee56f32fd192dfe4a15bb9 # v32.0.0
         with:
           extra_nix_config: experimental-features = nix-command flakes
@@ -23,17 +49,47 @@ jobs:
         run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       - name: Build
         run: ./scripts/build-picco
-      - name: Check the version against the tag
+      - name: Verify the firmware, package Viy and prepare release notes
+        shell: bash
         run: |
-          version="$(jq -r .version output/picco-grayscale/femto-picco.json)"
-          test "$version" = "femto-${GITHUB_REF_NAME#v}"
+          set -euo pipefail
+          image="$FEMTO_PICCO_OUTPUT/femto-picco.bin"
+          manifest="$FEMTO_PICCO_OUTPUT/femto-picco.json"
+          sha="$(sha256sum "$image" | cut -d' ' -f1)"
+          bytes="$(stat -c %s "$image")"
+          jq -e --arg version "femto-${GITHUB_REF_NAME#v}" --arg sha "$sha" --argjson bytes "$bytes" '
+            .version == $version and .sha256 == $sha and .bytes == $bytes and
+            .chip == "esp32s3" and .image == "femto-picco.bin" and
+            .display_levels == 4 and .bluetooth == false
+          ' "$manifest"
+
+          game="$FEMTO_PICCO_OUTPUT/viy-black-book.fquest"
+          cp "crates/femto-rpg/tests/fixtures/Вий — Чёрная книга.fquest" "$game"
+          python3 -B crates/femto-rpg/examples/viy-v3/build.py "$RUNNER_TEMP/viy.fquest"
+          cmp "$game" "$RUNNER_TEMP/viy.fquest"
+
+          notes="docs/releases/$GITHUB_REF_NAME.md"
+          if [[ -f "$notes" ]]; then
+            sed -e "s/{{SHA256}}/$sha/g" -e "s/{{BYTES}}/$bytes/g" "$notes" > "$FEMTO_PICCO_OUTPUT/notes.md"
+            test -s "$FEMTO_PICCO_OUTPUT/notes.md"
+          elif [[ "$GITHUB_REF_NAME" == v0.2.0 ]]; then
+            echo "Missing $notes" >&2
+            exit 1
+          fi
       - name: Publish
+        shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          cd output/picco-grayscale
-          sha256sum femto-picco.bin
+          set -euo pipefail
+          # Peel annotated tags as well as lightweight ones. Never publish an
+          # image under a ref that moved during the build.
+          git fetch --no-tags --depth=1 origin "$GITHUB_REF"
+          test "$(git rev-parse 'FETCH_HEAD^{commit}')" = "$(git rev-parse HEAD)"
+          cd "$FEMTO_PICCO_OUTPUT"
+          notes=(--generate-notes)
+          if [[ -f notes.md ]]; then notes=(--notes-file notes.md); fi
           gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --draft \
-            --verify-tag --title "Femto ${GITHUB_REF_NAME#v}" --generate-notes \
-            femto-picco.bin femto-picco.json
-          gh release edit "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --draft=false
+            --verify-tag --title "Femto ${GITHUB_REF_NAME#v}" "${notes[@]}" \
+            femto-picco.bin femto-picco.json viy-black-book.fquest
+          gh release edit "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --draft=false --latest

@@ -1,6 +1,6 @@
 # Femto for BOOX Picco
 
-**English** · [Русский](README.ru.md) · [Screenshots](docs/screenshots/README.md) · [Changelog](CHANGELOG.md) · [Build guide](docs/development.md)
+**English** · [Русский](README.ru.md) · [Download](https://github.com/mak-alex/femto/releases/latest) · [Screenshots](docs/screenshots/README.md) · [Changelog](CHANGELOG.md) · [Build guide](docs/development.md)
 
 Read your own books, play a turn-based adventure and write the next one. Femto runs on the pocket-sized BOOX Picco and in a desktop simulator. Your library and game saves work offline without an account.
 
@@ -62,9 +62,17 @@ Open **Games → Workshop** to create a campaign or edit a copy of an FQST 3 gam
 
 ## On a Picco
 
-Read the [installation guide](docs/install.md) and [firmware build instructions](docs/development.md#firmware) first. The original project has run on a Picco. The new browser workshop has been tested with the firmware HTTP handler on a computer. Its Wi-Fi session still needs a physical test.
+The [first release of this fork](https://github.com/mak-alex/femto/releases/tag/v0.2.0) uses four gray levels, Russian by default and no Bluetooth. Choose **Настройки → Язык → English** to change the language. A saved preference takes priority. This image, the new update channel and the workshop hotspot still need testing on a physical Picco.
 
-**Update source.** The Wi-Fi updater checks [eikopf/femto releases](https://github.com/eikopf/femto/releases), which do not include this fork’s changes. Automatic checks only fetch the manifest. Download and installation each require your confirmation. To keep the fork, build from this checkout and follow the [SD update instructions](docs/picco-firmware.md#updates).
+| Currently on the reader | How to install |
+| --- | --- |
+| Stock BOOX software | Follow the [backup and first installation guide](docs/install.md) before writing the application over USB. |
+| Original Femto or a development build of this fork before v0.2.0 | The old updater checks `eikopf/femto`. [Install the fork once from the SD card](docs/install.md#updating) using `femto-picco.bin` from [mak-alex/femto](https://github.com/mak-alex/femto/releases/latest). |
+| This fork from v0.2.0 onward | Connect to Wi-Fi and use **Settings → Firmware update → Check for updates**. Download and installation are separate choices. |
+
+**Add an adventure.** Copy [viy-black-book.fquest](https://github.com/mak-alex/femto/releases/download/v0.2.0/viy-black-book.fquest) to `/femto/games/` on the SD card. If you already have *Viy. The Black Book*, replace it under its existing filename. Two files with the same module ID and revision conflict. Keep `/femto/.saves/` for your progress.
+
+### Books and files
 
 1. Choose **Settings → USB and network → USB storage → Connect**. [USB storage](docs/picco-firmware.md#usb-storage) exposes the whole card. Copy books under `/femto/` and game packages directly into `/femto/games/`. Keep `/femto/.saves/` when moving cards.
 2. Eject the drive on the computer. The library refreshes automatically. Existing books in other [card folders](docs/picco-firmware.md#sd-card-and-reading-state) open read-only. You can also [send books via local Wi-Fi](docs/picco-firmware.md#send-books-over-local-wi-fi).

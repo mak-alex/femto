@@ -19,7 +19,7 @@ The desktop checks for this snapshot included the Rust workspace tests, game pac
 
 The [hotspot test server](development.md#test-the-picco-workshop-in-a-browser) runs the firmware's HTTP handler on loopback with a temporary library. Browser checks covered opening a campaign, editing a translation, saving JSON with the connection offline and reloading it after reconnecting. This exercises the HTTP handler and card file layout. The radio, SD hardware and available memory still need a device test.
 
-The four-level grayscale firmware with Russian defaults was cross-compiled for ESP32-S3. Its manifest was checked against the application image. This combined firmware and workshop build still needs physical qualification. Review the [installation and backup guide](install.md) before writing to a reader. Online updates currently come from upstream.
+The four-level grayscale firmware with Russian defaults was cross-compiled for ESP32-S3. Its manifest was checked against the application image. Starting with [v0.2.0](https://github.com/mak-alex/femto/releases/tag/v0.2.0), the updater follows `mak-alex/femto`. The combined firmware, this OTA channel and the workshop hotspot still need physical qualification. Review the [installation and backup guide](install.md) before writing to a reader. Earlier builds need [one manual update](install.md#updating) to switch channels.
 
 ## Upstream history
 

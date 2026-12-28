@@ -5,15 +5,34 @@ Femto replaces the Picco's reading application and leaves everything else in fla
 BOOX does not publish the Picco's firmware. A backup of your own device is the only way back to the stock reader, so make one before installing.
 
 > [!IMPORTANT]
-> **Choose the image before installing.** For the features described in this fork, [build the firmware from this checkout](development.md#firmware). The [upstream release](https://github.com/eikopf/femto/releases/latest) and the Wi-Fi update channel both provide the original project’s firmware. Installing that image replaces the fork. If you only want to try the reader or a game, use the [desktop simulator](development.md#reader-and-simulator) without connecting a Picco.
+> **Already running Femto?** Skip the USB flashing steps and go to [Updating](#updating). The [first release of this fork](https://github.com/mak-alex/femto/releases/tag/v0.2.0) and its OTA channel still need testing on physical hardware. The [desktop simulator](development.md#reader-and-simulator) works without a Picco.
 
 ## What you need
 
 - A BOOX Picco and a USB-C data cable.
 - A computer with [esptool](https://docs.espressif.com/projects/esptool/) 5 or later. With Nix, `nix shell nixpkgs#esptool` provides it.
-- A locally built `femto-picco.bin`. The default build writes `output/picco-grayscale/femto-picco.bin`. For Russian by default with embedded DejaVu Serif, build with `FEMTO_PICCO_RUSSIAN=1` and use `output/picco-grayscale-ru/femto-picco.bin`. The commands below assume the image is in your current directory.
+- The `femto-picco.bin` image and matching `femto-picco.json` manifest from the same [mak-alex/femto release](https://github.com/mak-alex/femto/releases/latest). Alternatively [build them locally](development.md#firmware). The commands below assume the files are in your current directory.
 
 Femto has been run on one Picco, an ESP32-S3 with 16 MB of flash. The commands below assume the stock partition layout, with the application at offset `0xE0000`. A device that has been repartitioned by other firmware needs a different offset.
+
+## Check the image
+
+Before a manual installation, verify the download on your computer. Run this in the directory containing both files. Check the printed version against the release you selected.
+
+```sh
+python3 - <<'PY'
+import hashlib, json, pathlib
+manifest = json.loads(pathlib.Path("femto-picco.json").read_text())
+image = pathlib.Path("femto-picco.bin").read_bytes()
+if (manifest["chip"] != "esp32s3" or manifest["image"] != "femto-picco.bin"
+        or len(image) != manifest["bytes"]
+        or hashlib.sha256(image).hexdigest() != manifest["sha256"]):
+    raise SystemExit("Image and manifest do not match")
+print(manifest["version"], len(image), "bytes")
+PY
+```
+
+Stop on a mismatch. This checks for file damage. The image and manifest share a source, so verify the repository owner before downloading.
 
 ## 1. Back up the device
 
@@ -42,7 +61,7 @@ Femto keeps its data in a `femto` directory on the SD card. Copy `.epub`, `.fb2`
 
 To copy books over a USB data cable, choose **Settings → USB and network → USB storage → Connect**. The computer can read and change the entire card. After copying, eject the drive on your computer and wait for Picco to return to the library. See [USB storage](picco-firmware.md#usb-storage).
 
-On a build with [Games](navigation.md#games), use the same USB mode to copy an adventure such as [Вий.fquest](../crates/femto-rpg/tests/fixtures/Вий.fquest) directly into `/femto/games/` on the card. Create the folder if needed. Leave the package intact. Eject the drive, then open **Home → Games** (Игры). Each additional adventure uses one file.
+To install [Viy. The Black Book](https://github.com/mak-alex/femto/releases/download/v0.2.0/viy-black-book.fquest), copy `viy-black-book.fquest` directly into `/femto/games/` on the card. Create the folder if needed. If you already have the same campaign, replace its file under the existing filename. Two files with the same module ID and revision conflict. Keep `/femto/.saves/` for your progress. Eject the drive, then open [**Home → Games**](navigation.md#games) (Игры).
 
 Picco scans automatically on first use with an empty library and after USB storage. If you changed files in a separate card reader, tap the middle of the reading page, then the house at the top left. Open All books (Все книги) and tap the refresh icon. If you replaced files while preserving sizes and timestamps, choose Settings → Library → Verify all books (Настройки → Библиотека → Управление → Полная проверка книг in portrait). The [library guide](navigation.md#browsing-the-library) covers browsing and INPX export.
 
@@ -50,11 +69,22 @@ Wi-Fi, a catalog and KOReader sync are set up on the device under Home → Setti
 
 ## Updating
 
-**To stay on this fork**, build the desired revision and copy its `femto-picco.bin` to `/update/firmware.bin` on the SD card. The update directory is at the root of the card. If a previous USB upload left a valid `/femto/firmware.bin`, the installer gives that file priority. Check for it before proceeding.
+### Switch from the original project or a build before v0.2.0
 
-**To switch to upstream**, choose **Settings → Firmware update → Check for updates** over Wi-Fi, then **Download** if a newer release is available. Automatic checks retrieve only the release manifest. The reader never downloads or installs an application image as part of a check.
+These builds check `eikopf/femto` for updates. Switch to the fork with one manual installation. Your books, save files and games stay on the card. Back up your card data before updating.
 
-After verifying the image's source, choose **Install and restart**. BOOX recovery installs the image and shows `Update complete`. Tap **Restart**. Keep the reader charged or plugged in throughout the installation. See [Updates](picco-firmware.md#updates) for the full process.
+1. Download [the fork's release](https://github.com/mak-alex/femto/releases/latest) and [check the image](#check-the-image).
+2. Open the SD card in a card reader or use [USB storage](picco-firmware.md#usb-storage) if available. Move any previous `/femto/firmware.bin` to your computer first. A valid file there takes priority over the image in `/update/`.
+3. Create `update` at the root of the card if needed. Copy the verified `femto-picco.bin` to `/update/firmware.bin`. Keep the JSON manifest on your computer. Eject the drive safely and restart the reader with the card inserted.
+4. Open **Settings → Firmware update** (**Настройки → Обновление прошивки**) and confirm the displayed package version. If it differs from the download, stop and check both paths. Otherwise, proceed to [installation](#install-the-update).
+
+### Update this fork over Wi-Fi
+
+Starting with v0.2.0, connect to Wi-Fi and choose **Settings → Firmware update → Check for updates**. Picco reads the latest `mak-alex/femto` manifest and offers **Download** for a newer version. Automatic checks only request the manifest. After download, Picco verifies the size, SHA-256 and embedded version before offering to install. OTA updates the reader application. [Game modules](#3-set-up) are separate files.
+
+### Install the update
+
+Keep the reader charged or plugged in throughout the installation. Choose **Install and restart** (**Установить и перезапустить**). BOOX recovery installs the image and shows `Update complete`. Tap **Restart**. Check the running version in **Settings**. See [Updates](picco-firmware.md#updates) for the full process.
 
 ## Returning to the stock firmware
 
