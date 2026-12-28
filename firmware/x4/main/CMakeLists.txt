@@ -1,5 +1,5 @@
 idf_component_register(
-    SRCS "main.c" "input.c" "panel.c" "books.c" "logic.c"
+    SRCS "main.c" "input.c" "panel.c" "books.c" "logic.c" "power.c"
     INCLUDE_DIRS "."
     PRIV_REQUIRES esp_driver_gpio esp_driver_spi esp_driver_sdspi esp_adc
                   fatfs sdmmc esp_timer esp_hw_support esp_driver_usb_serial_jtag

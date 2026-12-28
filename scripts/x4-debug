@@ -15,8 +15,10 @@ import tty
 import zlib
 
 KEYS = {"left": 1, "prev": 1, "right": 2, "next": 2, "up": 3, "down": 4,
-        "ok": 5, "back": 6, "power": 7}
+        "ok": 5, "back": 6, "settings": 7, "power": 7}
 KEYS.update((str(i), i) for i in range(1, 8))
+KEY_HELP = ("Use settings (7, legacy alias power) to open Settings from Home. "
+            "USB commands cannot put the X4 to sleep or turn it off.")
 TIMINGS = re.compile(
     rb"(?:I \([0-9]{1,12}\) )?(x4-(?:display: (?:full|fast|skipped) [0-9]{1,9} ms|"
     rb"panel: bytes=[0-9]{1,9} transfer_us=[0-9]{1,9} refresh_us=[0-9]{1,9} powerdown_us=[0-9]{1,9}|"
@@ -195,15 +197,15 @@ def run(port, actions, timings):
 
 
 def main():
-    cli = argparse.ArgumentParser(description=__doc__)
+    cli = argparse.ArgumentParser(description=__doc__, epilog=KEY_HELP)
     cli.add_argument("--port", required=True, help="explicit X4 serial port")
     cli.add_argument("--timeout", type=float, default=20, help="seconds per command (1–120)")
     cli.add_argument("--timings", action="store_true", help="show validated reader, transfer, refresh and power-down timings on stderr")
     commands = cli.add_subparsers(required=True, dest="command")
     commands.add_parser("ping")
-    commands.add_parser("key").add_argument("keys", nargs="+", type=str.lower, choices=KEYS)
+    commands.add_parser("key", epilog=KEY_HELP).add_argument("keys", nargs="+", type=str.lower, choices=KEYS)
     commands.add_parser("frame").add_argument("path")
-    commands.add_parser("scenario").add_argument(
+    commands.add_parser("scenario", epilog=KEY_HELP).add_argument(
         "actions", nargs="+", help="ping, button, pair=left/right/up/down or frame=PATH")
     args = cli.parse_args()
     if not 1 <= args.timeout <= 120:

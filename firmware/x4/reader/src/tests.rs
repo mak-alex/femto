@@ -121,7 +121,7 @@ fn focus_and_render_survive_all_exit_keys_with_long_titles() {
     }
     let (mut r, mut f) = card.init();
     assert_eq!(r.count(), 11);
-    // Power > Home > Shelf > Classic.
+    // Settings shortcut > Home > Shelf > Classic.
     keys(&mut r, &mut f, &[7, 2, 2, 5, 5, 6, 4, 2, 2]);
     assert_eq!(r.selected, 9);
     let shelf = f;
@@ -259,7 +259,7 @@ fn bounded_memory_and_page_geometry() {
 }
 
 #[test]
-fn suspend_releases_the_volume_and_wakes_with_saved_progress() {
+fn shutdown_releases_the_volume_and_preserves_saved_progress() {
     let card = Card::new();
     card.put("Morning.txt", novel());
     let (mut r, mut f) = card.init();
@@ -267,6 +267,7 @@ fn suspend_releases_the_volume_and_wakes_with_saved_progress() {
     let position = r.page.start;
     assert!(position > 0);
     assert_eq!(r.books.bookmark(), Some(position));
+    r.standby(&mut f, true);
     r.suspend();
     assert_eq!(r.count(), 0);
     assert_eq!(r.books.read(0, &mut [0; 16]), 0);
@@ -275,6 +276,115 @@ fn suspend_releases_the_volume_and_wakes_with_saved_progress() {
     assert_eq!(r.screen, Screen::Reading);
     assert_eq!(r.page.start, position);
     assert_eq!(r.books.bookmark(), Some(position));
+}
+
+#[test]
+fn sleep_restores_the_exact_page_menu_and_game_without_an_input() {
+    let card = Card::new();
+    card.put("Morning.txt", novel());
+    let (mut r, mut f) = card.init();
+    for (route, expected) in [
+        (&[][..], Screen::Home),
+        (&[5, 4, 4], Screen::Reading),
+        (&[5, 2, 2], Screen::BookMenu),
+        (&[5, 4], Screen::Reading),
+        (&[6, 6], Screen::Sections),
+        (&[5, 5, 2], Screen::Game),
+    ] {
+        keys(&mut r, &mut f, route);
+        assert_eq!(r.screen, expected);
+        let current = f;
+        let before = (r.page.start, r.option, r.game.encode());
+        r.standby(&mut f, false);
+        assert!(r.mounted && r.scanned && !r.clear_pending);
+        assert_eq!(r.screen, expected);
+        assert!(current != f);
+        if expected == Screen::Reading {
+            // Even a full page of text is left completely untouched.
+            assert_eq!(&f[..732 * 60], &current[..732 * 60]);
+        }
+        r.resume(&mut f);
+        assert_eq!(before, (r.page.start, r.option, r.game.encode()));
+        assert!(current == f);
+    }
+    let state = r.game.encode();
+    r.standby(&mut f, true);
+    r.suspend();
+    r.init(&mut f, true);
+    assert_eq!(r.screen, Screen::Home);
+    assert_eq!(r.game.encode(), state);
+}
+
+#[test]
+fn power_status_is_localized_and_only_warns_after_failed_saves() {
+    let mut r = Reader::new();
+    let mut frame = [0; FRAME_SIZE];
+    let mut last = None;
+    for language in 0..3 {
+        r.init(&mut frame, false);
+        r.language = language;
+        r.standby(&mut frame, false);
+        let sleeping = frame;
+        r.resume(&mut frame);
+        r.standby(&mut frame, true);
+        assert!(sleeping != frame);
+        if let Some((previous_sleep, previous_off)) = &last {
+            assert!(previous_sleep != &sleeping);
+            assert!(previous_off != &frame);
+        }
+        last = Some((sleeping, frame));
+        assert!(frame[700 * 60..].iter().all(|&b| b == 0xff));
+        r.game_failed = true;
+        r.standby(&mut frame, true);
+        assert!(frame[730 * 60..].iter().any(|&b| b != 0xff));
+    }
+}
+
+#[test]
+fn standby_retries_bookmarks_and_game_when_storage_recovers() {
+    let card = Card::new();
+    card.put("Morning.txt", novel());
+    let (mut r, mut f) = card.init();
+    let progress = card.0.join("progress");
+    let temp = card.0.join("temp");
+    keys(&mut r, &mut f, &[5, 4]);
+    let position = r.page.start;
+    fs::rename(&progress, &temp).unwrap();
+    keys(&mut r, &mut f, &[5, 4, 4, 5]);
+    assert!(r.progress_failed);
+    fs::rename(&temp, &progress).unwrap();
+    r.standby(&mut f, false);
+    r.resume(&mut f);
+    assert_eq!(r.books.bookmark(), Some(position));
+    assert!(!r.progress_failed);
+
+    keys(&mut r, &mut f, &[6, 6, 5]);
+    fs::rename(&progress, &temp).unwrap();
+    r.key(&mut f, 5);
+    assert!(r.game_failed);
+    fs::rename(&temp, &progress).unwrap();
+    r.standby(&mut f, true);
+    assert!(!r.game_failed);
+    assert_eq!(r.books.load_game(), Some(r.game.encode()));
+}
+
+#[test]
+fn unchanged_settings_are_not_rewritten_on_repeated_sleep_or_shutdown() {
+    let card = Card::new();
+    card.put("Morning.txt", novel());
+    let (mut r, mut f) = card.init();
+    keys(&mut r, &mut f, &[5, 4, 4]);
+    r.standby(&mut f, false);
+    let settings = card.0.join("settings.bin");
+    let file = fs::File::open(&settings).unwrap();
+    let stamp = std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(3600);
+    file.set_modified(stamp).unwrap();
+    r.resume(&mut f);
+    r.standby(&mut f, false);
+    r.resume(&mut f);
+    r.standby(&mut f, true);
+    r.suspend();
+    assert_eq!(fs::metadata(settings).unwrap().modified().unwrap(), stamp);
 }
 
 #[test]
@@ -371,9 +481,33 @@ fn remapping_is_bijective_and_priority_and_preferences_survive_reboot() {
     assert_eq!(r.screen, Screen::Game);
     keys(&mut r, &mut f, &[5, 5, 7, 3, 3, 3, 3, 3, 6, 7]);
     assert_eq!(r.screen, Screen::ShelfMenu);
+    assert_eq!(r.bindings, 15);
+    // The virtual shortcut never resets keys. Select the last row in Buttons.
+    keys(&mut r, &mut f, &[6, 3, 3, 3, 3, 6]);
+    assert_eq!(r.screen, Screen::Controls);
     assert_eq!(r.bindings, 0);
     drop(r);
     assert_eq!(card.init().0.bindings, 0);
+}
+
+#[test]
+fn every_layout_can_reach_reset_through_sections_without_debug_keys() {
+    let card = Card::new();
+    card.put("Morning.txt", novel());
+    for mask in 0..16 {
+        let (mut r, mut f) = card.init();
+        r.bindings = mask;
+        r.settings();
+        let key = |logical| (1..=6).find(|&k| r.mapped(k) == logical).unwrap();
+        let (back, next, ok) = (key(6), key(2), key(5));
+        keys(&mut r, &mut f, &[back, next, next, ok]);
+        assert_eq!(r.screen, Screen::ShelfMenu);
+        keys(&mut r, &mut f, &[next, next, next, next, next, ok]);
+        assert_eq!(r.screen, Screen::Controls);
+        keys(&mut r, &mut f, &[next, next, next, next, ok]);
+        assert_eq!(r.bindings, 0);
+        assert_eq!(card.init().0.bindings, 0);
+    }
 }
 
 #[test]
@@ -428,7 +562,7 @@ fn game_accessible_from_empty_card_and_without_card() {
         let cover = f;
         r.key(&mut f, 5);
         assert_ne!(f, cover);
-        assert_eq!(r.settings_failed, !mounted);
+        assert_eq!(r.game_failed, !mounted);
         keys(&mut r, &mut f, &[6, 6, 6]);
         assert_eq!(r.screen, Screen::Home);
     }

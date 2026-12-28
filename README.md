@@ -35,6 +35,8 @@
 
 Under **Settings → Display → Speed**, choose **Normal** (default) or **Fast** independently of Auto. **Fast** speeds up repeated arrow presses in menus. Single page turns take about the same time in both modes. If faint traces remain, choose **Refresh now**.
 
+In the development build, tap **Power** above the side rocker to sleep. Tap again to return to the same screen. To shut down, hold **Power** for at least 1.5 seconds while awake, then release. For settings, press **Back** on Home and choose **Sections → Settings**.
+
 ## Connect Picco to your home library
 
 [FolioInk 0.3.1](https://github.com/mak-alex/folioink/releases/tag/v0.3.1) + [FolioWake 0.3.10](https://github.com/mak-alex/foliowake/releases/tag/v0.3.10)

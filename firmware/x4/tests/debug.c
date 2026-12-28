@@ -186,6 +186,7 @@ int main(void)
     assert(INPUT("FI4 PI") == KEY_NONE && !sent);
     assert(INPUT("NG\r\n") == KEY_NONE && !strcmp(tx, "FI4 OK PONG\n"));
     assert(INPUT("FI4 KEY 0\nFI4 KEY 8\nFI4 KEY 9\nFI4 KEY +1\nFI4 KEY 1 \n") == KEY_NONE && !sent);
+    assert(INPUT("FI4 KEY 10\nFI4 PAIR 10\n") == KEY_NONE && !sent);
     assert(INPUT("FI4 KEY 1\0\nFI4 KEY 2\r\r\n\xff\nFI4 FRAME extra\n") == KEY_NONE && !sent);
     assert(INPUT("abcdefghijklmnopqrstuvwxyz0123456789FI4 KEY 3\n") == KEY_NONE && !sent);
     assert(INPUT("FI4 KEY ") == KEY_NONE);

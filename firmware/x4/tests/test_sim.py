@@ -44,6 +44,28 @@ class Simulation(unittest.TestCase):
                  for p in self.card.rglob("*")}
         self.assertEqual(before, after)
 
+    def test_settings_shortcut_and_menu_open_the_same_screen(self):
+        out = self.work / "frames"
+        self.capture("--out", out, "--keys", "settings", "back", "power", "back",
+                     "7", "back", "back", "down", "down", "ok")
+        frames = [p.read_bytes() for p in sorted(out.glob("*.png"))]
+        self.assertNotEqual(frames[0], frames[1])
+        for index in (3, 5, 10):
+            self.assertEqual(frames[1], frames[index])
+
+    def test_sleep_resumes_and_shutdown_restarts(self):
+        out = self.work / "frames"
+        self.capture("--out", out, "--keys", "ok", "right", "sleep", "right",
+                     "wake", "shutdown", "settings", "wake", "ok")
+        frames = [p.read_bytes() for p in sorted(out.glob("*.png"))]
+        self.assertNotEqual(frames[2], frames[3])  # sleep screen
+        self.assertEqual(frames[3], frames[4])     # arrows ignored
+        self.assertEqual(frames[2], frames[5])     # resume
+        self.assertNotEqual(frames[3], frames[6])  # shutdown screen
+        self.assertEqual(frames[6], frames[7])     # settings ignored
+        self.assertNotEqual(frames[5], frames[8])  # fresh start
+        self.assertEqual(frames[2], frames[9])     # saved page
+
     def test_source_and_existing_outputs_protected(self):
         target = self.work / "existing.pbm"
         target.write_bytes(b"original")

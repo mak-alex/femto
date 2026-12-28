@@ -43,13 +43,39 @@ static void test_keys(void)
     assert(x4_sample(&b, KEY_POWER, 2800) == KEY_NONE);
     assert(x4_sample(&b, KEY_POWER, 2840) == KEY_NONE);
     assert(x4_sample(&b, KEY_NONE, 3000) == KEY_NONE);
-    assert(x4_sample(&b, KEY_NONE, 3040) == KEY_POWER);
+    assert(x4_sample(&b, KEY_NONE, 3040) == KEY_SLEEP);
     assert(x4_sample(&b, KEY_POWER, 3200) == KEY_NONE);
     assert(x4_sample(&b, KEY_POWER, 3240) == KEY_NONE);
     assert(x4_sample(&b, KEY_POWER, 4700) == KEY_NONE);
     assert(x4_sample(&b, KEY_NONE, 4700) == KEY_NONE);
-    assert(x4_sample(&b, KEY_NONE, 4740) == KEY_SLEEP);
+    assert(x4_sample(&b, KEY_NONE, 4740) == KEY_SHUTDOWN);
     assert(x4_sample(&b, KEY_NONE, 4800) == KEY_NONE);
+
+    // Release debounce must not turn a 1499 ms press into a shutdown.
+    assert(x4_sample(&b, KEY_POWER, 5000) == KEY_NONE);
+    assert(x4_sample(&b, KEY_POWER, 5040) == KEY_NONE);
+    assert(x4_sample(&b, KEY_NONE, 6499) == KEY_NONE);
+    assert(x4_sample(&b, KEY_NONE, 6539) == KEY_SLEEP);
+    // Wake while still holding power, even across a long press and bounce.
+    b = (x4_buttons_t){.changed_ms = 10000};
+    assert(x4_sample(&b, KEY_NONE, 10000) == KEY_NONE);
+    assert(x4_sample(&b, KEY_POWER, 10020) == KEY_NONE);
+    assert(x4_sample(&b, KEY_POWER, 10060) == KEY_NONE);
+    assert(x4_sample(&b, KEY_NONE, 12000) == KEY_NONE);
+    assert(x4_sample(&b, KEY_POWER, 12020) == KEY_NONE);
+    assert(x4_sample(&b, KEY_NONE, 12040) == KEY_NONE);
+    assert(x4_sample(&b, KEY_NONE, 12080) == KEY_NONE);
+    assert(x4_sample(&b, KEY_OK, 12100) == KEY_NONE);
+    assert(x4_sample(&b, KEY_OK, 12140) == KEY_OK);
+    // A chord or a bad ADC reading must cancel the pending hold.
+    assert(x4_sample(&b, KEY_NONE, 12200) == KEY_NONE);
+    assert(x4_sample(&b, KEY_NONE, 12240) == KEY_NONE);
+    assert(x4_sample(&b, KEY_POWER, 12400) == KEY_NONE);
+    assert(x4_sample(&b, KEY_POWER, 12440) == KEY_NONE);
+    assert(x4_sample(&b, KEY_INVALID, 14000) == KEY_NONE);
+    assert(x4_sample(&b, KEY_INVALID, 14040) == KEY_NONE);
+    assert(x4_sample(&b, KEY_NONE, 14100) == KEY_NONE);
+    assert(x4_sample(&b, KEY_NONE, 14140) == KEY_NONE);
 }
 
 static void test_frame(void)

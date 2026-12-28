@@ -41,7 +41,7 @@ x4_key_t x4_sample(x4_buttons_t *b, x4_key_t raw, int64_t now_ms)
     b->stable = raw;
     if (raw == KEY_NONE) {
         if (old == KEY_POWER) {
-            return b->changed_ms - b->pressed_ms >= 1500 ? KEY_SLEEP : KEY_POWER;
+            return b->changed_ms - b->pressed_ms >= 1500 ? KEY_SHUTDOWN : KEY_SLEEP;
         }
         return KEY_NONE;
     }
