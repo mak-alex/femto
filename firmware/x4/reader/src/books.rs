@@ -3,15 +3,19 @@
 //! bytes of the displayed UTF-8 stream.
 //! The UI owns page breaks and may re-read any range, including a partial rune.
 //!
-//! Read UTF-8 TXT and unpacked UTF-8 FB2 in the root and ordinary folders.
-//! A shelf holds up to 64 entries and 6144 UTF-8 path bytes in total.
-//! Paths including /sdcard/ must be shorter than 256 bytes. Each book must
-//! be smaller than 2 GiB. The first FB2 body is indexed at every open,
-//! using a fixed 1 KiB of seek points. Images, extra bodies, DTDs and CDATA
-//! are outside this subset. No write access is needed to read an existing shelf.
+//! TXT reads use the original file. FB2 seeks through a sparse, growing index.
+//! Only the selected ZIP entry or EPUB / OPUB chapter is decoded, in bounded
+//! batches. Its disposable, versioned cache lives under /folioink/.x4-cache/.
+//! EPUB and OPUB positions pack the spine index above a byte offset.
 //! Progress and one bookmark per book use alternating /folioink/progress/
 //! records. Reader preferences are stored separately in /folioink/settings.bin.
+mod archive;
+mod cache;
+mod epub;
 mod fb2;
+mod native;
+mod opub;
+use native::{Format, Native};
 mod scan;
 use scan::Stats;
 #[cfg(target_os = "none")]
@@ -37,6 +41,10 @@ impl File {
     }
 }
 
+/// Page reads can end halfway through a UTF-8 scalar. Keep a byte of
+/// lookahead so a non-final cache boundary cannot masquerade as EOF.
+pub(crate) const WINDOW: usize = 4096;
+const LOOKAHEAD: u32 = WINDOW as u32 + 1;
 const MAX_FILES: usize = 64;
 const NAME_POOL: usize = 6144;
 const ROOT: &str = "/sdcard/folioink";
@@ -99,14 +107,15 @@ pub struct Books {
     entries: [Entry; MAX_FILES],
     count: usize,
     used: usize,
-    source: Option<File>,
+    source: Native,
+    mask: u32,
     identity: u64,
     position: u32,
     bookmark: Option<u32>,
     generation: u32,
     length: u32,
     bom: u32,
-    fiction: bool,
+
     index: fb2::Index,
     block: [u8; 1024],
 }
@@ -122,14 +131,15 @@ impl Books {
             entries: [Entry { start: 0, len: 0 }; MAX_FILES],
             count: 0,
             used: 0,
-            source: None,
+            source: Native::new(),
+            mask: u32::MAX,
             identity: 0,
             position: 0,
             bookmark: None,
             generation: 0,
             length: 0,
             bom: 0,
-            fiction: false,
+
             index: fb2::Index::new(),
             block: [0; 1024],
         }
@@ -145,6 +155,15 @@ impl Books {
         self.mount_len = self.root.len;
     }
 
+    /// Mount an isolated simulator volume including its /folioink subtree.
+    #[cfg(not(target_os = "none"))]
+    pub fn set_card(&mut self, path: &str) {
+        self.set_root(path);
+        if self.root.len == 0 || self.root.push("/folioink").is_none() {
+            self.root.len = 0;
+        }
+    }
+
     fn clear(&mut self) {
         self.close();
         self.ready = false;
@@ -156,19 +175,16 @@ impl Books {
     /// Release the VFS descriptor before unmounting the card or sleeping.
     /// Each successful progress write is already synced and closed.
     pub fn close(&mut self) {
-        self.source = None;
+        self.source.close();
+        self.mask = u32::MAX;
         self.length = 0;
         self.position = 0;
         self.bookmark = None;
         self.generation = 0;
     }
 
-    pub fn epub_count(&self) -> usize {
-        self.stats.epub as usize
-    }
-
     pub fn unsupported(&self) -> usize {
-        self.epub_count() + (self.stats.fb2zip + self.stats.zip + self.stats.xtc) as usize
+        self.stats.xtc as usize
     }
 
     pub fn truncated(&self) -> bool {
@@ -206,7 +222,7 @@ impl Books {
             return "";
         };
         let name = basename(self.name(*entry));
-        &name[..name.len() - 4]
+        stem(name)
     }
 
     // Shelf order can change when the card is refreshed. These lightweight
@@ -219,11 +235,9 @@ impl Books {
     }
 
     pub fn format(&self, index: usize) -> &'static str {
-        match self.entries[..self.count].get(index) {
-            Some(entry) if extension(self.name(*entry), ".fb2") => "FB2",
-            Some(_) => "TXT",
-            None => "",
-        }
+        self.entries[..self.count]
+            .get(index)
+            .map_or("", |entry| Format::of(self.name(*entry)).label())
     }
 
     /// Optional fixed-size PBM sidecar. Reject comments, dynamic dimensions,
@@ -234,7 +248,7 @@ impl Books {
             return None;
         }
         let name = self.name(self.entries[index]);
-        let mut path = self.book_path(&name[..name.len() - 4])?;
+        let mut path = self.book_path(stem(name))?;
         path.push(".pbm")?;
         let mut file = File::open(&path, false)?;
         if file.size()? as usize != HEADER.len() + pixels.len() || !file.seek(0) {
@@ -248,6 +262,19 @@ impl Books {
     }
 
     pub fn open(&mut self, index: usize) -> bool {
+        let ok = self.try_open(index);
+        self.event(if ok { 1 } else { 2 });
+        if !ok {
+            self.close();
+        }
+        ok
+    }
+
+    pub fn event(&self, event: u32) {
+        file::event(event, self.source.kind as u32);
+    }
+
+    fn try_open(&mut self, index: usize) -> bool {
         self.close();
         let Some(entry) = self.entries[..self.count].get(index) else {
             return false;
@@ -257,7 +284,8 @@ impl Books {
             return false;
         };
         let key = hash(FNV_OFFSET, name.as_bytes());
-        self.fiction = extension(name, ".fb2");
+        self.source.kind = Format::of(name);
+        self.event(0);
         let Some(mut source) = File::open(&path, false) else {
             return false;
         };
@@ -278,12 +306,8 @@ impl Books {
         } else {
             0
         };
-        if self.fiction {
-            let Some(n) = self.index.build(&mut source, &mut self.block) else {
-                return false;
-            };
-            self.length = n;
-        } else {
+        let mut fingerprint = self.identity;
+        if self.source.kind == Format::Txt {
             // An incomplete final scalar at the sample boundary is normal.
             if header.contains(&0)
                 || core::str::from_utf8(header)
@@ -292,17 +316,155 @@ impl Books {
                 return false;
             }
             self.length = size - self.bom;
+            if self.length == 0 {
+                return false;
+            }
+        } else {
+            self.bom = 0;
+            if self.source.kind != Format::Fb2 {
+                if size as usize > want {
+                    if !source.seek(size - want as u32)
+                        || source.fill(&mut self.block[..want]) != want
+                    {
+                        return false;
+                    }
+                    fingerprint = hash(fingerprint, &self.block[..want]);
+                }
+                self.identity = fingerprint;
+            }
+            fingerprint = hash(fingerprint, &file::stamp(&path).to_le_bytes());
         }
-        if self.length == 0 {
+        if self.source.open(source, fingerprint, size).is_none() {
             return false;
         }
-        self.source = Some(source);
+        let bits = u16::BITS - (self.source.count - 1).leading_zeros();
+        self.mask = u32::MAX >> bits;
+        if self.source.kind.fiction()
+            && (self.source.select(&self.root, 0).is_none()
+                || self
+                    .index
+                    .begin(&mut self.source, &mut self.block)
+                    .is_none())
+        {
+            return false;
+        }
         self.restore();
+        let Some(start) = self.prepare(self.position) else {
+            return false;
+        };
+        self.position = start;
         true
     }
 
+    fn valid(&self, pos: u32) -> bool {
+        if pos == NONE {
+            return false;
+        }
+        if self.source.kind == Format::Txt {
+            return pos < self.length;
+        }
+        if self.source.kind.fiction() {
+            return u64::from(pos) < 2 * u64::from(self.source.estimate);
+        }
+        self.number(pos) < u32::from(self.source.count) && (pos & self.mask) < cache::LIMIT
+    }
+
+    fn number(&self, pos: u32) -> u32 {
+        pos.checked_shr(self.mask.count_ones()).unwrap_or(0)
+    }
+    pub fn base(&self) -> u32 {
+        u32::from(self.source.chapter) * self.mask.wrapping_add(1)
+    }
     pub fn size(&self) -> u32 {
-        self.length
+        self.base() + self.length
+    }
+
+    fn extend(&mut self, target: u32) -> Option<()> {
+        if self.source.kind.fiction() {
+            self.length = self
+                .index
+                .extend(&mut self.source, &mut self.block, target)?;
+        } else if self.source.kind.chaptered() {
+            self.source.ensure(target)?;
+            self.length = self.source.len();
+            if self.length > self.mask {
+                return None;
+            }
+        }
+        Some(())
+    }
+
+    /// Materialize just enough for one page, skipping image-only covers and
+    /// empty spine entries. Never index or decode the rest of the book here.
+    pub fn prepare(&mut self, pos: u32) -> Option<u32> {
+        if !self.valid(pos) {
+            return None;
+        }
+        let mut chapter = self.number(pos) as u16;
+        let mut at = pos & self.mask;
+        loop {
+            self.source.select(&self.root, chapter)?;
+            self.extend(at.saturating_add(LOOKAHEAD))?;
+            if self.length > 0 {
+                return (at < self.length).then_some(self.base() + at);
+            }
+            chapter = chapter.checked_add(1)?;
+            at = 0;
+        }
+    }
+
+    /// End of one chapter or start of the preceding one. A backward jump
+    /// can require the tail of that one chapter, never subsequent chapters.
+    pub fn adjacent(&mut self, forward: bool) -> Option<bool> {
+        let old = self.source.chapter;
+        let old_len = self.length;
+        let mut next = old;
+        while if forward {
+            next + 1 < self.source.count
+        } else {
+            next > 0
+        } {
+            next = if forward { next + 1 } else { next - 1 };
+            self.source.select(&self.root, next)?;
+            self.extend(if forward { LOOKAHEAD } else { cache::LIMIT })?;
+            if self.length > 0 {
+                return Some(true);
+            }
+        }
+        if next != old {
+            self.source.select(&self.root, old)?;
+            self.length = old_len;
+        }
+        Some(false)
+    }
+
+    pub fn following(&mut self, pos: u32) -> Option<bool> {
+        let local = pos.checked_sub(self.base())?;
+        self.extend(local.saturating_add(LOOKAHEAD))?;
+        Some(local < self.length)
+    }
+
+    pub fn percent(&self, start: u32, next: u32) -> u8 {
+        let kind = self.source.kind;
+        let done = if kind.fiction() {
+            self.index.done
+        } else {
+            self.source.done()
+        };
+        let scale = if done {
+            self.length
+        } else if kind.fiction() {
+            self.index.estimate(self.source.estimate)
+        } else {
+            self.source.estimate / u32::from(self.source.count)
+        };
+        let scale = u64::from(scale.max(self.length).max(1));
+        let fraction = if next >= self.size() && done {
+            100
+        } else {
+            (u64::from(start.saturating_sub(self.base())) * 100 / scale).min(99)
+        };
+        ((u64::from(self.source.chapter) * 100 + fraction) / u64::from(self.source.count)) as u8
     }
 
     pub fn saved_position(&self) -> u32 {
@@ -314,20 +476,20 @@ impl Books {
     }
 
     pub fn read(&mut self, offset: u32, out: &mut [u8]) -> usize {
-        let Some(source) = self.source.as_mut() else {
+        let Some(offset) = offset.checked_sub(self.base()) else {
             return 0;
         };
         if offset >= self.length || out.is_empty() {
             return 0;
         }
         let n = out.len().min((self.length - offset) as usize);
-        if self.fiction {
+        if self.source.kind.fiction() {
             self.index
-                .read(source, &mut self.block, offset, &mut out[..n])
-        } else if source.seek(offset + self.bom) {
-            source.fill(&mut out[..n])
+                .read(&mut self.source, &mut self.block, offset, &mut out[..n])
         } else {
-            0
+            self.source
+                .read(offset + self.bom, &mut out[..n])
+                .unwrap_or(0)
         }
     }
 
@@ -345,6 +507,7 @@ impl Books {
     }
 
     fn restore(&mut self) {
+        let mut checkpoint = [0; 16];
         for slot in 0..2 {
             let mut data = [0; 24];
             let Some(mut file) = self.slot(slot).and_then(|p| File::open(&p, false)) else {
@@ -361,21 +524,33 @@ impl Books {
             let bookmark = word(&data[12..]);
             if generation & 1 != slot
                 || generation <= self.generation
-                || position >= self.length
-                || (bookmark != NONE && bookmark >= self.length)
+                || !self.valid(position)
+                || (bookmark != NONE && !self.valid(bookmark))
             {
                 continue;
             }
             self.generation = generation;
             self.position = position;
             self.bookmark = (bookmark != NONE).then_some(bookmark);
+            if self.source.kind.fiction() {
+                let seed = hash(self.source.key, &data);
+                if file.fill(&mut checkpoint) != checkpoint.len()
+                    || checkpoint[8..] != hash(seed, &checkpoint[..8]).to_le_bytes()
+                {
+                    checkpoint.fill(0);
+                }
+            }
+        }
+        if self.source.kind.fiction() {
+            self.index
+                .resume(self.position, self.source.estimate, &checkpoint);
         }
     }
 
     pub fn save(&mut self, position: u32, bookmark: Option<u32>) -> bool {
-        if self.source.is_none()
-            || position >= self.length
-            || bookmark.is_some_and(|b| b >= self.length)
+        if !self.source.active()
+            || !self.valid(position)
+            || bookmark.is_some_and(|b| !self.valid(b))
         {
             return false;
         }
@@ -391,14 +566,24 @@ impl Books {
         else {
             return false;
         };
-        let mut data = [0; 24];
+        // The original 24-byte record stays independently readable. A torn
+        // FB2 checkpoint costs a fresh search but cannot discard progress.
+        let mut data = [0; 40];
         data[..4].copy_from_slice(b"FIP1");
         data[4..8].copy_from_slice(&generation.to_le_bytes());
         data[8..12].copy_from_slice(&position.to_le_bytes());
         data[12..16].copy_from_slice(&bookmark.unwrap_or(NONE).to_le_bytes());
         let checksum = hash(self.identity, &data[..16]);
-        data[16..].copy_from_slice(&checksum.to_le_bytes());
-        if !file.store(&data) {
+        data[16..24].copy_from_slice(&checksum.to_le_bytes());
+        let len = if self.source.kind.fiction() {
+            self.index.checkpoint(position, &mut data[24..32]);
+            let signature = hash(self.source.key, &data[..32]);
+            data[32..].copy_from_slice(&signature.to_le_bytes());
+            40
+        } else {
+            24
+        };
+        if !file.store(&data[..len]) {
             return false;
         }
         self.generation = generation;
@@ -491,6 +676,14 @@ fn word(data: &[u8]) -> u32 {
 
 fn basename(name: &str) -> &str {
     name.rsplit('/').next().unwrap_or(name)
+}
+
+fn stem(name: &str) -> &str {
+    if extension(name, ".fb2.zip") {
+        &name[..name.len() - 8]
+    } else {
+        name.rsplit_once('.').map_or(name, |v| v.0)
+    }
 }
 
 fn extension(name: &str, suffix: &str) -> bool {

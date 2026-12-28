@@ -171,7 +171,7 @@ fn errors_card_absence_rescan_and_invalid_settings() {
     assert_eq!(empty, f);
     card.put("00.txt", [0xff, 0xf0]);
     card.put("01.txt", "Лист");
-    keys(&mut r, &mut f, &[4, 4, 5]);
+    keys(&mut r, &mut f, &[5]);
     assert_eq!(r.count(), 2);
     r.key(&mut f, 5);
     assert_eq!(r.screen, Screen::Invalid);
@@ -186,7 +186,7 @@ fn errors_card_absence_rescan_and_invalid_settings() {
 
 #[test]
 fn bounded_memory_and_page_geometry() {
-    assert!(core::mem::size_of::<Reader>() < 16 * 1024);
+    assert!(core::mem::size_of::<Reader>() < 22 * 1024);
     assert_eq!(FRAME_SIZE, 48_000);
     let mut f = [0; FRAME_SIZE];
     let mut d = graphics::Canvas(&mut f);
@@ -473,12 +473,12 @@ fn nested_books_show_basenames_and_the_empty_shelf_counts_unsupported_files() {
     fs::create_dir(&folder).unwrap();
     let (mut r, mut frame) = card.init();
     let empty = frame;
-    fs::write(folder.join("Book.epub"), b"").unwrap();
-    keys(&mut r, &mut frame, &[2, 2, 5]);
+    fs::write(folder.join("Book.xtc"), b"").unwrap();
+    keys(&mut r, &mut frame, &[5]);
     assert_eq!(r.books.unsupported(), 1);
     assert_ne!(empty, frame);
     let one = frame;
-    fs::write(card.0.join("Book.fb2.zip"), b"").unwrap();
+    fs::write(card.0.join("Book.xtch"), b"").unwrap();
     r.key(&mut frame, 5);
     assert_eq!(r.books.unsupported(), 2);
     assert_ne!(&one[90 * 60..132 * 60], &frame[90 * 60..132 * 60]);
@@ -525,10 +525,10 @@ fn partial_scan_changes_the_list_label_in_all_layouts() {
 fn empty_card_actions_follow_every_remapping_and_restore_the_selected_row() {
     let card = Card::new();
     for i in 0..6 {
-        fs::write(card.0.join(format!("{i}.epub")), b"").unwrap();
+        fs::write(card.0.join(format!("{i}.xtc")), b"").unwrap();
     }
     let (mut r, mut frame) = card.init();
-    assert_eq!((r.count(), r.books.epub_count()), (0, 6));
+    assert_eq!((r.count(), r.books.unsupported()), (0, 6));
     for mounted in [true, false] {
         for language in 0..LANGUAGE.len() {
             for bindings in 0..16 {
@@ -541,9 +541,9 @@ fn empty_card_actions_follow_every_remapping_and_restore_the_selected_row() {
                     (key(1), key(2), key(3), key(4), key(5), key(6));
 
                 let first = frame;
-                keys(&mut r, &mut frame, &[left, up, ok]);
+                keys(&mut r, &mut frame, &[down, left, back, ok]);
                 assert_eq!(r.screen, Screen::Game);
-                r.key(&mut frame, back);
+                keys(&mut r, &mut frame, &[back, back]);
                 assert_eq!((r.screen, r.empty_row), (Screen::Home, 0));
                 assert_eq!(first, frame);
                 r.key(&mut frame, right);
@@ -553,17 +553,16 @@ fn empty_card_actions_follow_every_remapping_and_restore_the_selected_row() {
                 assert_eq!(r.screen, Screen::ShelfMenu);
                 r.key(&mut frame, back);
                 assert_eq!(frame, settings);
-                keys(&mut r, &mut frame, &[down, down, right, ok]);
-                assert_eq!((r.empty_row, r.language), (3, (language + 1) % 3));
-                keys(&mut r, &mut frame, &[up, ok]);
-                assert_eq!((r.empty_row, r.checked_card), (2, true));
+                keys(&mut r, &mut frame, &[down, ok]);
+                assert_eq!((r.empty_row, r.language), (2, (language + 1) % 3));
+                keys(&mut r, &mut frame, &[up, up, ok]);
+                assert_eq!((r.empty_row, r.checked_card), (0, true));
                 keys(&mut r, &mut frame, &[7, back]);
-                assert_eq!((r.screen, r.empty_row), (Screen::Home, 2));
+                assert_eq!((r.screen, r.empty_row), (Screen::Home, 0));
                 keys(&mut r, &mut frame, &[back, right, ok]);
                 assert_eq!(r.screen, Screen::Shelf);
-                keys(&mut r, &mut frame, &[left, up, ok]);
-                assert_eq!(r.screen, Screen::Game);
-                r.key(&mut frame, 7);
+                keys(&mut r, &mut frame, &[down, up, ok]);
+                assert!(r.checked_card);
                 assert_eq!((r.screen, r.empty_row), (Screen::Shelf, 0));
                 r.key(&mut frame, back);
                 assert_eq!((r.screen, r.option), (Screen::Sections, 1));
@@ -584,7 +583,7 @@ fn empty_library_focus_and_hints_match_the_physical_buttons() {
         r.empty_row = 0;
         for row in 0..EMPTY_ACTIONS.len() {
             r.render(&mut frame);
-            let base = (278 + row * 87 + 13) * 60;
+            let base = (316 + row * 97 + 13) * 60;
             assert_eq!(frame[base + 1] & 0x0f, 0);
             assert!(frame[base + 4..base + 55].iter().all(|p| *p == 0xff));
             r.key(&mut frame, 4);
@@ -595,5 +594,251 @@ fn empty_library_focus_and_hints_match_the_physical_buttons() {
         assert_eq!(&frame[..689 * 60], &normal[..689 * 60]);
         assert_eq!(&frame[710 * 60..750 * 60], &normal[710 * 60..750 * 60]);
         assert_ne!(&frame[758 * 60..787 * 60], &normal[758 * 60..787 * 60]);
+    }
+}
+
+/// Runs the real reader on isolated copies, with anonymous counters only.
+/// FOLIOINK_X4_BOOKS must point at a *directory* of test books. Never mount
+/// it as the reader's card: the firmware owns its cache and progress files.
+#[test]
+#[ignore = "requires a local directory of test books"]
+fn native_books_on_test_card() {
+    use std::time::Instant;
+    let folder = std::env::var_os("FOLIOINK_X4_BOOKS").expect("set FOLIOINK_X4_BOOKS");
+    let pages = std::env::var("FOLIOINK_X4_PAGES")
+        .ok()
+        .and_then(|s| s.parse::<usize>().ok())
+        .unwrap_or(32);
+    let card = Card::new();
+    let mut count = 0;
+    let mut bytes = 0;
+    for entry in fs::read_dir(folder).unwrap() {
+        let Ok(entry) = entry else {
+            continue;
+        };
+        if !entry.file_type().is_ok_and(|ty| ty.is_file()) {
+            continue;
+        }
+        let ext = entry
+            .path()
+            .extension()
+            .and_then(|ext| ext.to_str())
+            .unwrap_or("")
+            .to_ascii_lowercase();
+        if !matches!(
+            ext.as_str(),
+            "txt" | "fb2" | "epub" | "opub" | "zip" | "fbz"
+        ) {
+            continue;
+        }
+        let dest = card.0.join("books").join(format!("{count:04}.{ext}"));
+        bytes += fs::copy(entry.path(), dest).unwrap();
+        count += 1;
+    }
+    let start = Instant::now();
+    let (mut r, mut frame) = card.init();
+    eprintln!(
+        "X4 count={count} bytes={bytes} scan_us={} reader_bytes={} shelf_bytes={}",
+        start.elapsed().as_micros(),
+        size_of::<Reader>(),
+        size_of::<Books>()
+    );
+    assert!(count > 0);
+    assert_eq!(r.count(), count);
+    let only = std::env::var("FOLIOINK_X4_INDEX")
+        .ok()
+        .and_then(|s| s.parse::<usize>().ok());
+    let mut failures = 0;
+    let mut total = 0;
+    for i in 0..r.count() {
+        if only.is_some_and(|n| n != i) {
+            continue;
+        }
+        r.screen = Screen::Shelf;
+        r.selected = i;
+        let format = r.books.format(i);
+        let opened = Instant::now();
+        r.key(&mut frame, 5);
+        let cold = opened.elapsed().as_micros();
+        let available = r.books.size().saturating_sub(r.books.base());
+        let start = Instant::now();
+        let mut turns = 0;
+        while r.screen == Screen::Reading && turns < pages {
+            let before = r.page.start;
+            r.key(&mut frame, 2);
+            if before == r.page.start {
+                break;
+            }
+            turns += 1;
+        }
+        let elapsed = start.elapsed().as_micros();
+        let last = r.page.start;
+        let read = r.screen == Screen::Reading && !r.progress_failed;
+        if !read {
+            eprintln!(
+                "X4 id={i} read_failed start={} next={} base={} available={}",
+                last,
+                r.page.next,
+                r.books.base(),
+                r.books.size()
+            );
+        }
+        r.key(&mut frame, 6);
+        let reopened = Instant::now();
+        r.key(&mut frame, 5);
+        let warm = reopened.elapsed().as_micros();
+        let resume = r.screen == Screen::Reading && r.page.start == last;
+        let mut success = read && resume;
+        if turns > 0 && success {
+            r.key(&mut frame, 1);
+            success &= r.screen == Screen::Reading && r.page.start < last;
+            r.key(&mut frame, 2);
+            success &= r.screen == Screen::Reading && r.page.start == last;
+        }
+        failures += usize::from(!success);
+        total += turns;
+        eprintln!(
+            "X4 id={i} format={format} ok={success} read={read} resume={resume} first_bytes={available} cold_us={cold} turns={turns} turns_us={elapsed} resume_us={warm}"
+        );
+        r.key(&mut frame, 6);
+    }
+    eprintln!("X4 books={count} errors={failures} turns={total}");
+    assert_eq!(failures, 0);
+}
+
+// One valid BFPE v3 chapter, three text runs. Force a Cyrillic character to
+// cross the temporary 8 KiB boundary exactly one window past the jump target.
+#[test]
+fn opub_page_window_ending_mid_scalar_at_a_cache_boundary_is_not_eof() {
+    const WIDTH: usize = 4096;
+    const TEXT: usize = WIDTH - 28;
+    const RUNS: usize = 3;
+    let body = WIDTH * RUNS + 20 + 8 * RUNS;
+    let desc = 256 + body;
+    let mut data = vec![0; desc + 68];
+    fn put(data: &mut [u8], at: usize, v: usize) {
+        data[at..at + 4].copy_from_slice(&(v as u32).to_le_bytes());
+    }
+    let size = data.len();
+    for (pos, value) in [
+        (0, 36),
+        (36, 28),
+        (64, desc + 60),
+        (68, 8),
+        (96, size),
+        (256 + WIDTH * RUNS, 1),
+        (256 + WIDTH * RUNS + 16, RUNS),
+        (desc, 4),
+        (desc + 12, 256),
+        (desc + 16, body),
+        (desc + 20, WIDTH * RUNS),
+        (desc + 24, 20),
+        (desc + 44, WIDTH * RUNS + 20),
+        (desc + 48, 8 * RUNS),
+        (desc + 52, 1),
+        (desc + 56, RUNS),
+        (desc + 60, desc),
+        (desc + 64, 60),
+    ] {
+        put(&mut data, pos, value);
+    }
+    data[40..48].copy_from_slice(b"\0\x01\0\x03BFPE");
+    for i in 0..RUNS {
+        let start = 256 + WIDTH * i;
+        for pos in [0, 12, 20] {
+            put(&mut data, start + pos, 4);
+        }
+        data[start + 11] = 1;
+        put(&mut data, start + 24, TEXT);
+        data[start + 28..start + WIDTH].fill(b'a');
+        let table = 256 + WIDTH * RUNS + 20 + i * 8;
+        put(&mut data, table, i * WIDTH);
+        put(&mut data, table + 4, WIDTH);
+    }
+    let cut = 256 + WIDTH * 2 + 28 + (8191 - TEXT * 2);
+    data[cut..cut + 2].copy_from_slice("Ә".as_bytes());
+    let card = Card::new();
+    card.put("Window.opub", data);
+    let (mut r, mut frame) = card.init();
+    r.key(&mut frame, 5);
+    assert_eq!(r.screen, Screen::Reading);
+    assert_eq!(r.books.size(), 8192);
+    r.jump(4096);
+    assert_eq!(r.screen, Screen::Reading);
+    assert!(r.books.size() > 8192);
+    let mut scalar = [0; 2];
+    assert_eq!(r.books.read(8191, &mut scalar), 2);
+    assert_eq!(&scalar, "Ә".as_bytes());
+    while r.page.next < r.books.size() {
+        let previous = r.page.start;
+        r.key(&mut frame, 2);
+        assert_eq!(r.screen, Screen::Reading);
+        assert!(r.page.start > previous);
+    }
+}
+
+#[test]
+fn loaded_shelves_and_reader_keep_four_physical_switches_across_remaps() {
+    let card = Card::new();
+    for n in 0..10 {
+        card.put(&format!("Book {n}.txt"), novel());
+    }
+    let (mut r, mut frame) = card.init();
+    r.key(&mut frame, 5);
+    assert_eq!(r.screen, Screen::Reading);
+    for lang in 0..LANGUAGE.len() {
+        r.language = lang;
+        for (screen, theme) in [
+            (Screen::Reading, Theme::Reading),
+            (Screen::Shelf, Theme::Reading),
+            (Screen::Home, Theme::Reading),
+            (Screen::Home, Theme::Shelf),
+            (Screen::Home, Theme::Classic),
+        ] {
+            r.screen = screen;
+            r.theme = theme;
+            r.bindings = 0;
+            r.render(&mut frame);
+            let normal = frame;
+            let pixel =
+                |data: &Frame, x: usize, y: usize| data[y * 60 + x / 8] & (0x80 >> (x & 7)) == 0;
+            let left = [10, 120, 258, 368];
+            for x in left {
+                assert!(pixel(&normal, x + 50, 754));
+                assert!(!pixel(&normal, x, 754));
+                assert!(pixel(&normal, x, 799));
+                assert!(!pixel(&normal, x + 50, 799));
+            }
+            for binding in 1..16 {
+                r.bindings = binding;
+                r.render(&mut frame);
+                for (i, x) in left.into_iter().enumerate() {
+                    if i >= 2 && binding & 1 != 0 && screen != Screen::Reading {
+                        // Page controls are inactive on the single Recent screen.
+                        let recent = screen == Screen::Home && theme == Theme::Reading;
+                        assert_eq!(pixel(&frame, x + 50, 754), !recent);
+                        if recent {
+                            assert!(pixel(&frame, x + 50, 788));
+                        } else {
+                            assert!(
+                                (766..787).any(|y| (3..99).any(
+                                    |dx| pixel(&frame, x + dx, y) != pixel(&normal, x + dx, y)
+                                ))
+                            );
+                        }
+                        continue;
+                    }
+                    // Compare the whole raster of the actual action, including
+                    // labels on the non-byte-aligned physical switch positions.
+                    let swap = if i < 2 { binding & 8 } else { binding & 2 };
+                    let source = left[i ^ usize::from(swap != 0)];
+                    for y in 754..800 {
+                        for dx in 0..102 {
+                            assert_eq!(pixel(&frame, x + dx, y), pixel(&normal, source + dx, y));
+                        }
+                    }
+                }
+            }
+        }
     }
 }

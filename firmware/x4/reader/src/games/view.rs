@@ -42,39 +42,42 @@ fn die(d: &mut Canvas<'_>, n: u8) {
     }
 }
 
-fn hints(d: &mut Canvas<'_>, lang: usize, bindings: u8) {
-    let front = if bindings & 2 == 0 {
-        "← →"
-    } else {
-        "→ ←"
+fn hints(d: &mut Canvas<'_>, lang: usize, bindings: u8, count: usize, guide: bool) {
+    use crate::view::Arrows;
+    let swapped = bindings & 1 != 0;
+    let pages = count > usize::from(PER_PAGE);
+    let arrows = match (swapped, pages) {
+        (true, true) => Arrows::Pages,
+        (false, _) if count > 1 => Arrows::Rows,
+        _ => Arrows::Inactive,
     };
-    let side = if bindings & 4 == 0 {
-        "↑ ↓"
-    } else {
-        "↓ ↑"
-    };
-    let (step, page) = if bindings & 1 == 0 {
-        (front, side)
-    } else {
-        (side, front)
-    };
-    let back = ["Back", "Назад", "Артқа"][lang];
-    let (select, leave) = if bindings & 8 == 0 {
-        ("OK", back)
-    } else {
-        (back, "OK")
-    };
-    d.rule(727);
-    for (x, y, key, what) in [
-        (22, 754, step, ["Action", "Действие", "Әрекет"][lang]),
-        (254, 754, page, ["Page", "Страница", "Бет"][lang]),
-        (22, 783, select, ["Select", "Выбор", "Таңдау"][lang]),
-        (254, 783, leave, ["Back", "Возврат", "Қайту"][lang]),
-    ] {
-        d.rect(x, y - 18, 70, 23, false);
-        d.text(x + (70 - CAPTION.width(key)) / 2, y, CAPTION, key, true);
-        d.text(x + 81, y, CAPTION, what, false);
+    if pages || (swapped && count > 1) {
+        let side = if bindings & 4 == 0 {
+            "↑ ↓"
+        } else {
+            "↓ ↑"
+        };
+        let action = if swapped {
+            ["Actions", "Действия", "Әрекеттер"][lang]
+        } else {
+            ["Pages", "Страницы", "Беттер"][lang]
+        };
+        let x = (480 - CAPTION.width(side) - 14 - CAPTION.width(action)) / 2;
+        d.text(x, 725, CAPTION, side, false);
+        d.text(x + CAPTION.width(side) + 14, 725, CAPTION, action, false);
     }
+    let select = if guide {
+        ["Close", "Закрыть", "Жабу"][lang]
+    } else {
+        ["Select", "Выбрать", "Таңдау"][lang]
+    };
+    d.footer(
+        lang,
+        bindings,
+        select,
+        ["Back", "Назад", "Артқа"][lang],
+        arrows,
+    );
 }
 
 impl Game {
@@ -165,12 +168,12 @@ impl Game {
             .take(PER_PAGE as usize)
             .enumerate()
         {
-            let y = 454 + i * 66;
+            let y = 454 + i * 52;
             if first as usize + i == current as usize {
-                d.focus(y, 61);
+                d.focus(y, 48);
             }
-            d.text(33, y + 38, UI, choice.label()[lang], false);
+            d.text(33, y + 32, UI, choice.label()[lang], false);
         }
-        hints(d, lang, bindings);
+        hints(d, lang, bindings, choices.len(), self.panel == Panel::Guide);
     }
 }

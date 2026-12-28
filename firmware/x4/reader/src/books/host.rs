@@ -4,6 +4,14 @@ use std::fs::{self, OpenOptions};
 use std::io::{Read, Seek, SeekFrom, Write};
 
 pub fn report(_: &Stats) {}
+pub fn event(_: u32, _: u32) {}
+pub fn stamp(path: &Path) -> u64 {
+    fs::metadata(path.as_str())
+        .and_then(|s| s.modified())
+        .ok()
+        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+        .map_or(0, |d| d.as_nanos() as u64)
+}
 pub fn pause() {}
 
 // FAT has no symlinks. Keep the host fixture inside its test card as well.
@@ -57,6 +65,25 @@ impl File {
             .open(path)
             .ok()
             .map(Self)
+    }
+    pub fn cache(path: &Path, reset: bool) -> Option<Self> {
+        if !allowed(path) {
+            return None;
+        }
+        OpenOptions::new()
+            .read(true)
+            .write(true)
+            .create(true)
+            .truncate(reset)
+            .open(path.as_str())
+            .ok()
+            .map(Self)
+    }
+    pub fn sync(&mut self) -> bool {
+        self.0.sync_data().is_ok()
+    }
+    pub fn write_all(&mut self, bytes: &[u8]) -> bool {
+        self.0.write_all(bytes).is_ok()
     }
     pub fn size(&mut self) -> Option<u32> {
         u32::try_from(self.0.metadata().ok()?.len())

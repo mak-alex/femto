@@ -1,0 +1,218 @@
+#!/usr/bin/env python3
+"""Opt-in FolioInk X4 USB diagnostics. Only PING, KEY 1..7 and FRAME."""
+import argparse
+import fcntl
+import os
+from pathlib import Path
+import re
+import select
+import stat
+import struct
+import sys
+import termios
+import time
+import tty
+import zlib
+
+KEYS = {"left": 1, "prev": 1, "right": 2, "next": 2, "up": 3, "down": 4,
+        "ok": 5, "back": 6, "power": 7}
+KEYS.update((str(i), i) for i in range(1, 8))
+TIMINGS = re.compile(
+    rb"(?:I \([0-9]{1,12}\) )?(x4-(?:display: (?:full|fast|skipped) [0-9]{1,9} ms|"
+    rb"perf: reader_ms=[0-9]{1,9} eink_ms=[0-9]{1,9} stack_min_bytes=[0-9]{1,9} "
+    rb"heap_free_bytes=[0-9]{1,9}))"
+)
+WIDTH, HEIGHT, ROW = 480, 800, 60
+
+
+def check_port(device):
+    if not stat.S_ISCHR(device.st_mode):
+        raise ValueError("expected a serial device")
+    if sys.platform.startswith("linux"):
+        node = Path("/sys/dev/char") / f"{os.major(device.st_rdev)}:{os.minor(device.st_rdev)}"
+        for parent in (node / "device").resolve().parents:
+            if (parent / "idVendor").exists():
+                pair = tuple((parent / name).read_text().strip().lower()
+                             for name in ("idVendor", "idProduct"))
+                if pair != ("303a", "1001"):
+                    raise ValueError("expected Espressif USB Serial/JTAG (303a:1001)")
+                return
+        raise ValueError("cannot verify USB vendor/product in sysfs")
+
+
+class Port:
+    def __init__(self, path, timeout):
+        path = Path(path).resolve(strict=True)
+        old = path.stat()
+        check_port(old)
+        self.fd = os.open(path, os.O_RDWR | os.O_NOFOLLOW | os.O_NOCTTY | os.O_NONBLOCK)
+        try:
+            if not os.path.samestat(old, os.fstat(self.fd)) or not os.isatty(self.fd):
+                raise ValueError("serial port changed or not a tty")
+            fcntl.flock(self.fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            # No modem-control ioctls. Avoid dropping control lines on close.
+            tty.setraw(self.fd, termios.TCSANOW)
+            attrs = termios.tcgetattr(self.fd)
+            attrs[2] = (attrs[2] | termios.CLOCAL) & ~termios.HUPCL
+            termios.tcsetattr(self.fd, termios.TCSANOW, attrs)
+            time.sleep(0.25)
+            termios.tcflush(self.fd, termios.TCIFLUSH)
+        except BaseException:
+            os.close(self.fd)
+            raise
+        self.pending = bytearray()
+        self.timeout = timeout
+
+    def close(self):
+        os.close(self.fd)
+
+    def wait(self, write=False):
+        left = self.deadline - time.monotonic()
+        readers, writers = ([], [self.fd]) if write else ([self.fd], [])
+        if left <= 0 or not any(select.select(readers, writers, [], left)[:2]):
+            raise TimeoutError("no complete X4 reply before timeout")
+
+    def command(self, request):
+        if not re.fullmatch(rb"PING|KEY [1-7]|FRAME", request):
+            raise ValueError("unsupported diagnostic command")
+        self.deadline = time.monotonic() + self.timeout
+        data = b"FI4 " + request + b"\n"
+        while data:
+            self.wait(write=True)
+            n = os.write(self.fd, data)
+            if not n:
+                raise OSError("USB disconnected")
+            data = data[n:]
+
+    def reply(self, timings=False):
+        while True:
+            if time.monotonic() >= self.deadline:
+                raise TimeoutError("X4 reply timed out")
+            end = self.pending.find(b"\n")
+            if end < 0:
+                if len(self.pending) > 1024:
+                    raise ValueError("oversized X4 line")
+                self.wait()
+                data = os.read(self.fd, 4096)
+                if not data:
+                    raise OSError("USB disconnected")
+                self.pending.extend(data)
+                continue
+            if end > 1024:
+                raise ValueError("oversized X4 line")
+            line = bytes(self.pending[:end]).removesuffix(b"\r")
+            del self.pending[:end + 1]
+            if line.startswith(b"FI4 "):
+                return line[4:]
+            if timings:
+                match = TIMINGS.fullmatch(re.sub(rb"\x1b\[[0-9;]*m", b"", line))
+                if match:
+                    print(match[1].decode("ascii"), file=sys.stderr)
+
+
+def image(data, suffix):
+    # The framebuffer and PNG use one bits for white. PBM uses one for black.
+    if suffix == ".pbm":
+        return b"P4\n480 800\n" + bytes(value ^ 255 for value in data)
+
+    def chunk(tag, payload):
+        return (struct.pack(">I", len(payload)) + tag + payload
+                + struct.pack(">I", zlib.crc32(tag + payload)))
+
+    header = struct.pack(">IIBBBBB", WIDTH, HEIGHT, 1, 0, 0, 0, 0)
+    scan = b"".join(b"\0" + data[i:i + ROW] for i in range(0, len(data), ROW))
+    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", header)
+            + chunk(b"IDAT", zlib.compress(scan)) + chunk(b"IEND", b""))
+
+
+def capture(port, path):
+    port.command(b"FRAME")
+    if port.reply() != b"BEGIN 480 800":
+        raise ValueError("invalid X4 frame header")
+    data = bytearray()
+    for _ in range(HEIGHT):
+        row = re.fullmatch(rb"D ([0-9a-fA-F]{120})", port.reply())
+        if not row:
+            raise ValueError("invalid or truncated X4 frame row")
+        data.extend(bytes.fromhex(row[1].decode("ascii")))
+    end = re.fullmatch(rb"END ([0-9a-fA-F]{8})", port.reply())
+    if not end or int(end[1], 16) != zlib.crc32(data):
+        raise ValueError("X4 frame CRC or row count mismatch")
+    encoded = image(bytes(data), path.suffix.lower())
+    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW
+    with os.fdopen(os.open(path, flags, 0o600), "wb") as out:
+        out.write(encoded)
+
+
+def steps(tokens):
+    if not 1 <= len(tokens) <= 64:
+        raise ValueError("expected 1–64 actions")
+    result = []
+    files = set()
+    for token in tokens:
+        if token == "ping":
+            result.append(b"PING")
+        elif token.lower() in KEYS:
+            result.append(f"KEY {KEYS[token.lower()]}".encode("ascii"))
+        elif token.startswith("frame="):
+            path = Path(token[6:])
+            if path.suffix.lower() not in (".pbm", ".png"):
+                raise ValueError("frame needs a .pbm or .png destination")
+            if path in files or path.exists() or path.is_symlink():
+                raise ValueError("frame destination already exists")
+            files.add(path)
+            result.append(path)
+        else:
+            raise ValueError("expected ping, a button or frame=PATH")
+    return result
+
+
+def run(port, actions, timings):
+    # A stale or wrong device must acknowledge the X4 protocol before any key.
+    if actions[0] != b"PING":
+        actions = [b"PING"] + actions
+    for action in actions:
+        if isinstance(action, Path):
+            capture(port, action)
+            print("OK FRAME")
+            continue
+        port.command(action)
+        expected = b"OK PONG" if action == b"PING" else b"OK " + action
+        if port.reply(timings and action != b"PING") != expected:
+            raise ValueError("unexpected X4 acknowledgement")
+        print(expected.decode("ascii"), flush=True)
+
+
+def main():
+    cli = argparse.ArgumentParser(description=__doc__)
+    cli.add_argument("--port", required=True, help="explicit X4 serial port")
+    cli.add_argument("--timeout", type=float, default=20, help="seconds per command (1–120)")
+    cli.add_argument("--timings", action="store_true", help="show only validated display/reader timings on stderr")
+    commands = cli.add_subparsers(required=True, dest="command")
+    commands.add_parser("ping")
+    commands.add_parser("key").add_argument("keys", nargs="+", type=str.lower, choices=KEYS)
+    commands.add_parser("frame").add_argument("path")
+    commands.add_parser("scenario").add_argument("actions", nargs="+", help="ping, button or frame=PATH")
+    args = cli.parse_args()
+    if not 1 <= args.timeout <= 120:
+        cli.error("timeout must be between 1 and 120 seconds")
+    if args.command == "key":
+        actions = steps(args.keys)
+    elif args.command == "frame":
+        actions = steps(["frame=" + args.path])
+    elif args.command == "scenario":
+        actions = steps(args.actions)
+    else:
+        actions = steps(["ping"])
+    port = Port(args.port, args.timeout)
+    try:
+        run(port, actions, args.timings)
+    finally:
+        port.close()
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (OSError, ValueError, termios.error) as exc:
+        sys.exit(f"x4-debug: {exc}")

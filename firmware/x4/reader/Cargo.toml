@@ -11,6 +11,9 @@ crate-type = ["staticlib", "rlib"]
 
 [workspace]
 
+[dependencies]
+miniz_oxide = { path = "../../../vendor/miniz_oxide", default-features = false }
+
 [profile.release]
 opt-level = "s"
 panic = "abort"

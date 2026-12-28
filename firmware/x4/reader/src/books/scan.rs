@@ -12,13 +12,15 @@ const QUEUE_BYTES: usize = 4096;
 pub(super) struct Stats {
     txt: u32,
     fb2: u32,
-    pub(super) epub: u32,
+    epub: u32,
+    opub: u32,
     pub(super) fb2zip: u32,
     pub(super) zip: u32,
     pub(super) xtc: u32,
     other: u32,
     hidden: u32,
     pub(super) cut: u32,
+    listed: u32,
 }
 
 impl Stats {
@@ -27,6 +29,8 @@ impl Stats {
             txt: 0,
             fb2: 0,
             epub: 0,
+            opub: 0,
+            listed: 0,
             fb2zip: 0,
             zip: 0,
             xtc: 0,
@@ -41,14 +45,16 @@ impl Stats {
             self.txt += 1;
         } else if extension(name, ".fb2") {
             self.fb2 += 1;
+        } else if extension(name, ".opub") {
+            self.opub += 1;
+        } else if extension(name, ".epub") {
+            self.epub += 1;
+        } else if extension(name, ".fb2.zip") || extension(name, ".fbz") {
+            self.fb2zip += 1;
+        } else if extension(name, ".zip") {
+            self.zip += 1;
         } else {
-            if extension(name, ".epub") {
-                self.epub += 1;
-            } else if extension(name, ".fb2.zip") || extension(name, ".fbz") {
-                self.fb2zip += 1;
-            } else if extension(name, ".zip") {
-                self.zip += 1;
-            } else if [".xtc", ".xtch", ".xth"]
+            if [".xtc", ".xtch", ".xth"]
                 .iter()
                 .any(|ext| extension(name, ext))
             {
@@ -212,6 +218,7 @@ impl Books {
                 break;
             }
         }
+        self.stats.listed = self.count as u32;
         file::report(&self.stats);
         self.ready
     }

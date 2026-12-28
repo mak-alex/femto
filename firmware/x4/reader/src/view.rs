@@ -3,6 +3,12 @@ use crate::{
     Action, EMPTY_ACTIONS, Indicator, LANGUAGE, REFRESH_INTERVALS, Reader, SECTIONS, Screen, Theme,
 };
 
+pub(super) enum Arrows {
+    Rows,
+    Pages,
+    Inactive,
+}
+
 impl Reader {
     pub(super) fn t(&self, en: &'static str, ru: &'static str, kk: &'static str) -> &'static str {
         [en, ru, kk][self.language]
@@ -21,13 +27,6 @@ impl Reader {
             "OK"
         } else {
             self.t("Back", "Назад", "Артқа")
-        }
-    }
-    pub(super) fn back(&self) -> &'static str {
-        if self.bindings & 8 == 0 {
-            self.t("Back", "Назад", "Артқа")
-        } else {
-            "OK"
         }
     }
     fn failed(&self) -> &'static str {
@@ -53,8 +52,8 @@ impl Reader {
             Screen::Game => {
                 self.game.draw(&mut d, self.language, self.bindings);
                 if self.settings_failed {
-                    d.rect(0, 725, 480, 40, true);
-                    d.center(753, CAPTION, self.failed());
+                    d.rect(0, 697, 480, 43, true);
+                    d.center(725, CAPTION, self.failed());
                 }
             }
             Screen::Invalid => {
@@ -68,14 +67,27 @@ impl Reader {
                     380,
                     UI,
                     self.t(
-                        "Check the file and encoding.",
-                        "Проверьте файл и кодировку.",
-                        "Файл мен кодтаманы тексеріңіз.",
+                        "Check format and file integrity.",
+                        "Проверьте формат и целостность.",
+                        "Пішім мен файлды тексеріңіз.",
                     ),
                 );
-                d.center(421, UI, "UTF-8  •  TXT / FB2");
-                d.rule(736);
-                d.hint(20, self.ok(), self.library());
+                d.center(
+                    421,
+                    CAPTION,
+                    self.t(
+                        "Check free space on the SD card.",
+                        "Проверьте свободное место на SD.",
+                        "SD картасындағы бос орынды тексеріңіз.",
+                    ),
+                );
+                d.footer(
+                    self.language,
+                    self.bindings,
+                    self.t("Close", "Закрыть", "Жабу"),
+                    self.t("Back", "Назад", "Артқа"),
+                    Arrows::Inactive,
+                );
             }
         }
     }
@@ -136,7 +148,6 @@ impl Reader {
 
     fn empty_shelf(&self, d: &mut Canvas<'_>) {
         let unsupported = self.books.unsupported();
-        let epub = unsupported > 0 && self.books.epub_count() == unsupported;
         if !self.scanned {
             d.text(
                 22,
@@ -160,31 +171,19 @@ impl Reader {
                 ),
                 false,
             );
-            d.text(
-                22,
-                209,
-                CAPTION,
-                self.t(
-                    "You can play without saving.",
-                    "Можно играть без сохранения.",
-                    "Сақтамай ойнауға болады.",
-                ),
-                false,
-            );
         } else {
             if unsupported > 0 {
-                let heading = if epub {
-                    self.t("On the card", "На карте", "Картада")
-                } else {
-                    self.t("Other formats", "Другие форматы", "Басқа пішімдер")
-                };
-                d.text(22, 122, TITLE, heading, false);
-                let label = if epub { "EPUB" } else { "" };
-                let width = UI.width(label);
-                d.right(458, 122, UI, label, false);
+                d.text(
+                    22,
+                    122,
+                    TITLE,
+                    self.t("On the card", "На карте", "Картада"),
+                    false,
+                );
+                d.right(458, 122, UI, "XTC", false);
                 let mut digits = [0; 4];
                 d.right(
-                    448 - width,
+                    448 - UI.width("XTC"),
                     122,
                     UI,
                     crate::graphics::digits(unsupported, &mut digits),
@@ -199,17 +198,11 @@ impl Reader {
                     false,
                 );
             }
-            let line = if epub {
+            let line = if unsupported > 0 {
                 self.t(
-                    "Convert EPUB to TXT on a computer.",
-                    "Преобразуйте EPUB в TXT на ПК.",
-                    "EPUB-ты ПК-де TXT-ге ауыстырыңыз.",
-                )
-            } else if unsupported > 0 {
-                self.t(
-                    "Prepare TXT or FB2 on a computer.",
-                    "На ПК подготовьте TXT или FB2.",
-                    "ПК-де TXT не FB2 дайындаңыз.",
+                    "XTC is not supported.",
+                    "XTC не поддерживается.",
+                    "XTC пішіміне қолдау жоқ.",
                 )
             } else {
                 self.t(
@@ -223,28 +216,20 @@ impl Reader {
                 22,
                 210,
                 CAPTION,
-                self.t(
-                    "TXT or FB2 in UTF-8, for example in",
-                    "TXT или FB2 в UTF-8, например в папке",
-                    "UTF-8 пішіміндегі TXT не FB2, мысалы",
-                ),
+                "EPUB   •   FB2   •   FB2.ZIP   •   OPUB   •   TXT",
                 false,
             );
             d.text(22, 248, UI, "/folioink/books/", false);
         }
 
         for (i, &action) in EMPTY_ACTIONS.iter().enumerate() {
-            let y = 278 + 87 * i;
+            let y = 316 + 97 * i;
             if i == self.empty_row {
                 d.focus(y + 2, 83);
             } else if i + 1 != self.empty_row {
                 d.rule(y + 86);
             }
             let (label, value) = match action {
-                Action::Games => (
-                    self.t("Play Viy", "Играть в «Вия»", "«Вий» ойынын ойнау"),
-                    "›",
-                ),
                 Action::Settings => (self.t("Settings", "Настройки", "Баптаулар"), "›"),
                 Action::Language => (self.t("Language", "Язык", "Тіл"), LANGUAGE[self.language]),
                 _ => (
@@ -287,9 +272,9 @@ impl Reader {
                 CAPTION,
                 if self.scanned {
                     self.t(
-                        "Checked • No TXT or FB2 found",
-                        "Проверено • Нет TXT и FB2",
-                        "Тексерілді • TXT пен FB2 жоқ",
+                        "Checked • No readable books",
+                        "Проверено • Книг нет",
+                        "Тексерілді • Кітап жоқ",
                     )
                 } else {
                     self.t(
@@ -302,22 +287,17 @@ impl Reader {
         } else {
             self.side_hint(d);
         }
-        let select = if EMPTY_ACTIONS[self.empty_row] == Action::Language {
-            self.t("Change", "Изменить", "Өзгерту")
-        } else {
-            self.t("Select", "Выбор", "Таңдау")
-        };
         let back = if self.screen == Screen::Home {
             self.t("Sections", "Разделы", "Бөлімдер")
         } else {
-            self.t("Return", "Вернуться", "Оралу")
+            self.t("Back", "Назад", "Артқа")
         };
-        self.menu_hints(d, select, back);
+        self.menu_hints(d, back);
     }
 
     fn side_hint(&self, d: &mut Canvas<'_>) {
         d.center(
-            673,
+            725,
             CAPTION,
             self.t(
                 "The side keys also move the focus.",
@@ -327,27 +307,14 @@ impl Reader {
         );
     }
 
-    fn menu_hints(&self, d: &mut Canvas<'_>, select: &str, back: &str) {
-        d.rule(693);
-        // Keep each physical key over its switch. Only its caption changes
-        // when users reverse the arrow pair or swap OK and Back.
-        for (i, physical) in [5, 6, 1, 2].into_iter().enumerate() {
-            let cx = 60 + 120 * i;
-            let action = match self.mapped(physical) {
-                5 => select,
-                6 => back,
-                1 | 3 => self.t("Up", "Вверх", "Жоғары"),
-                _ => self.t("Down", "Вниз", "Төмен"),
-            };
-            d.front_key(cx, physical, self.t("Back", "Назад", "Артқа"));
-            d.text(
-                cx - CAPTION.width(action).min(112) / 2,
-                779,
-                CAPTION,
-                action,
-                false,
-            );
-        }
+    fn menu_hints(&self, d: &mut Canvas<'_>, back: &str) {
+        d.footer(
+            self.language,
+            self.bindings,
+            self.t("Select", "Выбрать", "Таңдау"),
+            back,
+            Arrows::Rows,
+        );
     }
 
     fn reading(&self, d: &mut Canvas<'_>) {
@@ -355,35 +322,35 @@ impl Reader {
             .books
             .bookmark()
             .is_some_and(|p| p >= self.page.start && p < self.page.next);
-        d.clipped(
-            24,
-            33,
-            CAPTION,
-            self.books.title(self.selected),
-            if marked { 390 } else { 430 },
-            false,
-        );
-        if marked {
-            d.bookmark(432, 11);
+        let percent = self.books.percent(self.page.start, self.page.next) as usize;
+        if self.progress_failed {
+            d.center(33, CAPTION, self.failed());
+        } else {
+            d.clipped(
+                24,
+                33,
+                CAPTION,
+                self.books.title(self.selected),
+                if marked { 320 } else { 362 },
+                false,
+            );
+            if marked {
+                d.bookmark(357, 11);
+            }
+            d.number(435, 33, percent, false);
+            d.text(441, 33, CAPTION, "%", false);
         }
         d.rule(48);
         self.page.draw(d, self.size);
-        let length = self.books.size() as u64;
-        let position = if self.page.next == self.books.size() {
-            length
-        } else {
-            self.page.start as u64
-        };
-        d.rect(20, 747, 440, 1, false);
-        d.rect(20, 745, (440 * position / length) as usize, 5, false);
-        if self.progress_failed {
-            d.center(782, CAPTION, self.failed());
-            return;
-        }
-        d.hint(20, self.ok(), self.menu_title());
-        d.hint(172, self.back(), self.library());
-        d.number(435, 779, (100 * position / length) as usize, false);
-        d.text(441, 779, CAPTION, "%", false);
+        d.footer(
+            self.language,
+            self.bindings,
+            self.menu_title(),
+            self.t("Back", "Назад", "Артқа"),
+            Arrows::Pages,
+        );
+        d.rule(735);
+        d.rect(20, 733, 440 * percent / 100, 5, false);
     }
 
     fn options(&self, d: &mut Canvas<'_>) {
@@ -598,26 +565,7 @@ impl Reader {
         if !self.settings_failed {
             self.side_hint(d);
         }
-        let ok = if matches!(
-            self.action(self.option),
-            Action::Size
-                | Action::Language
-                | Action::Theme
-                | Action::Cover
-                | Action::TitleLength
-                | Action::Indicator
-                | Action::RefreshInterval
-                | Action::SwapGroups
-                | Action::FrontDirection
-                | Action::SideDirection
-                | Action::ConfirmKey
-                | Action::Priority
-        ) {
-            self.t("Change", "Изменить", "Өзгерту")
-        } else {
-            self.t("Select", "Выбор", "Таңдау")
-        };
-        self.menu_hints(d, ok, self.t("Close", "Закрыть", "Жабу"));
+        self.menu_hints(d, self.t("Back", "Назад", "Артқа"));
     }
 }
 
@@ -665,27 +613,65 @@ impl Canvas<'_> {
         }
     }
 
-    fn front_key(&mut self, cx: usize, key: u8, back: &str) {
-        self.rect(cx - 44, 710, 88, 40, false);
-        self.rect(cx - 42, 712, 84, 36, true);
-        if key == 5 || key == 6 {
-            let label = if key == 5 { "OK" } else { back };
-            self.text(cx - UI.width(label) / 2, 738, UI, label, false);
-        } else {
-            self.rect(cx - 13, 729, 27, 3, false);
-            for i in 0..10 {
-                let x = if key == 1 { cx - 14 + i } else { cx + 11 - i };
-                self.rect(x, 729 - i, 3, 3, false);
-                self.rect(x, 729 + i, 3, 3, false);
+    // The two pairs are aligned with the physical switches. Only the
+    // actions move when OK/Back or the front direction is reversed.
+    pub(super) fn footer(
+        &mut self,
+        language: usize,
+        bindings: u8,
+        select: &str,
+        back: &str,
+        arrows: Arrows,
+    ) {
+        let (up, down) = match arrows {
+            Arrows::Rows => (
+                ["Up", "Вверх", "Жоғары"][language],
+                ["Down", "Вниз", "Төмен"][language],
+            ),
+            Arrows::Pages => (
+                ["Prev.", "Пред.", "Алд."][language],
+                ["Next", "След.", "Кел."][language],
+            ),
+            Arrows::Inactive => ("", ""),
+        };
+        let mut labels = [select, back, up, down];
+        if bindings & 8 != 0 {
+            labels.swap(0, 1);
+        }
+        if bindings & 2 != 0 {
+            labels.swap(2, 3);
+        }
+        const WIDTH: usize = 102;
+        for (x, label) in [10, 120, 258, 368].into_iter().zip(labels) {
+            let y = if label.is_empty() { 788 } else { 754 };
+            // Two-pixel outline with rounded shoulders, open at the bezel.
+            const INSETS: [usize; 9] = [7, 5, 3, 2, 2, 1, 1, 0, 0];
+            for (dy, inset) in INSETS.into_iter().enumerate() {
+                if dy < 2 {
+                    self.rect(x + inset, y + dy, WIDTH - 2 * inset, 1, false);
+                } else {
+                    let outer = INSETS[dy - 2].min(5) + 2;
+                    self.rect(x + inset, y + dy, outer - inset, 1, false);
+                    self.rect(x + WIDTH - outer, y + dy, outer - inset, 1, false);
+                }
+            }
+            for side in [x, x + WIDTH - 2] {
+                self.rect(side, y + 9, 2, 800 - y - 9, false);
+            }
+            if !label.is_empty() {
+                // A second strike darkens the 1-bit glyph. Advance each
+                // extra pixel too, so neighbouring stems stay separate.
+                let width = CAPTION.width(label) + label.chars().count();
+                debug_assert!(width <= WIDTH - 10, "{label}");
+                let mut left = x + (WIDTH - width) / 2;
+                for ch in label.chars() {
+                    let mut bytes = [0; 4];
+                    let glyph = ch.encode_utf8(&mut bytes);
+                    self.text(left, 783, CAPTION, glyph, false);
+                    self.text(left + 1, 783, CAPTION, glyph, false);
+                    left += CAPTION.advance(ch) + 1;
+                }
             }
         }
-    }
-
-    pub(super) fn hint(&mut self, x: usize, key: &str, action: &str) {
-        let width = CAPTION.width(key) + 16;
-        self.rect(x, 758, width, 29, false);
-        self.rect(x + 1, 759, width - 2, 27, true);
-        self.text(x + 8, 779, CAPTION, key, false);
-        self.text(x + width + 9, 779, CAPTION, action, false);
     }
 }

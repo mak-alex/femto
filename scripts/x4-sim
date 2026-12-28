@@ -1,0 +1,195 @@
+#!/usr/bin/env python3
+"""Run the X4 Reader on an isolated local copy. USB is never accessed."""
+import argparse
+import os
+from pathlib import Path
+import runpy
+import shutil
+import stat
+import subprocess
+import sys
+import tempfile
+from contextlib import contextmanager
+
+ROOT = Path(__file__).resolve().parents[1]
+READER = ROOT / "firmware/x4/reader"
+COMMON = runpy.run_path(str(ROOT / "scripts/x4-debug"))
+KEYS = COMMON["KEYS"]
+PICTURE = COMMON["image"]
+BOOKS = {".txt", ".fb2", ".zip", ".fbz", ".epub", ".opub", ".pbm", ".xtc", ".xtch", ".xth"}
+
+
+def stage(source, target):
+    target.mkdir()
+    if source is None:
+        return
+    # Never create links to originals. Settings, progress and disposable
+    # indexes are intentionally private to this one simulation.
+    total = 0
+    entries = 0
+    todo = [(source.resolve(strict=True), target, 0)]
+    while todo:
+        src, dst, depth = todo.pop()
+        with os.scandir(src) as files:
+            for entry in files:
+                entries += 1
+                if entries > 4096:
+                    raise ValueError("use a smaller test folder (4096 entries maximum)")
+                if entry.name.startswith(".") or entry.is_symlink() or Path(entry.path) == target.parent:
+                    continue
+                path = dst / entry.name
+                if entry.is_dir(follow_symlinks=False) and depth < 8:
+                    if entry.name.lower() in ("progress", "system volume information", "$recycle.bin"):
+                        continue
+                    path.mkdir()
+                    todo.append((Path(entry.path), path, depth + 1))
+                elif entry.is_file(follow_symlinks=False) and path.suffix.lower() in BOOKS:
+                    flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
+                    with os.fdopen(os.open(entry.path, flags), "rb") as src_file:
+                        info = os.fstat(src_file.fileno())
+                        total += info.st_size
+                        if not stat.S_ISREG(info.st_mode) or total > 1024**3:
+                            raise ValueError("use a smaller test folder (1 GiB maximum)")
+                        with path.open("xb") as copy:
+                            shutil.copyfileobj(src_file, copy, 1024 * 1024)
+
+
+@contextmanager
+def session(card):
+    build = READER / "target"
+    subprocess.run(["cargo", "+stable", "build", "--offline", "--locked", "--release",
+                    "--manifest-path", READER / "Cargo.toml", "--target-dir", build,
+                    "--example", "sim", "--quiet"], cwd=ROOT, check=True)
+    with tempfile.TemporaryDirectory(prefix="x4-sim-") as workspace:
+        work = Path(workspace)
+        stage(card, work / "card")
+        (work / ".folioink-simulation").touch()
+        with subprocess.Popen([build / "release/examples/sim"], cwd=work,
+                              stdin=subprocess.PIPE, stdout=subprocess.PIPE) as process:
+            try:
+                yield process
+            finally:
+                process.stdin.close()
+                try:
+                    process.wait(timeout=2)
+                except subprocess.TimeoutExpired:
+                    process.kill()
+
+
+def press(process, key, timings):
+    if key:
+        process.stdin.write(bytes([key]))
+        process.stdin.flush()
+    reply = process.stdout.read(48008)
+    if len(reply) != 48008:
+        raise RuntimeError("simulator stopped before the frame was ready")
+    if timings:
+        print(f"key={key} reader_us={int.from_bytes(reply[:8], 'little')}", file=sys.stderr)
+    return reply[8:]
+
+
+def save(path, frame):
+    ext = path.suffix.lower()
+    if ext not in (".pbm", ".png"):
+        raise ValueError("choose a .pbm or .png destination")
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+    with os.fdopen(fd, "wb") as out:
+        out.write(PICTURE(frame, ext))
+
+
+def window(process, first, timings):
+    try:
+        import gi
+        gi.require_version("Gtk", "4.0")
+        gi.require_version("Gdk", "4.0")
+        from gi.repository import Gtk, Gdk, GLib
+    except (ImportError, ValueError) as error:
+        raise RuntimeError("GTK 4 and PyGObject required for the window, or use --out") from error
+    if not Gtk.init_check() or not Gdk.Display.get_default():
+        raise RuntimeError("no desktop display, use --out for headless capture")
+    app = Gtk.Application()
+
+    def activate(app):
+        view = Gtk.ApplicationWindow(application=app, title="FolioInk X4")
+        view.set_default_size(540, 850)
+        body = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
+        for margin in ("top", "bottom", "start", "end"):
+            getattr(body, "set_margin_" + margin)(12)
+        column = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        screen = Gtk.Picture()
+        screen.set_can_shrink(True)
+        screen.set_vexpand(True)
+        screen.set_hexpand(True)
+        column.append(screen)
+        buttons = Gtk.Box(spacing=5, homogeneous=True)
+        column.append(buttons)
+        side = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
+        body.append(column)
+        body.append(side)
+        view.set_child(body)
+
+        def render(frame):
+            encoded = GLib.Bytes.new(PICTURE(frame, ".png"))
+            screen.set_paintable(Gdk.Texture.new_from_bytes(encoded))
+
+        def action(key):
+            render(press(process, key, timings))
+
+        for label, code in (("OK", 5), ("Back", 6), ("←", 1), ("→", 2),
+                            ("⏻", 7), ("↑", 3), ("↓", 4)):
+            button = Gtk.Button(label=label)
+            button.set_focusable(False)
+            button.connect("clicked", lambda _, n=code: action(n))
+            (side if code in (3, 4, 7) else buttons).append(button)
+        mapping = {Gdk.KEY_Left: 1, Gdk.KEY_Right: 2, Gdk.KEY_Up: 3, Gdk.KEY_Down: 4,
+                   Gdk.KEY_Return: 5, Gdk.KEY_Escape: 6, Gdk.KEY_BackSpace: 6, Gdk.KEY_p: 7}
+
+        def keyboard(_, value, code, modifiers):
+            if value not in mapping:
+                return False
+            action(mapping[value])
+            return True
+
+        controller = Gtk.EventControllerKey()
+        controller.connect("key-pressed", keyboard)
+        view.add_controller(controller)
+        render(first)
+        view.present()
+
+    app.connect("activate", activate)
+    app.run([])
+
+
+def main():
+    cli = argparse.ArgumentParser(description=__doc__)
+    cli.add_argument("--card", type=Path, help="folder of test books to copy into temporary storage")
+    cli.add_argument("--keys", nargs="+", type=str.lower, choices=KEYS, default=[])
+    cli.add_argument("--out", type=Path, help="save all frames as 000.png, 001.png, …")
+    cli.add_argument("--frame", type=Path, help="save the last frame as PNG or PBM")
+    cli.add_argument("--window", action="store_true", help="also open GTK after capture")
+    cli.add_argument("--timings", action="store_true", help="report host reader time, excluding E Ink")
+    args = cli.parse_args()
+    if len(args.keys) > 512:
+        cli.error("at most 512 keys per run")
+    if args.card:
+        for output in (args.out, args.frame):
+            if output and output.resolve().is_relative_to(args.card.resolve()):
+                cli.error("save captures outside the source folder")
+    if args.out:
+        args.out.mkdir(mode=0o700, parents=True, exist_ok=True)
+    with session(args.card) as process:
+        for number, key in enumerate([0] + [KEYS[name] for name in args.keys]):
+            frame = press(process, key, args.timings)
+            if args.out:
+                save(args.out / f"{number:03}.png", frame)
+        if args.frame:
+            save(args.frame, frame)
+        if args.window or not (args.out or args.frame):
+            window(process, frame, args.timings)
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (ValueError, OSError, RuntimeError, subprocess.CalledProcessError) as exc:
+        sys.exit(f"x4-sim: {exc}")

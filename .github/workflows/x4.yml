@@ -1,0 +1,63 @@
+name: FolioInk X4
+
+on:
+  pull_request:
+    paths:
+      - 'firmware/x4/**'
+      - 'scripts/build-x4'
+      - 'scripts/x4-*'
+      - 'vendor/miniz_oxide/**'
+      - '.github/workflows/x4.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'firmware/x4/**'
+      - 'scripts/build-x4'
+      - 'scripts/x4-*'
+      - 'vendor/miniz_oxide/**'
+      - '.github/workflows/x4.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      RUSTUP_TOOLCHAIN: stable
+      MANIFEST: firmware/x4/reader/Cargo.toml
+      PYTHONDONTWRITEBYTECODE: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Prepare stable Rust and locked dependencies
+        run: |
+          rustup toolchain install stable --profile minimal --target riscv32imc-unknown-none-elf --no-self-update
+          cargo +stable fetch --locked --manifest-path "$MANIFEST"
+          echo 'CARGO_NET_OFFLINE=true' >> "$GITHUB_ENV"
+      - name: Test the reader and compile for ESP32-C3
+        run: |
+          cargo +stable test --locked --offline --manifest-path "$MANIFEST"
+          cargo +stable build --locked --offline --manifest-path "$MANIFEST" --release --target riscv32imc-unknown-none-elf
+      - name: Test buttons, display, file access and USB protocol on the host
+        run: |
+          firmware/x4/tests/run
+          python3 -m unittest discover -s firmware/x4/tests -p 'test_*.py' -v
+      - name: Check the simulator round trip from Home through Sections and Games
+        run: |
+          out="$(mktemp -d)"
+          scripts/x4-sim --keys back ok back back --out "$out"
+          python3 - "$out" <<'PY'
+          import struct
+          import sys
+          from pathlib import Path
+
+          frames = [(Path(sys.argv[1]) / f"{i:03}.png").read_bytes() for i in range(5)]
+          for frame in frames:
+              assert frame.startswith(b"\x89PNG\r\n\x1a\n")
+              assert struct.unpack_from(">IIBB", frame, 16) == (480, 800, 1, 0)
+          assert len(set(frames[:3])) == 3
+          assert frames[3:] == [frames[1], frames[0]]
+          PY

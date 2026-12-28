@@ -9,63 +9,91 @@
 
 ## English
 
-**Experimental firmware for the original seven-button X4 with ESP32-C3 and SSD1677.** The pictures above are simulator frames. X4 units with a UC8179 panel, X4 Classic V2, X4 Pro, X3 and BOOX Picco require different firmware. There is no OTA on X4. Keep a verified full backup before any trial. The USB installer profile is limited to a known 16 MiB layout with two confirmed app slots. Keep the existing partition table and stop if validation fails. See [build and test](#build) for local development.
+**Experimental firmware for the original seven-button X4 with ESP32-C3 and SSD1677.** The pictures above are simulator frames. X4 units with a UC8179 panel, X4 Classic V2, X4 Pro, X3 and BOOX Picco require different firmware. There is no OTA on X4. Keep a verified full backup before any trial. The USB installer profile is limited to a known 16 MiB layout with two confirmed app slots. Keep the existing partition table and stop if validation fails. See [build and test](#build) for local development. The physical X4 test used `esptool` and verified a full flash readback. Browser writes were tested only in an emulator. Restoring the original firmware remains untested.
 
-1. Insert a FAT32 microSD card before boot. This development build finds UTF-8 `.txt` and unpacked `.fb2` in the card root, `/books/` and nested folders. Files can stay in their original locations. Choose **Settings → Refresh library** to scan again. Books directly in `/folioink/books/` have priority if the shelf fills up. Use `Author — Title.txt` to display author and title separately. Otherwise the card shows the filename and format.
-2. By default, the four buttons below the screen are **OK**, **Back**, **←** and **→** from left to right. **← / →** select a row. In a list of books, **side up / down** change pages of seven books and remember the row across a short last page. **OK** opens a book. Both pairs turn pages in a book. **OK** or a tap on **Power** opens the reading menu for text size, language and one bookmark per book.
+1. Insert the microSD before power-on. Choose **Settings → Refresh library** to scan again. Books in `/folioink/books/` have priority if the shelf fills up. Name files `Author — Title.txt` to display the author separately.
+2. By default, the four buttons below the screen are **OK**, **Back**, **←** and **→** from left to right. **← / →** select a row. In a list of books, **side up / down** change pages of seven books and remember the row across a short last page. **OK** opens a book. Both pairs turn pages in a book. **OK** or a tap on **Power** opens the reading menu for text size, language and one bookmark per book. The bottom row shows two pairs of actions in physical button order. Inactive buttons have no label.
 3. On Home, **Back** opens Sections. **Back** again returns to the same row. By default **Back → OK** opens *Viy. The Third Toll*, even on an empty card. This X4 story has five endings. It saves automatically on a writable card. Without a card it runs only in memory.
 4. Tap **Power** on Home to open Settings. Use **OK** to cycle between *Now reading*, *Shelf* and *Classic*, switch title wrapping and change the first section. Enable **Cover** for the lead book in the first two themes. Put a [64 × 96 PBM](#pbm) beside the book, e.g. `Lake.fb2` and `Lake.pbm`. Missing or invalid covers use an ornament.
 5. Under **Buttons**, swap the roles of the front and side keys, reverse either physical pair and swap **OK** with **Back**. To restore the default layout, choose **Reset buttons** or tap **Power** within Buttons. Hold **Power** for at least 1.5 seconds and release for sleep. Press again to wake.
 6. **Settings → Display → Full refresh** changes how often the panel clears faint traces. The first frame refreshes fully. The default is every 10 changed frames, including menu changes. Press **OK** to cycle through 10, 15, every time and 5. An unchanged frame skips the display update. **Refresh now** forces a full refresh. In a book, press **OK** or briefly press **Power**, then choose **Refresh now** to return to a clean page.
 7. **Display → Indicator** shows voltage by default, falling back to the language if calibration is unavailable. Choose **Language** or **Hidden** to change the header on Home and in the library.
 
-**No readable books yet?** The frame highlights **Play Viy**. Press **OK** to play, even without a card. Use the front arrows or side keys to move one row to **Settings**, **Refresh library** or **Language**. Press **OK** to activate a row or cycle through languages. **Back** opens Sections from Home or returns to the previous screen. In menus the four columns at the bottom match the physical keys. Each caption describes a single press and follows your button settings.
+**Empty shelf.** Use the arrows or side buttons to select **Refresh library**, **Settings** or **Language**, then press **OK**. To play, press **Back** on Home, choose **Games** in **Sections** and press **OK**. The game is available without books or a card.
 
-**EPUB or FB2.ZIP on the card?** Insert the microSD into a regular card reader. On Linux or macOS, follow the [offline import guide](../../docs/x4-import.md#en) and select the mounted card with `--card`. The importer saves a UTF-8 TXT copy in `/folioink/books/` and leaves the original intact. Use unencrypted books and a separate archive for each FB2. Formatting and inline images are omitted. Safely eject the card, insert it with the X4 off and turn the reader on.
+**Reading on the X4.** This experimental build opens UTF-8 TXT, FB2 (UTF-8 or declared Windows-1251), unencrypted EPUB and OPUB (BFPE v3) directly on a FAT32 microSD. A ZIP, FB2.ZIP or FBZ must contain exactly one FB2. Copy the original files to the card root or a regular folder. Select **Refresh library** and open a book with **OK**.
+
+EPUB, OPUB and archives need free space on a writable card. The X4 reads the selected chapter or FB2 in chunks and caches them in `/folioink/.x4-cache/`. The originals stay intact. You can remove that folder with the X4 off. Reading rebuilds it as needed. Progress is approximate. The reader displays text without embedded images or interactive links.
+
+On one physical X4, the library listed six EPUB files. Testing included opening a large omnibus, turning a page and returning to the exact previous frame. The debug build accepted USB key commands and returned 480 × 800 frames with matching CRC-32.
 
 Preferences and recent books use `/folioink/settings.bin`. Reading progress, bookmarks and game saves use `/folioink/progress/`. The progress bar uses text position.
 
-The scan skips dotfiles and common system folders. It checks up to 4,096 entries and 8 folder levels, with a 4 KiB queue for pending folders. The shelf holds up to 64 books and 6 KiB of relative paths. Use files below 2 GiB and UTF-8 paths shorter than 256 bytes including `/sdcard/`. FB2 support covers main body text. EPUB, XTC, archives, embedded pictures, Wi-Fi, USB mass storage and touch are unavailable.
+The scan skips dotfiles and common system folders. It checks up to 4,096 entries and 8 folder levels, with a 4 KiB queue for pending folders. The shelf holds up to 64 books and 6 KiB of relative paths. Use files below 2 GiB and UTF-8 paths shorter than 256 bytes including `/sdcard/`. FB2 support covers main body text. XTC, Wi-Fi, USB mass storage and touch are unavailable.
 
 ## Русский
 
-**Экспериментальная прошивка для первой X4 на ESP32-C3 с экраном SSD1677 и семью кнопками.** Снимки выше сделаны в симуляторе. Для X4 с экраном UC8179, X4 Classic V2, X4 Pro, X3 и BOOX Picco нужны другие прошивки. Обновлений по воздуху на X4 нет. До установки сохраните проверенную полную копию памяти. Профиль USB-установщика рассчитан на известную разметку 16 МиБ с двумя подтверждёнными разделами приложения. Сохраните таблицу разделов. При ошибке проверки остановитесь. Для разработки см. [сборку и тесты](#build).
+**Экспериментальная прошивка для первой X4 на ESP32-C3 с экраном SSD1677 и семью кнопками.** Снимки выше сделаны в симуляторе. Для X4 с экраном UC8179, X4 Classic V2, X4 Pro, X3 и BOOX Picco нужны другие прошивки. Обновлений по воздуху на X4 нет. До установки сохраните проверенную полную копию памяти. Профиль USB-установщика рассчитан на известную разметку 16 МиБ с двумя подтверждёнными разделами приложения. Сохраните таблицу разделов. При ошибке проверки остановитесь. Для разработки см. [сборку и тесты](#build). На физической X4 прошивку записали через `esptool` и проверили полным чтением флеш-памяти. Запись из браузера проверяли только в эмуляторе. Возврат к исходной прошивке не проверяли.
 
-1. Перед включением вставьте карту microSD с FAT32. Эта сборка для разработки находит `.txt` и распакованные `.fb2` в UTF-8 в корне карты, в `/books/` и во вложенных папках. Книги можно оставить на прежних местах. Для повторного поиска выберите **Настройки → Обновить библиотеку**. Если полка заполнится, приоритет получат книги, лежащие прямо в `/folioink/books/`. В имени `Автор — Название.txt` автор и название отделяются длинным тире с пробелами. В остальных случаях карточка показывает имя файла и формат.
-2. По умолчанию кнопки под экраном слева направо — **OK**, **Назад**, **←** и **→**. Стрелки выбирают строку. В списке книг **боковые кнопки** переключают страницы по семь книг. При возврате с неполной страницы восстанавливается строка. **OK** открывает книгу. Обе пары кнопок листают страницы. **OK** или короткое нажатие **Питания** открывает меню чтения с размером текста, языком и одной закладкой на книгу.
+1. Вставьте microSD до включения. Для повторного поиска выберите **Настройки → Обновить библиотеку**. При заполнении полки приоритет получают книги из `/folioink/books/`. Чтобы показать автора отдельно, назовите файл `Автор — Название.txt`.
+2. По умолчанию кнопки под экраном слева направо — **OK**, **Назад**, **←** и **→**. Стрелки выбирают строку. В списке книг **боковые кнопки** переключают страницы по семь книг. При возврате с неполной страницы восстанавливается строка. **OK** открывает книгу. Обе пары кнопок листают страницы. **OK** или короткое нажатие **Питания** открывает меню чтения с размером текста, языком и одной закладкой на книгу. Внизу экрана две пары подсказок в одной строке повторяют расположение кнопок. У неактивных кнопок нет подписи.
 3. На главной **Назад** открывает «Разделы». Ещё одно нажатие возвращает на ту же строку. По умолчанию **Назад → OK** открывает «Вий. Третий звон» даже с пустой картой. У истории для X4 пять концовок. Игра сохраняется автоматически при доступной записи на карту. Без карты она остаётся только в памяти.
 4. Коротко нажмите **Питание** на главной. В настройках кнопка **OK** меняет тему («Сейчас читаю», «Полка», «Классика»), длину названий с автопереносом и первый пункт разделов. «Обложка» действует на главную карточку в первых двух темах. Положите рядом с книгой [PBM размером 64 × 96](#pbm), например `Озеро.fb2` и `Озеро.pbm`. Если подходящей картинки нет, появится орнамент.
 5. В разделе «Кнопки» можно поменять местами стрелки и боковые клавиши, изменить направление каждой пары, переставить **OK** и **Назад**. Для возврата к исходной раскладке выберите «Сбросить кнопки» или коротко нажмите **Питание** внутри этого раздела. Для сна удерживайте кнопку питания от 1,5 секунды и отпустите. Для пробуждения нажмите ещё раз.
 6. В разделе **Настройки → Экран → Очистка** выберите, как часто убирать следы прошлого изображения. Первый кадр обновляется полностью, затем по умолчанию каждый десятый изменившийся кадр, включая меню. Кнопка **OK** переключает варианты по кругу — 10, 15, каждый раз, 5. Если изображение прежнее, экран не обновляется. Команда **Очистить экран** принудительно обновляет весь кадр. В книге нажмите **OK** или коротко **Питание**, затем выберите **Очистить экран**. Меню закроется на той же странице.
 7. Пункт **Экран → Индикатор** по умолчанию показывает напряжение батареи. Если калибровки нет, виден язык. Можно выбрать **Язык** или **Скрыт** для шапки главной и библиотеки.
 
-**Книг для чтения пока нет?** Рамка выделяет пункт **Играть в «Вия»**. Нажмите **OK**, чтобы начать даже без карты. Стрелками или боковыми кнопками перемещайте рамку по одному пункту. Ниже доступны **Настройки**, **Обновить библиотеку** и **Язык**. Нажмите **OK**, чтобы выполнить действие или сменить язык. **Назад** открывает разделы с главного экрана, а во вложенном меню возвращает на предыдущий экран. Четыре колонки внизу меню соответствуют кнопкам под экраном. Каждая подпись обозначает одно нажатие и меняется при переназначении.
+**Пустая полка.** Стрелками или боковыми кнопками выберите **Обновить библиотеку**, **Настройки** или **Язык** и нажмите **OK**. Для запуска игры на главной нажмите **Назад**, в «Разделах» выберите **Игры** и нажмите **OK**. Играть можно даже без книг и карты.
 
-**На карте EPUB или FB2.ZIP?** Вставьте microSD в обычный картридер. На компьютере с Linux или macOS запустите [импортёр книг](../../docs/x4-import.md#ru) и укажите в `--card` путь к подключённой карте. Импортёр работает без сети и записывает в `/folioink/books/` копию книги в формате TXT с кодировкой UTF-8. Исходный файл остаётся на месте. Подходят книги без защиты, для каждой FB2 нужен отдельный архив. Вёрстка и иллюстрации внутри текста не переносятся. Безопасно извлеките карту, вставьте её в выключенную X4 и включите читалку.
+**Чтение на X4.** Эта экспериментальная сборка открывает прямо с microSD FAT32 файлы TXT в UTF-8, FB2 в UTF-8 или с объявленной кодировкой Windows-1251, незащищённые EPUB и OPUB (BFPE v3). В ZIP, FB2.ZIP или FBZ должна быть ровно одна книга FB2. Положите исходные файлы в корень карты или обычную папку. Выберите **Обновить библиотеку** и откройте книгу кнопкой **OK**.
+
+Для EPUB, OPUB и архивов нужна карта со свободным местом и доступом к записи. X4 читает выбранную главу или FB2 порциями и сохраняет кэш в `/folioink/.x4-cache/`. Исходники остаются без изменений. При выключенной читалке эту папку можно удалить. При чтении кэш заполнится заново. Процент прочитанного приблизительный. Читалка показывает текст без встроенных картинок и интерактивных ссылок.
+
+На одной физической X4 библиотека показала шесть EPUB. Проверили открытие большого сборника, перелистывание и возврат к предыдущей странице с точным совпадением кадра. Отладочная сборка приняла команды кнопок по USB и передала кадры 480 × 800 с верной CRC-32.
 
 Настройки и недавние книги хранятся в `/folioink/settings.bin`, позиции чтения, закладки и сохранения игры — в `/folioink/progress/`. Процент чтения рассчитывается по позиции в тексте.
 
-Поиск пропускает имена с точкой в начале и типовые системные папки. Ограничения поиска — 4096 записей, 8 уровней вложенности и 4 КиБ на очередь папок. На полке помещается до 64 книг и 6 КиБ относительных путей. Размер файла меньше 2 ГиБ, полный путь в UTF-8 с префиксом `/sdcard/` короче 256 байт. В FB2 читается основной текст. Нет EPUB, XTC, архивов, встроенных иллюстраций, Wi-Fi, режима USB-накопителя и сенсорного управления.
+Поиск пропускает имена с точкой в начале и типовые системные папки. Ограничения поиска — 4096 записей, 8 уровней вложенности и 4 КиБ на очередь папок. На полке помещается до 64 книг и 6 КиБ относительных путей. Размер файла меньше 2 ГиБ, полный путь в UTF-8 с префиксом `/sdcard/` короче 256 байт. В FB2 читается основной текст. Нет XTC, Wi-Fi, режима USB-накопителя и сенсорного управления.
 
 ## Қазақша
 
-**ESP32-C3 және SSD1677 негізіндегі жеті түймесі бар алғашқы X4 үлгісіне арналған тәжірибелік жинақ.** Жоғарыдағы суреттер симуляторда жасалды. UC8179 экраны бар X4, X4 Classic V2, X4 Pro, X3 және BOOX Picco үлгілеріне басқа микробағдарлама керек. X4 сымсыз жаңартылмайды. Орнатпас бұрын жадтың тексерілген толық көшірмесін сақтаңыз. USB орнатқышы қолданбаның екі расталған бөлімі бар белгілі 16 МиБ құрылымына арналған. Бөлімдер кестесін өзгертпеңіз. Тексеру қатесі шықса, тоқтаңыз. Әзірлеушілер үшін [құрастыру және тексеру](#build) бөлімін қараңыз.
+**ESP32-C3 және SSD1677 негізіндегі жеті түймесі бар алғашқы X4 үлгісіне арналған тәжірибелік жинақ.** Жоғарыдағы суреттер симуляторда жасалды. UC8179 экраны бар X4, X4 Classic V2, X4 Pro, X3 және BOOX Picco үлгілеріне басқа микробағдарлама керек. X4 сымсыз жаңартылмайды. Орнатпас бұрын жадтың тексерілген толық көшірмесін сақтаңыз. USB орнатқышы қолданбаның екі расталған бөлімі бар белгілі 16 МиБ құрылымына арналған. Бөлімдер кестесін өзгертпеңіз. Тексеру қатесі шықса, тоқтаңыз. Әзірлеушілер үшін [құрастыру және тексеру](#build) бөлімін қараңыз. Нақты X4 құрылғысына микробағдарламаны `esptool` арқылы жазып, флеш-жадты толық қайта оқып тексердік. Браузерден жазу тек эмуляторда тексерілді. Бастапқы микробағдарламаны қалпына келтіру тексерілмеді.
 
-1. Құрылғыны қоспай тұрып FAT32 пішіміндегі microSD картасын салыңыз. Әзірлеу нұсқасы UTF-8 кодтамасындағы `.txt` және мұрағаттан шығарылған `.fb2` кітаптарын картаның түбінен, `/books/` қалтасынан және ішкі қалталардан іздейді. Кітаптарды көшірудің қажеті жоқ. Қайта іздеу үшін **Баптаулар → Кітапхананы жаңарту** тармағын таңдаңыз. Сөре толса, `/folioink/books/` қалтасындағы кітаптарға басымдық беріледі. Авторды бөлек көрсету үшін файлды `Автор — Атауы.txt` деп атаңыз. Басқа жағдайда файл атауы мен пішімі көрсетіледі.
-2. Әдепкіде экран астындағы түймелер солдан оңға қарай **OK**, **Артқа**, **←** және **→** болып орналасқан. Көрсеткілер бір жолға жылжытады. Кітаптар тізімінде **бүйір түймелері** жеті кітаптан тұратын беттерді ауыстырады. Соңғы қысқа беттен оралғанда бастапқы жол сақталады. Кітапты ашу үшін **OK** түймесін басыңыз. Екі жұп түйме де бет аударады. **OK** немесе **Қуат** түймесін қысқа басу арқылы мәтін өлшемін, тілді және әр кітапқа бір бетбелгіні таңдауға болады.
+1. Құрылғыны қоспай тұрып microSD картасын салыңыз. Қайта іздеу үшін **Баптаулар → Кітапхананы жаңарту** тармағын таңдаңыз. Сөре толса, `/folioink/books/` қалтасындағы кітаптарға басымдық беріледі. Авторды бөлек көрсету үшін файлды `Автор — Атауы.txt` деп атаңыз.
+2. Әдепкіде экран астындағы түймелер солдан оңға қарай **OK**, **Артқа**, **←** және **→** болып орналасқан. Көрсеткілер бір жолға жылжытады. Кітаптар тізімінде **бүйір түймелері** жеті кітаптан тұратын беттерді ауыстырады. Соңғы қысқа беттен оралғанда бастапқы жол сақталады. Кітапты ашу үшін **OK** түймесін басыңыз. Екі жұп түйме де бет аударады. **OK** немесе **Қуат** түймесін қысқа басу арқылы мәтін өлшемін, тілді және әр кітапқа бір бетбелгіні таңдауға болады. Төменгі жолдағы екі жұп жазу түймелердің орналасу ретіне сай келеді. Белсенді емес түйменің жазуы болмайды.
 3. Басты бетте **Артқа** түймесі «Бөлімдер» мәзірін ашады. Қайта басқанда бұрынғы жолға ораласыз. Әдепкіде **Артқа → OK** арқылы бос картамен де «Вий. Үшінші қоңырау» ойынын ашуға болады. Оқиғаның бес түрлі соңы бар. Картаға жазу мүмкін болса, ойын автоматты түрде сақталады. Картасыз ойын тек жедел жадта қалады.
 4. Басты бетте **Қуат** түймесін қысқа басыңыз. «Баптаулар» ішінде **OK** арқылы «Оқып жатырмын», «Сөре», «Классика» көріністерін, атау ұзындығын және алғашқы бөлімді таңдаңыз. «Мұқаба» алғашқы екі көріністің негізгі кітабына қолданылады. [64 × 96 PBM](#pbm) файлын кітаптың жанына салыңыз. Мысалы, `Көл.fb2` және `Көл.pbm`. Сурет жарамсыз болса немесе табылмаса, өрнек шығады.
 5. «Түймелер» бөлімінде алдыңғы және бүйір түймелердің қызметін ауыстыруға, әр жұптың бағытын өзгертуге және **OK** мен **Артқа** түймелерін алмастыруға болады. Қалпына келтіру үшін осы бөлімде **Қуат** түймесін қысқа басыңыз. Ұйқыға жіберу үшін қуат түймесін кемінде 1,5 секунд басып тұрып, жіберіңіз. Ояту үшін қайта басыңыз.
 6. **Баптаулар → Экран → Тазарту** бөлімінен алдыңғы кескіннің іздерін қаншалықты жиі тазарту керегін таңдаңыз. Алғашқы кадр толық жаңарады. Әдепкіде өзгерген әр оныншы кадрда экран тазарады. Мәзірдегі өзгерістер де саналады. **OK** арқылы 10, 15, әр жолы және 5 нұсқалары кезекпен ауысады. Кескін өзгермесе, экран жаңармайды. **Экранды тазарту** пәрмені бүкіл экранды жаңартады. Кітапта **OK** немесе **Қуат** түймесін қысқа басып, **Экранды тазарту** пәрменін таңдаңыз. Мәзір жабылып, сол бет ашылады.
 7. **Экран → Индикатор** әдепкіде батарея кернеуін көрсетеді. Калибрлеу қолжетімсіз болса, тіл көрсетіледі. Басты бет пен кітапхананың жоғарғы жолағы үшін **Тіл** немесе **Жасырын** нұсқасын да таңдауға болады.
 
-**Оқитын кітап табылмады ма?** Жақтау **«Вий» ойынын ойнау** тармағын белгілейді. Картасыз да ойнау үшін **OK** түймесін басыңыз. Алдыңғы көрсеткілермен немесе бүйір түймелерімен **Баптаулар**, **Кітапхананы жаңарту** және **Тіл** тармақтарына бір жолдан жылжыңыз. Әрекетті орындау немесе тілді ауыстыру үшін **OK** түймесін басыңыз. **Артқа** басты бетте бөлімдерді ашады, ал ішкі мәзірде алдыңғы экранға қайтарады. Мәзірдің төменгі жағындағы төрт баған экран астындағы түймелерге сәйкес келеді. Жазу түймені бір рет басқандағы әрекетті көрсетеді және түйме қызметін ауыстырғанда өзгереді.
+**Бос сөре.** Көрсеткілермен немесе бүйір түймелерімен **Кітапхананы жаңарту**, **Баптаулар** немесе **Тіл** тармағын таңдап, **OK** түймесін басыңыз. Ойынға кіру үшін басты бетте **Артқа** түймесін басыңыз. «Бөлімдер» мәзірінде **Ойындар** тармағын таңдап, **OK** түймесін басыңыз. Кітап пен карта болмаса да ойнауға болады.
 
-**Картада EPUB немесе FB2.ZIP бар ма?** microSD картасын кәдімгі картридерге салыңыз. Linux немесе macOS компьютерінде [кітап импорттау құралын](../../docs/x4-import.md#kk) іске қосып, `--card` параметріне қосылған картаның жолын беріңіз. Құрал желісіз жұмыс істейді, UTF-8 кодтамасындағы TXT көшірмесін `/folioink/books/` қалтасына сақтайды. Түпнұсқа өзгермейді. Қорғалмаған кітаптарды қолданыңыз. Әр FB2 жеке мұрағатта болуы керек. Бет пішімі мен мәтін ішіндегі суреттер көшірілмейді. Картаны қауіпсіз шығарып, өшірулі X4 құрылғысына салыңыз да, оны қосыңыз.
+**X4 құрылғысында оқу.** Бұл тәжірибелік нұсқа FAT32 microSD картасынан UTF-8 пішіміндегі TXT, UTF-8 немесе Windows-1251 деп белгіленген FB2, қорғалмаған EPUB және OPUB (BFPE v3) файлдарын тікелей ашады. ZIP, FB2.ZIP немесе FBZ ішінде бір ғана FB2 кітабы болуы керек. Түпнұсқа файлдарды картаның түбіріне немесе кәдімгі қалтаға салыңыз. **Кітапхананы жаңарту** тармағын таңдап, кітапты **OK** арқылы ашыңыз.
+
+EPUB, OPUB және мұрағаттарды оқу үшін картада бос орын және жазуға рұқсат қажет. X4 таңдалған тарауды немесе FB2 файлын бөліктермен оқып, `/folioink/.x4-cache/` қалтасына сақтайды. Түпнұсқа өзгермейді. X4 өшірулі кезде осы қалтаны жоюға болады. Оқығанда кэш қайта жасалады. Оқу пайызы шамамен көрсетіледі. Мәтін ішіндегі суреттер мен интерактивті сілтемелер көрсетілмейді.
+
+Нақты бір X4 құрылғысының кітапханасында алты EPUB көрінді. Үлкен жинақты ашып, бетін аударып, алдыңғы бетке қайтқанда кадрдың дәл сәйкес келетіні тексерілді. Жөндеу нұсқасы USB арқылы түйме командаларын қабылдап, CRC-32 мәні сәйкес келетін 480 × 800 кадрларын жіберді.
 
 Баптаулар мен соңғы кітаптар `/folioink/settings.bin` файлында сақталады. Оқу орны, бетбелгілер және ойын күйі `/folioink/progress/` қалтасында сақталады. Оқу пайызы мәтіндегі орынға қарай есептеледі.
 
-Іздеу атауы нүктеден басталатын файлдар мен қалталарды және кең тараған жүйелік қалталарды өткізіп жібереді. Іздеу шегі — 4096 жазба, 8 деңгей және қалталар кезегіне 4 КиБ. Сөреге 64 кітапқа дейін сыяды, салыстырмалы жолдарға 6 КиБ бөлінген. Файл көлемі 2 ГиБ-тан, ал `/sdcard/` префиксі бар UTF-8 жолы 256 байттан аз болуы керек. FB2 кітабының негізгі мәтіні ғана көрсетіледі. EPUB, XTC, мұрағаттар, кіріктірілген суреттер, Wi-Fi, USB жинақтауышы және сенсорлық басқару әзірге қолжетімсіз.
+Іздеу атауы нүктеден басталатын файлдар мен қалталарды және кең тараған жүйелік қалталарды өткізіп жібереді. Іздеу шегі — 4096 жазба, 8 деңгей және қалталар кезегіне 4 КиБ. Сөреге 64 кітапқа дейін сыяды, салыстырмалы жолдарға 6 КиБ бөлінген. Файл көлемі 2 ГиБ-тан, ал `/sdcard/` префиксі бар UTF-8 жолы 256 байттан аз болуы керек. FB2 кітабының негізгі мәтіні ғана көрсетіледі. XTC, Wi-Fi, USB жинақтауышы және сенсорлық басқару әзірге қолжетімсіз.
+
+## Format limits
+
+| Format | X4 Preview |
+| --- | --- |
+| FB2 | UTF-8, Windows-1251 · first `body` |
+| FB2.ZIP, FBZ, ZIP | 1 × FB2 |
+| EPUB | 2/3 · XHTML · ≤768 spine entries |
+| OPUB | BFPE v3 · ≤4,096 chapters · ≤128 MiB |
+| ZIP, EPUB | ZIP32 · Stored / Deflate · ≤2,048 entries · ≤128 MiB total · ≤32 MiB per entry · UTF-8 paths ≤511 bytes |
+
+**EN** · A cache entry can hold up to 32 MiB. With many chapters, the address space per chapter shrinks to just under 4 MiB at 768 chapters and 1 MiB at 4,096. The reader rejects encrypted archives, unsafe paths and excessive compression. A corrupt ZIP may fail partway through a book because the CRC is checked as each entry finishes.
+
+**RU** · На один файл кэша отводится до 32 МиБ. В книгах с 768 главами на главу доступно чуть меньше 4 МиБ, с 4096 главами — чуть меньше 1 МиБ. Читалка отклоняет зашифрованные архивы, небезопасные пути и чрезмерно сжатые данные. Проверка CRC завершается в конце каждой записи ZIP, поэтому ошибка повреждённого архива может проявиться в процессе чтения.
+
+**KK** · Бір кэш файлына 32 МиБ-қа дейін орын беріледі. 768 тарауы бар кітапта бір тарауға 4 МиБ-тан сәл аз, ал 4096 тарауы бар кітапта 1 МиБ-тан сәл аз орын қалады. Шифрланған мұрағаттар, қауіпті жолдар мен тым қатты сығылған деректер қабылданбайды. CRC әр ZIP жазбасының соңында тексеріледі. Зақымдалған мұрағаттың қатесі оқу кезінде анықталуы мүмкін.
 
 ## Build
 
@@ -74,15 +102,59 @@ Linux · Bash · C compiler · Python 3 · rustup stable · Podman · ESP-IDF 5.
 ```sh
 rustup target add --toolchain stable riscv32imc-unknown-none-elf
 podman pull docker.io/espressif/idf:v5.5.2
+cargo +stable fetch --locked --manifest-path firmware/x4/reader/Cargo.toml
 ./firmware/x4/tests/run
+python3 firmware/x4/tests/test_debug.py
+python3 firmware/x4/tests/test_sim.py
 cargo +stable test --locked --offline --manifest-path firmware/x4/reader/Cargo.toml
 cargo +stable run --locked --offline --manifest-path firmware/x4/reader/Cargo.toml --example preview
 ./scripts/build-x4
 ```
 
-Only the first two commands fetch prerequisites. The build runs Cargo offline and ESP-IDF with networking disabled. Set `FOLIOINK_X4_IDF_IMAGE` for a local ESP-IDF 5.5.2 image. The script exports only `output/x4/folioink-x4.bin`. It checks the ESP32-C3 image header, application name and appended digest. The SDK's generated partition table in `target/x4-idf/` is a build-time size check. It does not describe the device. Never install it or use the SDK's default flash offsets.
+The first three commands fetch prerequisites, including the locked `adler2` dependency of the vendored `miniz_oxide`. The build runs Cargo offline and ESP-IDF with networking disabled. Set `FOLIOINK_X4_IDF_IMAGE` for a local ESP-IDF 5.5.2 image. The normal build exports `output/x4/folioink-x4.bin`. It checks the ESP32-C3 image header, application name and appended digest. The SDK's generated partition table in `target/x4-idf/` is a build-time size check. It does not describe the device. Never install it or use the SDK's default flash offsets.
 
 The preview example runs the same reader and keys on a temporary card with fictional titles and authors. It exports PBM frames to `firmware/x4/reader/target/preview/` in all three languages.
+
+For a longer read test, copy your samples into a dedicated folder and run the following from the repository root. The test works on private temporary copies, reports counts and timings, and omits book names and text. Add `FOLIOINK_X4_INDEX=0` to select only the first book.
+
+```sh
+FOLIOINK_X4_BOOKS=/path/to/test/books FOLIOINK_X4_PAGES=32 cargo +stable test --manifest-path firmware/x4/reader/Cargo.toml --release --offline --locked native_books_on_test_card -- --ignored --nocapture
+```
+
+### Desktop simulator
+
+Run from the repository root with Python 3.10+ and Rust stable. The window needs GTK 4.6+ and PyGObject. Add `--out` or `--frame` for headless capture with the Python standard library. The simulator runs the same Rust reader against a temporary copy of a local book folder (up to 4,096 entries and 1 GiB). No USB, panel timing or battery simulation. To test the empty shelf, omit `--card`.
+
+Запускайте из корня проекта. Симулятор открывает временную копию папки книг без подключения X4. Для окна нужны GTK 4.6+ и PyGObject. С параметром `--out` он сохраняет начальный кадр и все нажатия в PNG. `--frame` сохраняет только последний кадр в PNG или PBM. Время обработки на компьютере не включает обновление экрана E Ink.
+
+Симулятор кітаптар қалтасының уақытша көшірмесін ашады. X4 құрылғысы қажет емес. Терезе үшін GTK 4.6+ және PyGObject орнатыңыз. `--out` алғашқы кадр мен әр басудан кейінгі кадрларды PNG пішімінде сақтайды. `--frame` тек соңғы кадрды PNG немесе PBM пішімінде сақтайды.
+
+```sh
+./scripts/x4-sim
+./scripts/x4-sim --card "$HOME/Books" --keys back ok --out /tmp/x4-frames --timings
+./scripts/x4-sim --keys back --frame /tmp/x4-sections.pbm
+```
+
+Keyboard · **Enter** = OK · **Esc** = Back · **← →** = front arrows · **↑ ↓** = side keys · **P** = short Power.
+
+### USB diagnostics / Диагностика USB / USB диагностикасы
+
+**Debug build only.** Enable local USB commands explicitly. On Linux the script checks Espressif USB Serial/JTAG `303a:1001` and requires a valid X4 reply before sending keys. The ordinary X4 build leaves this protocol out. Keep frames private as they can contain text and book names.
+
+**Только отладочная сборка.** Команды доступны при явном включении USB-отладки. Укажите порт X4. `--timings` выводит только показатели отрисовки и памяти. На снимках могут быть названия и текст книг. Выбирайте новые имена файлов и храните их локально.
+
+**Тек жөндеу нұсқасы.** USB командаларын бөлек қосып, X4 портын көрсетіңіз. `--timings` сурет салу уақыты мен жад көрсеткіштерін шығарады. Кадрларда кітап атаулары мен мәтін болуы мүмкін. Оларды жеке қалтада сақтаңыз.
+
+```sh
+FOLIOINK_X4_DEBUG=1 ./scripts/build-x4
+# With the separate output/x4-debug/folioink-x4.bin build already running
+./scripts/x4-debug --port /dev/ttyACM0 ping
+./scripts/x4-debug --port /dev/ttyACM0 --timings key back ok
+./scripts/x4-debug --port /dev/ttyACM0 frame /tmp/x4-game.png
+./scripts/x4-debug --port /dev/ttyACM0 scenario back frame=/tmp/x4-menu.pbm
+```
+
+The CLI accepts only `ping`, key presses and explicit frame requests. Sequences wait for each key acknowledgement. New 480 × 800 PNG/PBM files are written only after the row count and CRC-32 match. A timeout does not repeat a key. The physical key numbers 1–7 are `left right up down ok back power` before remapping.
 
 ### PBM
 

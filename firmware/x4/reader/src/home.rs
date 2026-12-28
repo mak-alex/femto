@@ -115,12 +115,7 @@ impl Reader {
         let id = self.books.file_key(self.selected);
         let slot = self.recent.iter().position(|r| r.id == id).unwrap_or(2);
         self.recent[..=slot].rotate_right(1);
-        let length = self.books.size().max(1);
-        let percent = if self.page.next >= length {
-            100
-        } else {
-            (100 * self.page.start as u64 / length as u64) as u8
-        };
+        let percent = self.books.percent(self.page.start, self.page.next);
         self.recent[0] = Recent { id, percent };
     }
 

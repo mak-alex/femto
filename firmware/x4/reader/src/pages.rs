@@ -1,9 +1,8 @@
 //! Byte positions in the logical UTF-8 stream. A small history makes a turn
 //! reversible without retaining page images, even on multi-megabyte books.
-use crate::books::Books;
+use crate::books::{Books, WINDOW};
 use crate::graphics::{BODY, Canvas, Font};
 
-const WINDOW: usize = 4096;
 const WIDTH: usize = 432;
 const ROWS: [usize; 3] = [24, 20, 16];
 const LEADING: [usize; 3] = [28, 34, 42];
@@ -157,26 +156,44 @@ impl Page {
     pub fn jump(&mut self, books: &mut Books, start: u32, size: usize) -> Option<()> {
         self.older.count = 0;
         self.newer.count = 0;
+        let start = books.prepare(start)?;
         self.load(books, start, books.size(), size)
     }
 
     pub fn turn(&mut self, books: &mut Books, forward: bool, size: usize) -> Option<()> {
-        let old = self.start;
+        let mut old = self.start;
         if forward {
-            if self.next >= books.size() {
-                return Some(());
+            let mut start = self.next;
+            if !books.following(start)? {
+                if !books.adjacent(true)? {
+                    return Some(());
+                }
+                start = books.base();
+                self.newer.count = 0;
             }
             self.older.push(old);
             let end = self.newer.pop().unwrap_or(books.size());
-            self.load(books, self.next, end, size)
+            self.load(books, start, end, size)
         } else {
-            if old == 0 {
-                return Some(());
+            let previous = self.older.pop();
+            if old == books.base() {
+                if let Some(pos) = previous {
+                    let start = books.prepare(pos)?;
+                    self.newer.count = 0;
+                    return self.load(books, start, books.size(), size);
+                }
+                if !books.adjacent(false)? {
+                    return Some(());
+                }
+                old = books.size();
+                self.newer.count = 0;
+            } else {
+                self.newer.push(self.next);
             }
-            let begin = if let Some(off) = self.older.pop() {
+            let begin = if let Some(off) = previous {
                 off
             } else {
-                let mut from = old.saturating_sub(WINDOW as u32);
+                let mut from = old.saturating_sub(WINDOW as u32).max(books.base());
                 let n = self.fill(books, from, old)?;
                 let mut raw = &self.bytes[..n];
                 while raw.first().is_some_and(|c| c & 0xc0 == 0x80) {
@@ -186,7 +203,6 @@ impl Page {
                 let text = valid_prefix(raw, true)?;
                 from + last_page(text, size) as u32
             };
-            self.newer.push(self.next);
             self.load(books, begin, old, size)
         }
     }
