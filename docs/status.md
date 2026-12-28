@@ -4,13 +4,17 @@
 
 FolioInk builds on [eikopf/femto revision `0abd775`](https://github.com/eikopf/femto/commit/0abd775b998f77c45ace6011b973cb72dee8e83a). The [changelog](../CHANGELOG.md) tracks the changes since that revision. See [screenshots](screenshots/README.md) for the current interfaces and [Build and run](development.md) to reproduce the checks.
 
+[BOOX Picco 0.3.2](https://github.com/mak-alex/folioink/releases/tag/v0.3.2) adds [three Home layouts](home.md#english). The table below covers Picco.
+
+[Xteink X4 Preview 2](https://github.com/mak-alex/folioink/releases/tag/x4-preview-2) is experimental and limited to the original seven-button ESP32-C3 model with an SSD1677 controller and a compatible 16 MiB layout. It adds sleep and shutdown on the power button, hinted fonts, automatic refresh intervals and a fast mode for repeated menu moves. See [X4 controls](../firmware/x4/README.md#english) and the [X4 USB installer](https://mak-alex.github.io/folioink/install/#x4). X4 has no OTA updates.
+
 | Area | What works in this tree | What to check on Picco |
 | --- | --- | --- |
 | [Reading](development.md#book-formats-and-limits) | Reflowable EPUB, FB2, single-book FB2 archives, TXT and BFPE v3 OPUB. Large FB2 files can start from an indexed prefix. | Compare cold and cached opens on the same card. Turn pages during indexing, follow a note and reopen at the saved position. |
 | [Library](navigation.md#browsing-the-library) | Cached metadata, volume order, combined series and genre filters, genre overrides and INPX export. The firmware limits the library to 512 books. | Verify the scan after USB eject and after replacing a file with the same size and timestamp. Check the full-library warning. |
-| [Reader interface](navigation.md#language) | English, Russian and Kazakh settings in 0.3.0, independent hyphenation, portrait Home and reading controls, edge gestures, focus mode and named bookmarks. | Inspect contrast, touch targets and the first gesture after waking. Check light and language restoration with USB disconnected. |
+| [Reader interface](navigation.md#language) | English, Russian and Kazakh settings since 0.3.0, independent hyphenation, portrait Home and reading controls, edge gestures, focus mode and named bookmarks. | Inspect contrast, touch targets and the first gesture after waking. Check light and language restoration with USB disconnected. |
 | [Catalogs](catalogs.md#on-the-reader) and [transfers](picco-firmware.md#usb-storage) | OPDS 1.x and 2.0 source management, multiple acquisition formats, a browser upload page and USB mass storage. | Check a real access point, interrupted writes, ejection and the return to the previous Wi-Fi mode. |
-| [FolioWake 0.3.10](foliowake.md#english) | Guest chapter reading, inline notes, HTTPS pairing and offline EPUB, FB2 and TXT downloads. Synology also supports authenticated OPDS over HTTP via [My catalog](foliowake.md#my-catalog). | Check fingerprint confirmation, pairing persistence, OPDS sign-in, interrupted downloads and offline opening on real hardware. |
+| [FolioWake 0.3.10 or later](foliowake.md#english) | Guest chapter reading, inline notes, HTTPS pairing and offline EPUB, FB2 and TXT downloads. Synology also supports authenticated OPDS over HTTP via [My catalog](foliowake.md#my-catalog). | Check fingerprint confirmation, pairing persistence, OPDS sign-in, interrupted downloads and offline opening on real hardware. |
 | [Games](adventures.md) | Rust engine, FQST 1–3 modules, per-game language, saves, turn-based encounters and the three-language Viy campaign in 0.3.0. | Measure memory and page latency in a long campaign. Resume from the card during combat and after sleep. |
 | [World Builder](world-builder.md) | FQST 3 editing, independent review of two translations and publication of separate copies. The desktop web editor also supports ZIP projects, artwork import and simulated playthroughs. | Test the hotspot from a phone, including the ten-minute idle timeout, then check the new and original games after closing it. |
 
@@ -20,7 +24,7 @@ The desktop checks for this snapshot included the Rust workspace tests, game pac
 
 The [hotspot test server](development.md#test-the-picco-workshop-in-a-browser) runs the firmware's HTTP handler on loopback with a temporary library. Browser checks covered opening a campaign, editing a translation, saving JSON with the connection offline and reloading it after reconnecting. This exercises the HTTP handler and card file layout. The radio, SD hardware and available memory still need a device test.
 
-FolioInk 0.3.0 uses the [mak-alex/folioink release channel](https://github.com/mak-alex/folioink/releases/latest). The host [update tests](../crates/folioink/tests/device_update.rs) check the manifest, repository and asset redirects, and download resumption. Physical checks are still needed for the new firmware, temporary installer, OTA and workshop hotspot. Read the [backup guide](install.md) or [migration procedure for 0.2.0 and earlier](install.md#updating) before writing to Picco.
+Starting with 0.3.0, FolioInk on Picco uses the [mak-alex/folioink release channel](https://github.com/mak-alex/folioink/releases/latest). The host [update tests](../crates/folioink/tests/device_update.rs) check the manifest, repository and asset redirects, and download resumption. Physical checks are still needed for the new firmware, temporary installer, OTA and workshop hotspot. Read the [backup guide](install.md) or [migration procedure for 0.2.0 and earlier](install.md#updating) before writing to Picco.
 
 ## Upstream history
 

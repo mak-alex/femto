@@ -1,8 +1,8 @@
 {
   "image": "folioink-picco.bin",
-  "version": "folioink-0.3.1",
-  "sha256": "edd9cd68fb06dc6579cc4e2ff460e8082814df8f2dfbd13c64f9ca1dd5fc7109",
-  "bytes": 9255936,
+  "version": "folioink-0.3.2",
+  "sha256": "d7427c6573b28c7672a89eea6756f37f8188ca6367c6fe212adb20910ccf5404",
+  "bytes": 9291520,
   "chip": "esp32s3",
   "display_levels": 4,
   "bluetooth": false,

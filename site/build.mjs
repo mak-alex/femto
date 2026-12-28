@@ -14,7 +14,7 @@ const x4 = JSON.parse(await readFile(local("install/pin-x4.json"), "utf8"));
 if (x4.version !== x4.release_tag || !/^x4-preview-[1-9]\d*$/.test(x4.release_tag)) throw new Error("Expected an X4 preview release");
 const preview = "Preview " + x4.release_tag.split("-").at(-1);
 const x4Release = repo + "/releases/tag/" + x4.release_tag;
-const serverVersion = "0.3.10";
+const serverVersion = "0.3.10+";
 const release = repo + "/releases/latest";
 const setupLink = `<a href="${repo}/releases/tag/v0.3.0">folioink-setup.bin</a>`;
 const serverRelease = "https://github.com/mak-alex/foliowake/releases/latest";
@@ -50,6 +50,7 @@ function render(locale, raw, frames, installer = false) {
   const root = (path ? "../" : "") + (installer ? "../" : "") || "./";
   const home = installer ? "../" : "";
   const asset = (file) => root + "assets/" + (file.endsWith(".png") ? locale + "/" : "") + file;
+  const guideSection = {en: "english", ru: "русский", kk: "қазақша"}[locale];
   const guide = repo + "/wiki/" + locale.toUpperCase() + "-";
   const wiki = locale === "ru" ? repo + "/wiki/Home" : guide + "Home";
   const lang = Object.entries(languages);
@@ -126,7 +127,7 @@ function render(locale, raw, frames, installer = false) {
   </div>
 </header>
 <main id="main">
-  ${installer ? installPage({ locale, t, raw, guide, asset, a }) : `<section class="hero">
+  ${installer ? installPage({ guideSection, t, raw, guide, asset, a }) : `<section class="hero">
     <div class="container hero-inner">
       <div class="hero-copy">
         <p class="eyebrow">${t.eyebrow}</p>
@@ -150,6 +151,10 @@ function render(locale, raw, frames, installer = false) {
   <section class="container block" id="reader">
     <p class="eyebrow">BOOX Picco · ${t.readTag}</p>
     <h2>${t.readTitle}</h2>
+    <div class="home-tip">
+      <p><strong>FolioInk ${version}</strong> · ${t.homeTip}</p>
+      ${a(docs + "home.md#" + guideSection, t.homeGuide)}
+    </div>
     <div class="columns">
     ${t.features.map(([heading, text],i) => `<article>
       ${icon(["shelf","font","marker"][i])}
@@ -247,10 +252,9 @@ function render(locale, raw, frames, installer = false) {
 `;
 }
 
-function installPage({ locale, t, raw, guide, asset, a }) {
+function installPage({ guideSection, t, raw, guide, asset, a }) {
   const u = t.usb;
   const m = u.messages;
-  const guideSection = {en: "english", ru: "русский", kk: "қазақша"}[locale];
   const notes = repo + "/releases/tag/v" + version;
   const target = ({version, sha256, chip, release_tag}) => ({version, sha256, chip, release_tag});
   const expected = escape(JSON.stringify({picco: target(pin), x4: target(x4)}));
@@ -333,6 +337,7 @@ function installPage({ locale, t, raw, guide, asset, a }) {
       <details id="usb-picco-help" open>
         <summary>${u.otaTitle}</summary>
         <p>${u.ota}</p>
+        ${a(docs + "home.md#" + guideSection, t.homeGuide)}
         <p>${u.legacy.replace("folioink-setup.bin", setupLink)}</p>
       </details>
       <details>
