@@ -10,6 +10,7 @@ const docs = repo + "/blob/main/docs/";
 const version = "0.3.1";
 const serverVersion = "0.3.9";
 const release = repo + "/releases/latest";
+const setupLink = `<a href="${repo}/releases/tag/v0.3.0">folioink-setup.bin</a>`;
 const serverRelease = "https://github.com/mak-alex/foliowake/releases/latest";
 const screens = ["home", "library", "viy", "translations"];
 const revisions = {};
@@ -186,7 +187,7 @@ function render(locale, raw, frames) {
         ${a(repo,t.source,"out")}
       </div>
     </div>
-    <ol>${t.steps.map(([title, text, guide], i) => `<li><h3>${title}</h3><p>${text}</p>${a(guides[i],guide)}</li>`).join("\n")}</ol>
+    <ol>${t.steps.map(([title, text, guide], i) => `<li><h3>${title}</h3><p>${text.replace("folioink-setup.bin", setupLink)}</p>${a(guides[i],guide)}</li>`).join("\n")}</ol>
   </section>
 </main>
 <footer>

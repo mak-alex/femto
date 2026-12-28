@@ -14,6 +14,7 @@ ROOT = Path(__file__).resolve().parents[1] / "_site"
 SITE = "https://mak-alex.github.io/folioink/"
 FOLIOWAKE = "https://mak-alex.github.io/foliowake/"
 REPOSITORY = "https://github.com/mak-alex/folioink/blob/main/"
+SETUP_RELEASE = "https://github.com/mak-alex/folioink/releases/tag/v0.3.0"
 LOCALES = {"en": "", "ru": "ru/", "kk": "kk/"}
 SCREENS = ("home", "library", "viy", "translations")
 IMAGES = {name: (480, 800) for name in (*SCREENS, "foliowake", "footnote")}
@@ -31,12 +32,15 @@ class Page(HTMLParser):
         self.url = SITE + directory
         self.ids = set()
         self.links = set()
+        self.current_link = None
+        self.setup_links = []
         self.resources = set()
         self.screens = []
         self.alternates = {}
         self.canonical = self.language = self.image = self.twitter = None
         self.feed((ROOT / directory / "index.html").read_text(encoding="utf-8"))
         self.close()
+        require(self.setup_links == [SETUP_RELEASE], f"{self.url} expected one folioink-setup.bin link to v0.3.0")
         require(self.language == locale, f"{self.url} has the wrong html language")
         require(self.canonical == self.url, f"{self.url} has a broken canonical URL")
         require(tuple(self.screens) == SCREENS, f"{self.url} unexpected Picco screens: {self.screens}")
@@ -59,6 +63,15 @@ class Page(HTMLParser):
             require(self.alternates.get(code) == SITE + path, f"{self.url} missing alternate {code}")
         require("foliowake" in self.ids, f"{self.url} missing anchor for links from FolioWake")
         require(FOLIOWAKE + directory + "#picco" in self.links, f"{self.url} missing link to FolioWake")
+
+    def handle_data(self, data):
+        require(not re.search(r"</?a(?:\s|>)", data, re.I), f"{self.url} visible HTML anchor in text")
+        if "folioink-setup.bin" in data:
+            self.setup_links.append(self.current_link)
+
+    def handle_endtag(self, tag):
+        if tag == "a":
+            self.current_link = None
 
     def handle_starttag(self, tag, attrs):
         attr = dict(attrs)
@@ -90,7 +103,8 @@ class Page(HTMLParser):
         elif tag == "link" and attr.get("rel") == "alternate":
             self.alternates[attr["hreflang"]] = attr["href"]
         elif tag == "a":
-            self.links.add(urljoin(self.url, attr["href"]))
+            self.current_link = urljoin(self.url, attr["href"])
+            self.links.add(self.current_link)
         elif "src" in attr or "href" in attr:
             self.resources.add(urljoin(self.url, attr.get("src") or attr["href"]))
 
