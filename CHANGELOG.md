@@ -4,6 +4,22 @@ This log tracks user-facing changes in [FolioInk](README.md).
 The starting point is [eikopf/femto at `0abd775`](https://github.com/eikopf/femto/commit/0abd775b998f77c45ace6011b973cb72dee8e83a).
 Earlier work and test reports are in the [upstream history](docs/status.md#upstream-history).
 
+## Documentation · Repository home
+
+- The [English README](README.md) has a new header with shortcuts to USB installation, the simulator and FolioWake, followed by a visual comparison of Picco and X4.
+- В шапке [русской страницы проекта](README.ru.md) появились ссылки на установку по USB, симулятор и FolioWake, а ниже можно сравнить экраны Picco и X4.
+- [Жобаның қазақша бетінің](README.kk.md) жоғарғы бөлігіне USB арқылы орнату, симулятор және FolioWake сілтемелері қосылды. Төменде Picco мен X4 экрандарын салыстыруға болады.
+
+## X4 · Unreleased after Preview 1
+
+- **English.** In **Settings → Display → Speed**, choose **Normal** (default) or **Fast**. Speed and refresh interval are saved independently. Fast mode may leave faint traces. Use **Refresh now** to clear them.
+- **Русский.** В разделе **Настройки → Экран → Скорость** можно выбрать обычный режим (по умолчанию) или быстрый. Скорость и интервал очистки сохраняются отдельно. В быстром режиме могут оставаться следы текста. Их убирает команда **Очистить экран**.
+- **Қазақша.** **Баптаулар → Экран → Жылдамдық** бөлімінде **Қалыпты** (әдепкі) немесе **Жылдам** режимін таңдаңыз. Жылдамдық пен тазарту аралығы бөлек сақталады. Жылдам режимде мәтін іздері қалса, **Экранды тазарту** пәрменін таңдаңыз.
+
+- **English.** Smaller display transfers and a single redraw for two queued menu moves speed up navigation. **Settings → Display → Full refresh → Auto** tracks changes in each area. The default stays at 10 changed frames. The reader draws hinted fonts in packed rows, reads ZIP directories in blocks and indexes EPUB chapters by name. USB diagnostics report transfer, refresh and power-down times separately.
+- **Русский.** При навигации читалка передаёт на экран меньше данных и может показать сразу результат двух нажатий в меню. В режиме **Настройки → Экран → Очистка → Авто** учитываются изменения каждого участка. По умолчанию очистка остаётся раз в 10 изменений кадра. Для шрифтов настроен хинтинг, буквы рисуются по восемь пикселей за раз. Читалка читает каталог ZIP блоками и находит главы EPUB по индексу имён. В диагностике по USB видно отдельно время передачи, обновления экрана и отключения питания панели.
+- **Қазақша.** Құрылғы экранға азырақ дерек жібереді және мәзірдегі кезекке түскен екі қадамның нәтижесін бірден көрсете алады. **Баптаулар → Экран → Тазарту → Авто** режимі әр аймақтың өзгерісін ескереді. Әдепкіде экран әр 10 өзгерістен кейін тазарады. Әріптер пиксель торына тураланып, бірден сегіз пиксельден салынады. Құрылғы ZIP каталогын блоктармен оқып, EPUB тарауларын атаулар индексі арқылы табады. USB диагностикасы дерек жіберу, экранды жаңарту және панель қуатын өшіру уақытын бөлек көрсетеді.
+
 ## Picco · In development after 0.3.1
 
 - The development build adds Now reading and Shelf alongside Classic. Customize the cover, title length and two shortcuts in Settings → Home.

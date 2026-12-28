@@ -1,26 +1,43 @@
-# BOOX Picco және Xteink X4 үшін FolioInk
+<div align="center">
+  <img src="site/logo.svg" width="116" height="116" alt="FolioInk логотипі">
+  <h1>FolioInk</h1>
+  <p><a href="README.md">English</a> · <a href="README.ru.md">Русский</a> · <strong>Қазақша</strong></p>
+  <p><strong>BOOX Picco мен Xteink X4 құрылғыларына арналған ашық микробағдарлама</strong></p>
+  <p>Жад картасындағы EPUB және FB2 кітаптарын оқыңыз немесе «Вий» ойынында оқиғаның қалай өрбитінін өзіңіз шешіңіз. Picco-да үй кітапханасынан серияның келесі томын тауып, жолға шығарда сақтап алыңыз.</p>
+  <p><a href="https://mak-alex.github.io/folioink/kk/install/">USB&nbsp;арқылы&nbsp;орнату</a> · <a href="https://github.com/mak-alex/folioink/releases">Жүктеп&nbsp;алу</a> · <a href="#компьютерде-іске-қосу">Симулятор</a> · <a href="CHANGELOG.md">Жаңалықтар</a></p>
+  <p><a href="https://mak-alex.github.io/folioink/kk/">Сайт</a> · <a href="https://github.com/mak-alex/folioink/wiki/KK-Home">Уики</a> · <a href="docs/screenshots/README.md">Скриншоттар</a> · <a href="docs/development.md">Құрастыру</a></p>
+  <p><strong><a href="https://mak-alex.github.io/foliowake/kk/">Picco&nbsp;үшін&nbsp;FolioWake</a></strong> · <a href="docs/foliowake.md#қазақша">Құрылғыны&nbsp;қосу</a> · <a href="https://mak-alex.github.io/foliowake/kk/#picco">Каталог&nbsp;пен&nbsp;түсіндірмелер</a></p>
+</div>
 
-[English](README.md) · [Русский](README.ru.md) · **Қазақша** · **[FolioInk сайты](https://mak-alex.github.io/folioink/kk/)** · [Нұсқаулық](https://github.com/mak-alex/folioink/wiki/KK-Home) · [Жүктеу](https://github.com/mak-alex/folioink/releases/latest) · [Өзгерістер](CHANGELOG.md) · [Құрастыру](docs/development.md)
+<p align="center">
+  <a href="https://github.com/mak-alex/folioink/wiki/KK-Reading"><img src="site/screens/kk/home.png" width="31%" alt="BOOX Picco құрылғысында оқуды жалғастыру"></a>
+  <a href="https://github.com/mak-alex/folioink/wiki/KK-Library"><img src="site/screens/kk/library.png" width="31%" alt="BOOX Picco кітапханасында автор бойынша іздеу"></a>
+  <a href="docs/usb-install.md#x4-preview-басқаруы"><img src="site/screens/kk/x4.png" width="31%" alt="Xteink X4 құрылғысындағы соңғы кітаптар мен түйме атаулары"></a>
+</p>
 
-**[USB арқылы орнату](https://mak-alex.github.io/folioink/kk/install/)** · [Үйлесімділік пен сақтық көшірме](docs/usb-install.md#қазақша)
+<p align="center"><em>Симулятордан алынған суреттер · Picco басты беті мен кітапханасы · X4 басты беті</em></p>
 
-**BOOX Picco** үшін 0.3.1 тұрақты нұсқасы бар. **X4 Preview** — ESP32-C3 чипі, SSD1677 экран контроллері, жеті түймесі, сәйкес бөлімдер кестесі бар 16 МиБ жады және екі расталған жүктеу жазбасы бар алғашқы X4 үлгісіне арналған тәжірибелік жинақ.
+## Құрылғыңызды таңдаңыз
 
-[X4 құрылғысын баптап](docs/usb-install.md#x4-preview-басқаруы), EPUB, FB2, FB2.ZIP, FBZ, TXT және Picco OPUB (BFPE v3) кітаптарын microSD картасынан тікелей оқыңыз. Бір FB2 файлы бар ZIP мұрағаты да жарайды. Экранды тазарту жиілігін, басты бет көрінісін және түймелерді баптауға болады. «Вий. Үшінші қоңырау» ойынын бастау үшін басты бетте **Артқа** түймесін басып, **Бөлімдер → Ойындар** тармағын таңдаңыз. Төмендегі каталог, шеберхана және жаңарту нұсқаулары Picco үлгісіне арналған.
+- **BOOX Picco · [Тұрақты 0.3.1 нұсқасы](https://github.com/mak-alex/folioink/releases/latest).** Кітаптарды авторы, сериясы немесе жанры бойынша іздеңіз. Түсіндірмелерді беттен шықпай оқыңыз. «Вий. Қара кітап» ойынын ойнаңыз немесе шеберханада өз ойыныңызды жазыңыз.
+- **Xteink X4 · [Preview 1](https://github.com/mak-alex/folioink/releases/tag/x4-preview-1).** Кітапты желісіз оқып, беттерді түймелермен парақтаңыз. «Вий. Үшінші қоңырау» ойынын ойнап көріңіз. Бұл тәжірибелік жинақ жеті түймесі, ESP32-C3 чипі және SSD1677 экран контроллері бар алғашқы X4 үлгісіне арналған. 16 МиБ жадтың бөлімдер кестесі сәйкес болуы және екі жүктеу жазбасы расталуы қажет.
 
-FolioInk арқылы Picco-да кітап оқып, шытырман оқиғаға қатысып, өз ойыныңызды жаза аласыз. Картадағы кітаптар мен ойындарды ашу үшін интернет те, тіркелгі де қажет емес. Алдымен компьютердегі симуляторды қолданып көріңіз.
+> [!WARNING]
+> FolioInk бастапқы оқу қолданбасын ауыстырады. Алдымен [симуляторды](#компьютерде-іске-қосу) қолданып көріңіз. [Үйлесімділікті тексеріп](docs/usb-install.md#қазақша), құрылғының флеш-жадынан алынған екі толық көшірменің бірдей екеніне көз жеткізіңіз. Жад картасының да сақтық көшірмесін жасаңыз. [Бастапқы қолданбаны қалпына келтіру](docs/install.md#returning-to-the-stock-firmware) жолы әлі сынақтан өтпеген.
 
-> **[FolioInk 0.3.1](https://github.com/mak-alex/folioink/releases/tag/v0.3.1) + [FolioWake 0.3.10](https://github.com/mak-alex/foliowake/releases/tag/v0.3.10)** · [Үй сервері](https://mak-alex.github.io/foliowake/kk/#picco) · [Қосылу жолы](docs/foliowake.md#қазақша)
->
-> Үйдегі кітапхананы Picco-дан ашып, тарауларды онлайн оқыңыз. Сапар алдында кітапты картаға сақтаңыз. 0.2.0 немесе одан бұрынғы нұсқа орнатылса, [SD картасынан бастаңыз](https://github.com/mak-alex/folioink/wiki/KK-Installation).
+**Picco-да 0.2.0 немесе одан бұрынғы нұсқа орнатылған ба?** [SD картасынан бастаңыз](#picco-ға-орнату). FolioInk жаңартуларды жаңа мекенжайдан жүктеп, деректерді жаңа қалтада сақтайды.
 
-Мәзір, пернетақта, «Вий. Қара кітап» ойыны мен шеберхана қазақ, орыс және ағылшын тілдерінде жұмыс істейді. Суреттер симуляторда түсірілді.
+### X4 Preview
 
-| Оқуды жалғастыру | Автор бойынша іздеу | «Вий. Қара кітап» | Ойынды аудару |
-| :---: | :---: | :---: | :---: |
-| [![Кітап пен оқу барысы](site/screens/kk/home.png)](https://github.com/mak-alex/folioink/wiki/KK-Reading) | [![Картадағы кітаптар](site/screens/kk/library.png)](https://github.com/mak-alex/folioink/wiki/KK-Library) | [![Жүзбасының ауласы](site/screens/kk/viy.png)](https://github.com/mak-alex/folioink/wiki/KK-Games) | [![Орысша түпнұсқа мен қазақша аударма](site/screens/kk/translations.png)](https://github.com/mak-alex/folioink/wiki/KK-Workshop) |
+[X4 құрылғысын баптап](docs/usb-install.md#x4-preview-басқаруы), EPUB, FB2, FB2.ZIP, FBZ, TXT және Picco OPUB (BFPE v3) кітаптарын microSD картасынан тікелей оқыңыз. Бір FB2 файлы бар ZIP мұрағаты да жарайды. Экранды тазарту жиілігін, басты бет көрінісін және түймелерді баптауға болады. Ойынды бастау үшін басты бетте **Артқа** түймесін басып, **Бөлімдер → Ойындар** тармағын таңдаңыз. Төмендегі каталог, шеберхана және Wi-Fi арқылы жаңарту нұсқаулары Picco үлгісіне арналған.
+
+**[X4 әзірлеу нұсқасы](firmware/x4/README.md#қазақша) · Әлі шығарылған жоқ.** Тізімдегі жолды ауыстырғанда құрылғы экранға тек қажетті бөліктерді жібереді. **Баптаулар → Экран → Тазарту → Авто** режимінде тазарту жиілігі бір аймақтың қаншалықты жиі өзгеретініне байланысты. Әдепкіде экран әр 10 өзгерістен кейін тазарады.
+
+**Баптаулар → Экран → Жылдамдық** бөлімінде **Қалыпты** (әдепкі) немесе **Жылдам** режимін таңдаңыз. Жылдамдық «Авто» режимінен бөлек бапталады. Жылдам жаңартқанда алдыңғы беттің іздері қалуы мүмкін.
 
 ## Үйдегі кітапхананы қосу
+
+[FolioInk 0.3.1](https://github.com/mak-alex/folioink/releases/tag/v0.3.1) + [FolioWake 0.3.10](https://github.com/mak-alex/foliowake/releases/tag/v0.3.10)
 
 [FolioWake](https://github.com/mak-alex/foliowake) серверіне кітаптарыңыз сақталған қалталар мен INPX индексі бар ZIP мұрағаттарын қосыңыз.
 
@@ -30,6 +47,8 @@ FolioInk арқылы Picco-да кітап оқып, шытырман оқиғ�
 - OPDS құпиясөзіңіз болса, [«Менің каталогым»](docs/foliowake.md#менің-каталогым) профиліне `/opds/v2` немесе `/opds` деп аяқталатын толық мекенжайды, `foliowake` пайдаланушы атын және каталог құпиясөзін енгізіңіз. `admin` атауын тек NAS веб-интерфейсінде қолданыңыз. HTTP арқылы құпиясөз шифрланбайды.
 
 ## Компьютерде іске қосу
+
+Picco симуляторында кітап оқуға, ойнауға және өз ойыныңызды жазуға болады. Интернет те, тіркелгі де қажет емес. Мәзір, пернетақта, «Вий. Қара кітап» ойыны мен шеберхана қазақ, орыс және ағылшын тілдерінде жұмыс істейді.
 
 Графикалық ортада жоба қалтасынан терминал ашыңыз. Bash, rustup және Python 3 қажет. Шеберхана Cargo-ны желісіз іске қосады, сондықтан алдымен тәуелділіктерді жүктеңіз.
 
@@ -66,6 +85,15 @@ rustup run stable cargo build --locked --features desktop --bin folioink-simulat
 
 **Кейіпкер → Ойын тілі** арқылы құрылғы тілін өзгертпей, ойынды басқа тілде жалғастырыңыз. Қолжетімді тілдер модульдегі аудармаларға байланысты.
 
+<details>
+<summary>Picco-дағы «Вий» ойыны және көріністі аудару</summary>
+
+| «Вий. Қара кітап» | Ойынды аудару |
+| :---: | :---: |
+| [![Жүзбасының ауласы](site/screens/kk/viy.png)](https://github.com/mak-alex/folioink/wiki/KK-Games) | [![Орысша түпнұсқа мен қазақша аударма](site/screens/kk/translations.png)](https://github.com/mak-alex/folioink/wiki/KK-Workshop) |
+
+</details>
+
 [![Шеберханада көріністі аудару және ойынды сынау](site/screens/kk/workshop.png)](https://github.com/mak-alex/folioink/wiki/KK-Workshop)
 
 | Қайда? | Қалай бастауға болады? |
@@ -76,12 +104,9 @@ rustup run stable cargo build --locked --features desktop --bin folioink-simulat
 
 ## Picco-ға орнату
 
-> [!WARNING]
-> **Бұл тәжірибелік бағдарлама.** FolioInk құрылғының бастапқы оқу қолданбасын ауыстырады. Жазуды бастамас бұрын [орнату нұсқаулығын](docs/install.md) оқыңыз. Флеш-жад бөлімдерін тексеріңіз. Өз құрылғыңыздан екі толық сақтық көшірме жасап, олардың бірдей екеніне көз жеткізіңіз. Бастапқы қолданбаны қалпына келтіру жолы әлі сынақтан өтпеген.
-
 [0.3.1 шығарылымы](https://github.com/mak-alex/folioink/releases/tag/v0.3.1) сұр түстің төрт реңкін қолданады. Bluetooth өшірулі. Алғашқы іске қосуда орыс тілі таңдалады. Бұл шығарылымды, жаңарту арнасын және шеберхананың қатынас нүктесін нақты құрылғыда тексеру әлі қажет.
 
-1. Бастапқы BOOX қолданбасы тұрса, [алғаш рет USB арқылы орнату](https://github.com/mak-alex/folioink/wiki/KK-Installation) тәртібін орындаңыз.
+1. Бастапқы BOOX қолданбасы тұрса, [орнату нұсқаулығын](docs/install.md) оқып, [алғаш рет USB арқылы орнату](https://github.com/mak-alex/folioink/wiki/KK-Installation) тәртібін орындаңыз.
 2. 0.2.0 немесе одан бұрынғы нұсқадан ауыссаңыз, картаның сақтық көшірмесін жасаңыз. [folioink-setup.bin · v0.3.0](https://github.com/mak-alex/folioink/releases/tag/v0.3.0) файлының SHA-256 мәнін тексеріп, оны `/update/firmware.bin` деп көшіріңіз. **Настройки → Обновление прошивки** мәзірінен **0.2.99** нұсқасын орнатыңыз. Бұл FolioInk 0.3.1 нұсқасын Wi-Fi арқылы жүктеуге арналған уақытша бағдарлама.
 3. Уақытша бағдарлама немесе FolioInk 0.3.0 және одан кейінгі нұсқа орнатылған болса, Wi-Fi арқылы жаңартыңыз. Picco құрылғысын қуат көзіне және Wi-Fi желісіне қосыңыз. **Настройки → Обновление прошивки → Проверить обновления** тармағын ашыңыз. Ұсынылған нұсқаны тексеріп, **Загрузить** түймесін басыңыз. Тексеруден кейін **Установить и перезапустить** тармағын таңдаңыз. `Update complete` жазуы шыққанда **Restart** түймесін басыңыз.
 
