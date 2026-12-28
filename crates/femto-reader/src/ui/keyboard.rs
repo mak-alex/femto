@@ -27,6 +27,14 @@ pub(super) struct State {
 }
 
 impl State {
+    fn next_language(&self) -> Language {
+        match self.language {
+            Language::Russian => Language::English,
+            Language::English => Language::Kazakh,
+            Language::Kazakh => Language::Russian,
+        }
+    }
+
     pub(super) fn new(language: Language) -> Self {
         Self {
             language,
@@ -112,10 +120,7 @@ impl ReaderUi {
         match action {
             Action::Shift => state.upper = !state.upper,
             Action::Language => {
-                state.language = match state.language {
-                    Language::English => Language::Russian,
-                    Language::Russian => Language::English,
-                };
+                state.language = state.next_language();
                 state.symbols = false;
                 state.upper = false;
             }
@@ -167,11 +172,19 @@ impl ReaderUi {
         let mut keys = Vec::with_capacity(56);
         let labels = self.language.labels();
         let ru = self.keyboard.language == Language::Russian;
+        let kk = self.keyboard.language == Language::Kazakh;
         let url = self.panel == Some(Panel::CatalogUrl);
         let action = |name: &str, key, w| (name.to_owned(), Command::Key(key), w);
         let letter = |c: char| (c.to_string(), Command::Character(c), 10);
         let letters = |text: &str| text.chars().map(letter).collect::<Vec<_>>();
-        let rows = if self.keyboard.symbols {
+        // Kazakh keyboards put the extra letters above ЙЦУКЕН and
+        // move digits into the symbol layer. Keep every key large enough
+        // for touch, including in the flat four-row layout.
+        let rows = if kk && self.keyboard.symbols {
+            ["1234567890", "!@#$%&*()-_", "=+[]{}<>?.,:", ";/\\|~^\"'`"]
+        } else if kk {
+            ["әіғқңүұөһ", "йцукенгшщзхъ", "фывапролджэ", "ячсмитьбю"]
+        } else if self.keyboard.symbols {
             ["!@#$%&*()-", "_=+[]{}<>?", ".,:;/\\|~^\"", "'`äöüé"]
         } else if ru {
             ["1234567890", "йцукенгшщзхъ", "фывапролджэ", "ячсмитьбю"]
@@ -185,7 +198,7 @@ impl ReaderUi {
                 letters(text)
             };
             let inset = if i == 2 && !self.keyboard.symbols {
-                grid.width / if ru { 24 } else { 20 }
+                grid.width / if ru || kk { 24 } else { 20 }
             } else {
                 0
             };
@@ -199,6 +212,8 @@ impl ReaderUi {
         }
         let mode = if !self.keyboard.symbols {
             "?123"
+        } else if kk {
+            "АӘБ"
         } else if ru {
             "АБВ"
         } else {
@@ -206,12 +221,16 @@ impl ReaderUi {
         };
         let mut row = vec![
             action(mode, Action::Symbols, 16),
-            action(if ru { "EN" } else { "RU" }, Action::Language, 13),
+            action(
+                &self.keyboard.next_language().code().to_ascii_uppercase(),
+                Action::Language,
+                13,
+            ),
         ];
         if url {
             row.extend(".:/-".chars().map(letter));
         } else {
-            row.push(letter(if ru && !self.keyboard.symbols {
+            row.push(letter(if (ru || kk) && !self.keyboard.symbols {
                 if self.keyboard.upper { 'Ё' } else { 'ё' }
             } else {
                 ','
@@ -222,6 +241,7 @@ impl ReaderUi {
         let done = if matches!(self.panel, Some(Panel::Search | Panel::CatalogSearch)) {
             match self.language {
                 Language::Russian => "Найти",
+                Language::Kazakh => "Іздеу",
                 Language::English => "Search",
             }
         } else {
@@ -229,23 +249,17 @@ impl ReaderUi {
         };
         row.push((done.into(), Command::Find, 24));
         grid.row(&mut keys, 4, 0, row);
-        let local = |ru, en| {
-            if self.language == Language::Russian {
-                ru
-            } else {
-                en
-            }
-        };
+        let local = |ru, en, kk| self.language.tr3(ru, en, kk);
         let mut tools = vec![];
         let prose = self.panel == Some(Panel::WorkshopText);
         if prose {
             tools.push(action(
-                local("В начало", "Start"),
+                local("В начало", "Start", "Басына"),
                 Action::Cursor(false, true),
                 1,
             ));
             tools.push(action(
-                local("Влево", "Left"),
+                local("Влево", "Left", "Солға"),
                 Action::Cursor(false, false),
                 1,
             ));
@@ -262,16 +276,16 @@ impl ReaderUi {
         } else if self.secret() {
             tools.push(action(
                 if self.keyboard.reveal {
-                    local("Скрыть", "Hide")
+                    local("Скрыть", "Hide", "Жасыру")
                 } else {
-                    local("Показать", "Show")
+                    local("Показать", "Show", "Көрсету")
                 },
                 Action::Reveal,
                 1,
             ));
         }
         tools.push(action(
-            local("Очистить", "Clear"),
+            local("Очистить", "Clear", "Тазарту"),
             Action::Clear,
             if url {
                 12
@@ -283,12 +297,12 @@ impl ReaderUi {
         ));
         if prose {
             tools.push(action(
-                local("Вправо", "Right"),
+                local("Вправо", "Right", "Оңға"),
                 Action::Cursor(true, false),
                 1,
             ));
             tools.push(action(
-                local("В конец", "End"),
+                local("В конец", "End", "Соңына"),
                 Action::Cursor(true, true),
                 1,
             ));
@@ -349,19 +363,25 @@ impl ReaderUi {
             },
             reader,
             levels,
-            ru: self.language == Language::Russian,
+            language: self.language,
         };
         let mut context = match self.panel {
-            Some(Panel::CatalogUrl) if self.keyboard.foliowake => {
-                view.local("Адрес сервера и порт", "Server address and port")
+            Some(Panel::CatalogUrl) if self.keyboard.foliowake => view.local(
+                "Адрес сервера и порт",
+                "Server address and port",
+                "Сервер мекенжайы және порт",
+            ),
+            Some(Panel::CatalogUrl) => {
+                view.local("Ссылка на каталог", "Catalog link", "Каталог сілтемесі")
             }
-            Some(Panel::CatalogUrl) => view.local("Ссылка на каталог", "Catalog link"),
             Some(Panel::CatalogSearch | Panel::Search) => {
-                view.local("Автор или название", "Title or author")
+                view.local("Автор или название", "Title or author", "Автор немесе атау")
             }
-            Some(Panel::CatalogName) => {
-                view.local("Имя в списке каталогов", "Name in the source list")
-            }
+            Some(Panel::CatalogName) => view.local(
+                "Имя в списке каталогов",
+                "Name in the source list",
+                "Тізімдегі атау",
+            ),
             Some(Panel::BookmarkName(_)) => &reader.document.metadata.title,
             _ => "",
         };
@@ -370,29 +390,40 @@ impl ReaderUi {
                 let state = self.workshop.as_ref().unwrap();
                 &state.field
             }
-            Some(Panel::CatalogSearch) => view.local("Поиск в каталоге", "Search catalog"),
-            Some(Panel::CatalogUrl) if self.keyboard.foliowake => {
-                view.local("Адрес FolioWake", "FolioWake URL")
+            Some(Panel::CatalogSearch) => {
+                view.local("Поиск в каталоге", "Search catalog", "Каталогтан іздеу")
             }
-            Some(Panel::CatalogUrl) => view.local("Адрес каталога OPDS", "OPDS catalog URL"),
-            Some(Panel::CatalogName) => view.local("Название каталога", "Catalog name"),
-            Some(Panel::BookmarkName(_)) => view.local("Имя закладки", "Bookmark name"),
+            Some(Panel::CatalogUrl) if self.keyboard.foliowake => {
+                view.local("Адрес FolioWake", "FolioWake URL", "FolioWake мекенжайы")
+            }
+            Some(Panel::CatalogUrl) => view.local(
+                "Адрес каталога OPDS",
+                "OPDS catalog URL",
+                "OPDS каталогының мекенжайы",
+            ),
+            Some(Panel::CatalogName) => {
+                view.local("Название каталога", "Catalog name", "Каталог атауы")
+            }
+            Some(Panel::BookmarkName(_)) => {
+                view.local("Имя закладки", "Bookmark name", "Бетбелгі атауы")
+            }
             Some(Panel::EditGenres) => {
                 context = view.local(
                     "Через запятую · Пусто — сброс",
                     "Comma-separated · Blank resets",
+                    "Үтірмен бөліңіз · Бос болса, өшеді",
                 );
-                view.local("Жанры", "Genres")
+                view.local("Жанры", "Genres", "Жанрлар")
             }
             Some(Panel::DeviceText(i)) => {
                 context = &self.device_title;
                 if self.secret() && self.text_limit() == 63 {
-                    view.local("Пароль Wi-Fi", "Wi-Fi password")
+                    view.local("Пароль Wi-Fi", "Wi-Fi password", "Wi-Fi құпиясөзі")
                 } else {
                     &self.device_rows[i].label
                 }
             }
-            _ => view.local("Поиск в библиотеке", "Search library"),
+            _ => view.local("Поиск в библиотеке", "Search library", "Кітапханадан іздеу"),
         };
         view.canvas.chevron(26, grid.header / 2, false, 0);
         view.label(
@@ -425,7 +456,7 @@ impl ReaderUi {
                         "{} / {} {}",
                         self.query().len(),
                         self.text_limit(),
-                        view.local("байт", "bytes")
+                        view.local("байт", "bytes", "байт")
                     ),
                     Area(width - 140, grid.header, 130, info_h),
                     16,

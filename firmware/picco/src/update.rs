@@ -250,10 +250,13 @@ impl Updater {
 
     /// The firmware update panel.
     pub fn view(&self, lang: femto_reader::ui::Language) -> UpdateView {
+        let kk = lang == femto_reader::ui::Language::Kazakh;
         let ru = lang == femto_reader::ui::Language::Russian;
         let megabytes = |bytes: u64| format!("{:.1}", bytes as f64 / 1e6);
         let installed = || {
-            if ru {
+            if kk {
+                format!("{} нұсқасы орнатылған", short(&running()))
+            } else if ru {
                 format!("Установлена версия {}", short(&running()))
             } else {
                 format!("Version {} is installed", short(&running()))
@@ -263,14 +266,31 @@ impl Updater {
             (_, Step::Checking) => (
                 installed(),
                 UpdateStep::Working {
-                    label: lang.tr("Поиск обновлений", "Checking for updates").into(),
+                    label: lang
+                        .tr3(
+                            "Поиск обновлений",
+                            "Checking for updates",
+                            "Жаңарту ізделуде",
+                        )
+                        .into(),
                     percent: None,
                 },
             ),
             (_, Step::Downloading(release, received)) => {
                 let received = (received.load(Ordering::Relaxed) as u64).min(release.bytes);
                 let label = if received == release.bytes {
-                    lang.tr("Проверка файла", "Verifying the download").into()
+                    lang.tr3(
+                        "Проверка файла",
+                        "Verifying the download",
+                        "Файл тексерілуде",
+                    )
+                    .into()
+                } else if kk {
+                    format!(
+                        "{} / {} МБ жүктелді",
+                        megabytes(received),
+                        megabytes(release.bytes)
+                    )
                 } else if ru {
                     format!(
                         "Загружено {} из {} МБ",
@@ -285,7 +305,9 @@ impl Updater {
                     )
                 };
                 (
-                    if ru {
+                    if kk {
+                        format!("{} нұсқасы қолжетімді", short(&release.version))
+                    } else if ru {
                         format!("Доступна версия {}", short(&release.version))
                     } else {
                         format!("Version {} is available", short(&release.version))
@@ -297,39 +319,61 @@ impl Updater {
                 )
             }
             (Some(version), _) => (
-                if ru {
+                if kk {
+                    format!("{} нұсқасы дайын", short(version))
+                } else if ru {
                     format!("Версия {} готова", short(version))
                 } else {
                     format!("Version {} is ready to install", short(version))
                 },
                 UpdateStep::Action(
-                    lang.tr("Установить и перезапустить", "Install and restart")
-                        .into(),
+                    lang.tr3(
+                        "Установить и перезапустить",
+                        "Install and restart",
+                        "Орнату және қайта қосу",
+                    )
+                    .into(),
                 ),
             ),
             (None, Step::Available(release)) => (
-                if ru {
+                if kk {
+                    format!("{} нұсқасы қолжетімді", short(&release.version))
+                } else if ru {
                     format!("Доступна версия {}", short(&release.version))
                 } else {
                     format!("Version {} is available", short(&release.version))
                 },
-                UpdateStep::Action(if ru {
+                UpdateStep::Action(if kk {
+                    format!("{} МБ жүктеу", megabytes(release.bytes))
+                } else if ru {
                     format!("Загрузить {} МБ", megabytes(release.bytes))
                 } else {
                     format!("Download {} MB", megabytes(release.bytes))
                 }),
             ),
             (None, Step::Current) => (
-                if ru {
+                if kk {
+                    format!("{} — соңғы нұсқа", short(&running()))
+                } else if ru {
                     format!("Версия {} актуальна", short(&running()))
                 } else {
                     format!("Version {} is the latest", short(&running()))
                 },
-                UpdateStep::Action(lang.tr("Проверить снова", "Check again").into()),
+                UpdateStep::Action(
+                    lang.tr3("Проверить снова", "Check again", "Қайта тексеру")
+                        .into(),
+                ),
             ),
             (None, Step::Idle) => (
                 installed(),
-                UpdateStep::Action(lang.tr("Проверить обновления", "Check for updates").into()),
+                UpdateStep::Action(
+                    lang.tr3(
+                        "Проверить обновления",
+                        "Check for updates",
+                        "Жаңартуды тексеру",
+                    )
+                    .into(),
+                ),
             ),
         };
         UpdateView { status, step }
@@ -340,18 +384,23 @@ impl Updater {
         match (&self.waiting, &self.step) {
             (Some(version), _) => Some(format!(
                 "{} {} {}",
-                lang.tr("Обновление", "Update"),
+                lang.tr3("Обновление", "Update", "Жаңарту"),
                 short(version),
-                lang.tr("готово", "ready")
+                lang.tr3("готово", "ready", "дайын")
             )),
             (None, Step::Available(release)) => Some(format!(
                 "{} {}",
-                lang.tr("Обновление", "Update"),
+                lang.tr3("Обновление", "Update", "Жаңарту"),
                 short(&release.version)
             )),
-            (None, Step::Downloading(..)) => {
-                Some(lang.tr("Загрузка обновления", "Downloading update").into())
-            }
+            (None, Step::Downloading(..)) => Some(
+                lang.tr3(
+                    "Загрузка обновления",
+                    "Downloading update",
+                    "Жаңарту жүктелуде",
+                )
+                .into(),
+            ),
             _ => None,
         }
     }

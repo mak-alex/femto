@@ -123,11 +123,15 @@ const SOURCES: &str = "catalog.urls";
 const MAX_SOURCE_BYTES: u64 = 16 * 1024;
 const MAX_SOURCES: usize = 32;
 
-fn tr<'a>(ui: &ReaderUi, en: &'a str, ru: &'a str) -> &'a str {
-    if ui.language() == Language::Russian {
-        ru
-    } else {
-        en
+fn tr<'a>(ui: &ReaderUi, en: &'a str, ru: &'a str, kk: &'a str) -> &'a str {
+    ui.language().tr3(ru, en, kk)
+}
+
+fn folio_language(language: Language) -> foliowake::Language {
+    match language {
+        Language::English => foliowake::Language::English,
+        Language::Russian => foliowake::Language::Russian,
+        Language::Kazakh => foliowake::Language::Kazakh,
     }
 }
 
@@ -250,7 +254,7 @@ struct DownloadProgress {
     shown: (u32, bool),
 }
 impl DownloadProgress {
-    fn title(&mut self, now: Instant, ru: bool) -> Option<String> {
+    fn title(&mut self, now: Instant, language: Language) -> Option<String> {
         if now.saturating_duration_since(self.last) < Duration::from_secs(2) {
             return None;
         }
@@ -262,14 +266,13 @@ impl DownloadProgress {
         self.shown = (kib, checking);
         self.last = now;
         Some(if checking {
-            if ru {
-                "Проверка книги"
-            } else {
-                "Checking book"
-            }
-            .into()
+            language
+                .tr3("Проверка книги", "Checking book", "Кітап тексерілуде")
+                .into()
         } else {
-            if ru {
+            if language == Language::Kazakh {
+                format!("Жүктелуде · {kib} КиБ")
+            } else if language == Language::Russian {
                 format!("Загрузка · {kib} КиБ")
             } else {
                 format!("Downloading {kib} KiB")
@@ -483,7 +486,7 @@ impl CatalogMenu {
     fn fetch(&self, target: Search, worker: &mut Jobs, ui: &ReaderUi) -> io::Result<u64> {
         let connection = self.connection();
         let kind = self.active_kind;
-        let ru = ui.language() == Language::Russian;
+        let language = ui.language();
         worker.submit(Limit::SILENCE, move |_, cancel| {
             let (mut transport, auth) = connection.open()?;
             let mut feed = match kind {
@@ -493,7 +496,7 @@ impl CatalogMenu {
                     Limit::SILENCE,
                     cancel,
                     auth.as_ref(),
-                    ru,
+                    folio_language(language),
                 )?,
                 SourceKind::Opds => femto_catalog::http::fetch_search(
                     &mut transport,
@@ -503,15 +506,15 @@ impl CatalogMenu {
                     auth.as_ref(),
                 )?,
             };
-            if kind == SourceKind::FolioWake && ru {
-                localize_genres(&mut feed);
+            if kind == SourceKind::FolioWake && language != Language::English {
+                localize_genres(&mut feed, language);
             }
             Ok(Output::Feed(Box::new(feed)))
         })
     }
     fn read_online(&self, source: String, worker: &mut Jobs, ui: &ReaderUi) -> io::Result<u64> {
         let connection = self.connection();
-        let ru = ui.language() == Language::Russian;
+        let language = ui.language();
         worker.submit(Limit::SILENCE, move |_, cancel| {
             let (mut transport, auth) = connection.open()?;
             let page = foliowake::fetch_reader(
@@ -520,7 +523,7 @@ impl CatalogMenu {
                 Limit::SILENCE,
                 cancel,
                 auth.as_ref(),
-                ru,
+                folio_language(language),
             )?;
             Ok(Output::Reading(Box::new(page)))
         })
@@ -585,7 +588,7 @@ impl CatalogMenu {
         self.next_page = None;
         self.wanted = Some(request);
         if !ui.is_catalog_open() {
-            ui.set_catalog_view(tr(ui, "Catalog", "Каталог"), &[])
+            ui.set_catalog_view(tr(ui, "Catalog", "Каталог", "Каталог"), &[])
                 .map_err(|e| e.to_string())?;
         }
         ui.set_catalog_busy(true);
@@ -664,11 +667,9 @@ impl CatalogMenu {
             return rows;
         };
         for (index, link) in browser.searches().enumerate() {
-            rows.push(
-                link.title
-                    .clone()
-                    .unwrap_or_else(|| tr(ui, "Search catalog", "Поиск в каталоге").into()),
-            );
+            rows.push(link.title.clone().unwrap_or_else(|| {
+                tr(ui, "Search catalog", "Поиск в каталоге", "Каталогтан іздеу").into()
+            }));
             self.actions.push(Action::Search(index));
         }
         if self.can_pair(&browser.current().source) {
@@ -677,6 +678,7 @@ impl CatalogMenu {
                     ui,
                     "Connect device\nSave books offline",
                     "Подключить устройство\nСохранять книги на карту",
+                    "Құрылғыны байланыстыру\nКітаптарды офлайн сақтау",
                 )
                 .into(),
             );
@@ -717,7 +719,7 @@ impl CatalogMenu {
                 for &(format, source) in &formats {
                     rows.push(format!(
                         "{} · {}",
-                        tr(ui, "Save offline", "Сохранить на карту"),
+                        tr(ui, "Save offline", "Сохранить на карту", "Офлайн сақтау"),
                         format.label()
                     ));
                     self.actions.push(Action::Download(format, source.into()));
@@ -736,11 +738,11 @@ impl CatalogMenu {
         if (self.complete || self.actions.len() >= MAX_ENTRIES)
             && let Some(next) = browser.continuation()
         {
-            rows.push(tr(ui, "Next page", "Следующая страница").into());
+            rows.push(tr(ui, "Next page", "Следующая страница", "Келесі бет").into());
             self.actions.push(Action::Next(next.into()));
         }
         if rows.is_empty() {
-            rows.push(tr(ui, "No results", "Ничего не найдено").into());
+            rows.push(tr(ui, "No results", "Ничего не найдено", "Нәтиже жоқ").into());
             self.actions.push(Action::None);
         }
         rows
@@ -760,7 +762,12 @@ impl CatalogMenu {
             .as_ref()
             .is_some_and(|p| p.address == current.source)
         {
-            tr(ui, "FolioWake · Connected", "FolioWake · Подключено")
+            tr(
+                ui,
+                "FolioWake · Connected",
+                "FolioWake · Подключено",
+                "FolioWake · Қосылды",
+            )
         } else {
             &current.title
         };
@@ -935,7 +942,12 @@ impl CatalogMenu {
                 }
                 Some(Action::Download(format, source)) => {
                     self.want(Request::Download(*format, source.clone()), worker, ui)?;
-                    ui.set_catalog_title(tr(ui, "Downloading book", "Загрузка книги"));
+                    ui.set_catalog_title(tr(
+                        ui,
+                        "Downloading book",
+                        "Загрузка книги",
+                        "Кітап жүктелуде",
+                    ));
                     Ok(())
                 }
                 Some(Action::Search(index)) => {
@@ -965,7 +977,7 @@ impl CatalogMenu {
                     let mut rows = vec![
                         book.title.clone(),
                         if book.authors.is_empty() {
-                            tr(ui, "Author unknown", "Автор не указан").into()
+                            tr(ui, "Author unknown", "Автор не указан", "Авторы белгісіз").into()
                         } else {
                             book.authors.join(", ")
                         },
@@ -974,19 +986,35 @@ impl CatalogMenu {
                     for (format, source) in book.downloads() {
                         rows.push(format!(
                             "{} {}",
-                            tr(ui, "Download", "Скачать"),
+                            tr(ui, "Download", "Скачать", "Жүктеу"),
                             format.label()
                         ));
                         actions.push(Action::Download(format, source.to_owned()));
                     }
                     if actions.len() == 2 {
-                        rows.push(tr(ui, "Download unavailable", "Нет доступных форматов").into());
+                        rows.push(
+                            tr(
+                                ui,
+                                "Download unavailable",
+                                "Нет доступных форматов",
+                                "Жүктеу қолжетімсіз",
+                            )
+                            .into(),
+                        );
                         actions.push(Action::None);
                     }
-                    rows.push(tr(ui, "Back to catalog", "Вернуться в каталог").into());
+                    rows.push(
+                        tr(
+                            ui,
+                            "Back to catalog",
+                            "Вернуться в каталог",
+                            "Каталогқа оралу",
+                        )
+                        .into(),
+                    );
                     actions.push(Action::Back);
                     self.position = ui.catalog_position().unwrap_or(self.position);
-                    ui.set_catalog_view(tr(ui, "Publication", "О книге"), &rows)
+                    ui.set_catalog_view(tr(ui, "Publication", "О книге", "Басылым"), &rows)
                         .map_err(|e| e.to_string())?;
                     ui.set_catalog_icons(actions.iter().map(Action::icon));
                     // Title and author are informational. Start the keyboard
@@ -1014,7 +1042,7 @@ impl CatalogMenu {
                 && let Some(title) = self
                     .download_progress
                     .as_mut()
-                    .and_then(|p| p.title(Instant::now(), ui.language() == Language::Russian))
+                    .and_then(|p| p.title(Instant::now(), ui.language()))
             {
                 ui.set_catalog_title(&title);
                 return true;
@@ -1069,6 +1097,7 @@ impl CatalogMenu {
                             ui,
                             "Cannot display this chapter",
                             "Не удалось открыть главу",
+                            "Тарауды көрсету мүмкін емес",
                         )
                         .into(),
                     );
@@ -1097,8 +1126,13 @@ impl CatalogMenu {
                             femto_reader::Error::Io(error)
                                 if error.kind() == io::ErrorKind::AlreadyExists =>
                             {
-                                tr(ui, "Already in the library", "Книга уже в библиотеке")
-                                    .to_owned()
+                                tr(
+                                    ui,
+                                    "Already in the library",
+                                    "Книга уже в библиотеке",
+                                    "Кітапханада бар",
+                                )
+                                .to_owned()
                             }
                             error => error.to_string(),
                         })
@@ -1108,11 +1142,17 @@ impl CatalogMenu {
                         self.detail = true;
                         self.actions = vec![Action::OpenBook(path), Action::Back];
                         let rows = [
-                            tr(ui, "Open book", "Открыть книгу").to_owned(),
-                            tr(ui, "Back to catalog", "Вернуться в каталог").to_owned(),
+                            tr(ui, "Open book", "Открыть книгу", "Кітапты ашу").to_owned(),
+                            tr(
+                                ui,
+                                "Back to catalog",
+                                "Вернуться в каталог",
+                                "Каталогқа оралу",
+                            )
+                            .to_owned(),
                         ];
                         if let Err(error) = ui
-                            .set_catalog_view(tr(ui, "Saved", "Книга сохранена"), &rows)
+                            .set_catalog_view(tr(ui, "Saved", "Книга сохранена", "Сақталды"), &rows)
                             .and_then(|_| {
                                 ui.set_catalog_icons(self.actions.iter().map(Action::icon));
                                 ui.rescan_after_download()
@@ -1142,21 +1182,25 @@ impl CatalogMenu {
                         ui,
                         "Update FolioWake for pairing",
                         "Для привязки обновите FolioWake",
+                        "Байланыстыру үшін FolioWake жаңартыңыз",
                     ),
                     (Pending::Connect, _) => tr(
                         ui,
                         "Could not pair with FolioWake",
                         "Не удалось подключить устройство",
+                        "FolioWake байланысы орнатылмады",
                     ),
                     (_, femto_catalog::http::Error::Status(401 | 403)) if paired => tr(
                         ui,
                         "Reconnect in Manage catalogs",
                         "Повторите привязку в управлении",
+                        "Каталогтарды басқаруда қайта қосыңыз",
                     ),
                     (_, femto_catalog::http::Error::Io(_)) if paired => tr(
                         ui,
                         "Check Wi-Fi and trusted server",
                         "Проверьте Wi-Fi и ключ сервера",
+                        "Wi-Fi мен сенімді серверді тексеріңіз",
                     ),
                     _ => request_error(ui, &error, matches!(pending, Pending::Download)),
                 };
@@ -1245,10 +1289,10 @@ impl CatalogMenu {
     }
 }
 
-fn localize_genres(feed: &mut Catalog) {
+fn localize_genres(feed: &mut Catalog, language: Language) {
     // Only touch genre filters, never book titles, author names or search text.
     if feed.source.contains("/api/v1/books?genre=") {
-        feed.title = Language::Russian.genre(&feed.title).to_owned();
+        feed.title = language.genre(&feed.title).to_owned();
     }
     for link in &mut feed.navigation {
         if !link.href.contains("/api/v1/books?genre=") {
@@ -1256,9 +1300,9 @@ fn localize_genres(feed: &mut Catalog) {
         }
         if let Some(label) = &mut link.title {
             if let Some((kind, genre)) = label.split_once('\n') {
-                *label = format!("{kind}\n{}", Language::Russian.genre(genre));
+                *label = format!("{kind}\n{}", language.genre(genre));
             } else if let Some((genre, count)) = label.rsplit_once(" · ") {
-                *label = format!("{} · {count}", Language::Russian.genre(genre));
+                *label = format!("{} · {count}", language.genre(genre));
             }
         }
     }
@@ -1299,27 +1343,72 @@ fn request_error(
 ) -> &'static str {
     use femto_catalog::http::Error;
     match error {
-        Error::Status(401 | 403) => tr(ui, "Sign-in required", "Нужна авторизация"),
-        Error::Status(404) => tr(ui, "Catalog not found", "Каталог не найден"),
-        Error::Status(429) => tr(ui, "Too many requests", "Слишком много запросов"),
+        Error::Status(401 | 403) => tr(
+            ui,
+            "Sign-in required",
+            "Нужна авторизация",
+            "Жүйеге кіру қажет",
+        ),
+        Error::Status(404) => tr(
+            ui,
+            "Catalog not found",
+            "Каталог не найден",
+            "Каталог табылмады",
+        ),
+        Error::Status(429) => tr(
+            ui,
+            "Too many requests",
+            "Слишком много запросов",
+            "Сұрау тым көп",
+        ),
         Error::Status(503) => tr(
             ui,
             "Server busy. Retry later",
             "Сервер занят. Повторите позже",
+            "Сервер бос емес. Кейін қайталаңыз",
         ),
-        Error::Status(_) => tr(ui, "Catalog request failed", "Ошибка сервера каталога"),
-        Error::Redirect => tr(ui, "Invalid redirect", "Ошибка перенаправления"),
-        Error::ContentType | Error::Catalog(_) => {
-            tr(ui, "Unsupported format", "Неизвестный формат")
-        }
-        Error::Io(e) if e.kind() == io::ErrorKind::TimedOut => {
-            tr(ui, "Request timed out", "Сервер не ответил вовремя")
-        }
-        Error::Io(e) if e.kind() == io::ErrorKind::NotConnected => {
-            tr(ui, "Connect to Wi-Fi", "Подключитесь к Wi-Fi")
-        }
-        Error::Io(_) if download => tr(ui, "Book download failed", "Не удалось скачать книгу"),
-        Error::Io(_) => tr(ui, "Check Wi-Fi and URL", "Проверьте Wi-Fi и адрес"),
+        Error::Status(_) => tr(
+            ui,
+            "Catalog request failed",
+            "Ошибка сервера каталога",
+            "Каталог сұрауы орындалмады",
+        ),
+        Error::Redirect => tr(
+            ui,
+            "Invalid redirect",
+            "Ошибка перенаправления",
+            "Қайта бағыттау жарамсыз",
+        ),
+        Error::ContentType | Error::Catalog(_) => tr(
+            ui,
+            "Unsupported format",
+            "Неизвестный формат",
+            "Пішімге қолдау жоқ",
+        ),
+        Error::Io(e) if e.kind() == io::ErrorKind::TimedOut => tr(
+            ui,
+            "Request timed out",
+            "Сервер не ответил вовремя",
+            "Сұрау уақыты бітті",
+        ),
+        Error::Io(e) if e.kind() == io::ErrorKind::NotConnected => tr(
+            ui,
+            "Connect to Wi-Fi",
+            "Подключитесь к Wi-Fi",
+            "Wi-Fi желісіне қосылыңыз",
+        ),
+        Error::Io(_) if download => tr(
+            ui,
+            "Book download failed",
+            "Не удалось скачать книгу",
+            "Кітап жүктелмеді",
+        ),
+        Error::Io(_) => tr(
+            ui,
+            "Check Wi-Fi and URL",
+            "Проверьте Wi-Fi и адрес",
+            "Wi-Fi мен URL тексеріңіз",
+        ),
     }
 }
 
@@ -1881,42 +1970,42 @@ mod download_progress_tests {
         count.bytes.store(4095, Ordering::Relaxed);
         assert!(
             progress
-                .title(start + Duration::from_secs(1), false)
+                .title(start + Duration::from_secs(1), Language::English)
                 .is_none()
         );
         assert_eq!(
             progress
-                .title(start + Duration::from_secs(2), false)
+                .title(start + Duration::from_secs(2), Language::English)
                 .as_deref(),
             Some("Downloading 3 KiB")
         );
         count.bytes.store(4096, Ordering::Relaxed);
         assert!(
             progress
-                .title(start + Duration::from_secs(3), false)
+                .title(start + Duration::from_secs(3), Language::English)
                 .is_none()
         );
         assert_eq!(
             progress
-                .title(start + Duration::from_secs(4), false)
+                .title(start + Duration::from_secs(4), Language::English)
                 .as_deref(),
             Some("Downloading 4 KiB")
         );
         assert!(
             progress
-                .title(start + Duration::from_secs(6), false)
+                .title(start + Duration::from_secs(6), Language::English)
                 .is_none()
         );
         count.checking.store(true, Ordering::Release);
         assert_eq!(
             progress
-                .title(start + Duration::from_secs(6), false)
+                .title(start + Duration::from_secs(6), Language::English)
                 .as_deref(),
             Some("Checking book")
         );
         assert!(
             progress
-                .title(start + Duration::from_secs(8), false)
+                .title(start + Duration::from_secs(8), Language::English)
                 .is_none()
         );
     }

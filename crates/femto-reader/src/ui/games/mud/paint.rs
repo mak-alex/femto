@@ -240,7 +240,7 @@ impl Page<'_> {
             s.label(
                 &format!(
                     "{}     {} / {pages}",
-                    l.local("Подробности", "Details"),
+                    l.local("Подробности", "Details", "Толығырақ"),
                     page + 1
                 ),
                 Area(20, HEAD + 7, l.w - 40, 40),
@@ -302,11 +302,11 @@ impl Page<'_> {
                 .any(|c| c.timed && c.enabled);
         let legend = self.pages() > 1 && timed;
         let label = if legend && w < 235 {
-            l.local("Текст", "Text")
+            l.local("Текст", "Text", "Мәтін")
         } else {
-            l.local("Подробнее", "Details")
+            l.local("Подробнее", "Details", "Толығырақ")
         };
-        let reserved = if legend { 141 } else { 66 };
+        let reserved = if legend { 147 } else { 66 };
         s.single(
             label,
             Area(x + 61, y + 8, w - reserved, h - 16),
@@ -316,10 +316,10 @@ impl Page<'_> {
         )?;
         if self.pages() > 1 {
             if legend {
-                s.canvas.cost(r - 64, cy);
+                s.canvas.cost(r - 70, cy);
                 s.label(
-                    l.local("Ход", "Turn"),
-                    Area(r - 47, y + 10, 40, 22),
+                    l.local("Ход", "Turn", "Жүріс"),
+                    Area(r - 53, y + 10, 46, 22),
                     14,
                     false,
                     false,
@@ -342,7 +342,7 @@ impl Page<'_> {
         } else if self.hero {
             s.canvas.fill(r, y + 9, 1, h - 18, 0);
             s.single(
-                l.local("Язык игры", "Game language"),
+                l.local("Язык игры", "Game language", "Ойын тілі"),
                 Area(r + 8, y + 9, w - 44, h - 18),
                 16,
                 true,
@@ -352,14 +352,14 @@ impl Page<'_> {
         } else if timed {
             s.canvas.cost(r + 33, cy);
             s.single(
-                l.local("Занимает ход", "Takes a turn"),
+                l.local("Занимает ход", "Takes a turn", "Бір жүріс кетеді"),
                 Area(r + 51, y + 9, w - 65, h - 18),
                 15,
                 false,
                 false,
             )?;
         } else {
-            let label = format!("{}  {}", l.local("Ход", "Turn"), self.view.turn);
+            let label = format!("{}  {}", l.local("Ход", "Turn", "Жүріс"), self.view.turn);
             s.label(&label, Area(r + 12, y + 9, w - 24, h - 18), 16, false, true)?;
         }
         Ok(())
@@ -422,28 +422,33 @@ impl Page<'_> {
         {
             return self.combat(s, area, foe);
         }
-        let russian = s.ru;
-        let tr = |ru, en| if russian { ru } else { en };
+        let language = s.language;
+        let tr = |ru, en, kk| language.tr3(ru, en, kk);
         let tag = if v.ending {
             format!(
                 "{}   ·   {} {}",
-                tr("ФИНАЛ", "ENDING"),
-                tr("ХОД", "TURN"),
+                tr("ФИНАЛ", "ENDING", "СОҢЫ"),
+                tr("ХОД", "TURN", "ЖҮРІС"),
                 v.turn
             )
         } else if m.menu == M::Room && !m.detail {
             format!(
                 "{} {}   ·   {} {}/{}   ·   {} {}",
-                tr("Ход", "Turn"),
+                tr("Ход", "Turn", "Жүріс"),
                 v.turn,
-                tr("Угроза", "Threat"),
+                tr("Угроза", "Threat", "Қауіп"),
                 m.threat,
                 m.limit,
-                tr("Молва", "Reputation"),
+                tr("Молва", "Reputation", "Бедел"),
                 m.reputation
             )
         } else {
-            format!("{}    ·    {} {}", m.room, tr("Ход", "Turn"), v.turn)
+            format!(
+                "{}    ·    {} {}",
+                m.room,
+                tr("Ход", "Turn", "Жүріс"),
+                v.turn
+            )
         };
         s.tag(area, &tag, &v.title)?;
         if m.detail && matches!(m.menu, M::Map | M::Journal) {
@@ -505,7 +510,7 @@ impl Page<'_> {
             bottom -= 42;
             let label = format!(
                 "{}  ·  {}",
-                tr("Цель", "Goal"),
+                tr("Цель", "Goal", "Мақсат"),
                 m.objective.as_deref().unwrap_or_default()
             );
             s.canvas.fill(x, bottom, w, 1, 0);
@@ -546,7 +551,7 @@ impl Page<'_> {
             ""
         };
         let mut note_size = 16;
-        let voice = self.voice(russian);
+        let voice = self.voice(language);
         let scene_height = |size| {
             let count = lines(&v.text, w, size, false).len();
             if size == 16 {
@@ -720,25 +725,37 @@ impl Page<'_> {
         let count = v.items.iter().map(|(_, n)| usize::from(*n)).sum::<usize>();
         let stats = if m.menu == M::Trade {
             [
-                (Icon::Shop, s.local("Монеты", "Coins"), v.gold.to_string()),
+                (
+                    Icon::Shop,
+                    s.local("Монеты", "Coins", "Тиын"),
+                    v.gold.to_string(),
+                ),
                 (
                     Icon::Star,
-                    s.local("Молва", "Reputation"),
+                    s.local("Молва", "Reputation", "Бедел"),
                     format!("{:+}", m.reputation),
                 ),
-                (Icon::Bag, s.local("Вещей", "Items"), count.to_string()),
+                (
+                    Icon::Bag,
+                    s.local("Вещей", "Items", "Заттар"),
+                    count.to_string(),
+                ),
             ]
         } else {
             [
-                (Icon::Bag, s.local("Вещей", "Items"), count.to_string()),
+                (
+                    Icon::Bag,
+                    s.local("Вещей", "Items", "Заттар"),
+                    count.to_string(),
+                ),
                 (
                     Icon::Sword,
-                    s.local("Оружие", "Weapon"),
+                    s.local("Оружие", "Weapon", "Қару"),
                     m.weapon.clone().unwrap_or_else(|| "—".into()),
                 ),
                 (
                     Icon::Shield,
-                    s.local("Броня", "Armor"),
+                    s.local("Броня", "Armor", "Сауыт"),
                     m.armor.clone().unwrap_or_else(|| "—".into()),
                 ),
             ]
@@ -774,7 +791,7 @@ impl Page<'_> {
         let m = self.world;
         let threat = format!(
             "{}   {} / {}",
-            s.local("Угроза", "Threat"),
+            s.local("Угроза", "Threat", "Қауіп"),
             m.threat,
             m.limit
         );
@@ -820,6 +837,7 @@ impl Page<'_> {
                 s.local(
                     "Уже знакомые места. Можно осмотреть их, оставаясь здесь.",
                     "Inspect visited places without leaving this location.",
+                    "Таныс жерлерді осы жерден шолуға болады.",
                 ),
                 Area(x, y + 159, w, h - 180),
                 18,
@@ -881,21 +899,26 @@ impl Page<'_> {
         let Area(x, y, w, h) = area;
         let v = self.view;
         let m = self.world;
-        let russian = s.ru;
-        let tr = |ru, en| if russian { ru } else { en };
+        let language = s.language;
+        let tr = |ru, en, kk| language.tr3(ru, en, kk);
         let tag = format!(
             "{}   ·   {} {}   ·   {} {:+}",
             v.role.label,
-            tr("Уровень", "Level"),
+            tr("Уровень", "Level", "Деңгей"),
             v.level,
-            tr("Молва", "Reputation"),
+            tr("Молва", "Reputation", "Бедел"),
             m.reputation
         );
         s.tag(area, &tag, &v.name)?;
         let split = w / 2;
         for (i, (icon, name, current, limit)) in [
-            ("heart", tr("Здоровье", "Health"), v.hp, v.max_hp),
-            ("star", tr("Опыт", "XP"), v.xp, 3),
+            (
+                "heart",
+                tr("Здоровье", "Health", "Денсаулық"),
+                v.hp,
+                v.max_hp,
+            ),
+            ("star", tr("Опыт", "XP", "Тәжірибе"), v.xp, 3),
         ]
         .into_iter()
         .enumerate()
@@ -943,11 +966,15 @@ impl Page<'_> {
         let slots = [
             (
                 Icon::Sword,
-                m.weapon.as_deref().unwrap_or(tr("Без оружия", "Unarmed")),
+                m.weapon
+                    .as_deref()
+                    .unwrap_or(tr("Без оружия", "Unarmed", "Қарусыз")),
             ),
             (
                 Icon::Shield,
-                m.armor.as_deref().unwrap_or(tr("Без брони", "No armor")),
+                m.armor
+                    .as_deref()
+                    .unwrap_or(tr("Без брони", "No armor", "Сауытсыз")),
             ),
         ];
         for (i, (icon, name)) in slots.into_iter().enumerate() {
@@ -968,7 +995,7 @@ impl Page<'_> {
             if !party.companions.is_empty() {
                 rows.push(party.companions.join(" · "));
             } else {
-                rows.push(tr("Пока вы один", "Travelling alone").into());
+                rows.push(tr("Пока вы один", "Travelling alone", "Әзірге жалғызсыз").into());
             }
             let available = y + h - at;
             if available >= 80 && !party.skills.is_empty() {
@@ -989,13 +1016,14 @@ impl Page<'_> {
         let text = if v.points > 0 {
             format!(
                 "{}  ·  {}",
-                tr("Улучшить навык", "Improve a skill"),
+                tr("Улучшить навык", "Improve a skill", "Дағдыны жетілдіру"),
                 v.points
             )
         } else {
             tr(
                 "Три очка опыта дают новый уровень",
                 "Three XP grant a level",
+                "Үш тәжірибе ұпайы жаңа деңгей береді",
             )
             .into()
         };
@@ -1006,19 +1034,24 @@ impl Page<'_> {
         let Area(x, y, w, h) = area;
         let v = self.view;
         let m = self.world;
-        let russian = s.ru;
-        let tr = |ru, en| if russian { ru } else { en };
+        let language = s.language;
+        let tr = |ru, en, kk| language.tr3(ru, en, kk);
         let tag = if let Some(t) = &m.tactics {
             format!(
                 "{}  ·  {} {}  ·  {} {}",
                 m.room,
-                tr("Раунд", "Round"),
+                tr("Раунд", "Round", "Раунд"),
                 foe.round,
-                tr("Врагов", "Foes"),
+                tr("Врагов", "Foes", "Жаулар"),
                 t.opponents
             )
         } else {
-            format!("{}   ·   {} {}", m.room, tr("Раунд", "Round"), foe.round)
+            format!(
+                "{}   ·   {} {}",
+                m.room,
+                tr("Раунд", "Round", "Раунд"),
+                foe.round
+            )
         };
         s.tag(area, &tag, &foe.name)?;
         if let Some(t) = &m.tactics {
@@ -1026,7 +1059,12 @@ impl Page<'_> {
             let left = x + 90;
             let width = w - 90;
             s.single(
-                &format!("{}  {}/{}", tr("Здоровье", "Health"), foe.hp, foe.max_hp),
+                &format!(
+                    "{}  {}/{}",
+                    tr("Здоровье", "Health", "Денсаулық"),
+                    foe.hp,
+                    foe.max_hp
+                ),
                 Area(left, y + 69, width, 24),
                 17,
                 true,
@@ -1066,7 +1104,7 @@ impl Page<'_> {
         s.canvas.enemy_crest(x + 36, y + 123);
         let left = x + 88;
         s.single(
-            tr("Здоровье врага", "Enemy health"),
+            tr("Здоровье врага", "Enemy health", "Жаудың денсаулығы"),
             Area(left, y + 75, w - 180, 28),
             17,
             true,

@@ -112,9 +112,9 @@ impl ReaderUi {
     }
     pub(in crate::ui) fn render_workshop(&self, r: &Reader, levels: u16) -> Result<Vec<u8>> {
         let s = self.workshop.as_ref().unwrap();
-        let ru = self.language == Language::Russian;
-        let t = |r, e| local(ru, r, e);
-        let rows = s.rows(ru, self.device_available);
+        let language = self.language;
+        let t = |r, e, k| language.tr3(r, e, k);
+        let rows = s.rows(language, self.device_available);
         let g = Grid::new(self, r, rows.len());
         let Grid { w, h, .. } = g;
         if w < 480 || h < 480 {
@@ -127,12 +127,12 @@ impl ReaderUi {
             },
             reader: r,
             levels,
-            ru,
+            language,
         };
         let title = match &s.page {
-            Page::Start => t("Мастерская", "Workshop"),
-            Page::Project => t("Кампания", "Campaign"),
-            Page::Discard => t("Закрыть проект?", "Close project?"),
+            Page::Start => t("Мастерская", "Workshop", "Шеберхана"),
+            Page::Project => t("Кампания", "Campaign", "Науқан"),
+            Page::Discard => t("Закрыть проект?", "Close project?", "Жобаны жабасыз ба?"),
             Page::Pair(pair) => {
                 s.draw_pair(&mut sheet, pair, &rows, self.selected)?;
                 return Ok(sheet.canvas.pixels);
@@ -145,8 +145,8 @@ impl ReaderUi {
                 .map(fields::caption)
                 .filter(|c| !c.is_empty() && c.chars().count() <= 28)
                 .map_or(name.as_str(), |text| s.translated_text(text)),
-            Page::Links(_) => t("Переходы", "Exits"),
-            Page::Endings(_) => t("После действия", "After action"),
+            Page::Links(_) => t("Переходы", "Exits", "Өткелдер"),
+            Page::Endings(_) => t("После действия", "After action", "Әрекеттен кейін"),
         };
         sheet.canvas.chevron(28, 31, false, 0);
         sheet.label(
@@ -164,6 +164,7 @@ impl ReaderUi {
             t(
                 "Создать или открыть копию · FQST 3",
                 "Create or edit a copy · FQST 3",
+                "Көшірме жасау не ашу · FQST 3",
             )
         };
         sheet.label(

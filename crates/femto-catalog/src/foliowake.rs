@@ -260,7 +260,7 @@ fn link(url: Url, title: String, relation: &str) -> Link {
 struct View {
     catalog: Catalog,
     base: Url,
-    ru: bool,
+    language: Language,
     profile: bool,
 }
 
@@ -281,8 +281,8 @@ fn without(url: &Url, remove: &[&str]) -> Url {
 }
 
 impl View {
-    fn tr(&self, ru: &'static str, en: &'static str) -> &'static str {
-        if self.ru { ru } else { en }
+    fn tr3(&self, ru: &'static str, en: &'static str, kk: &'static str) -> &'static str {
+        self.language.tr(ru, en, kk)
     }
 
     fn nav(&mut self, url: Url, title: impl Into<String>) {
@@ -313,15 +313,24 @@ impl View {
     }
 
     fn home(&mut self) {
-        self.nav(at(&self.base, BOOKS), self.tr("По названию", "By title"));
+        self.nav(
+            at(&self.base, BOOKS),
+            self.tr3("По названию", "By title", "Атауы бойынша"),
+        );
         if self.profile {
-            self.nav(at(&self.base, AUTHORS), self.tr("Авторы", "Authors"));
-            self.nav(at(&self.base, SERIES), self.tr("Серии", "Series"));
+            self.nav(
+                at(&self.base, AUTHORS),
+                self.tr3("Авторы", "Authors", "Авторлар"),
+            );
+            self.nav(
+                at(&self.base, SERIES),
+                self.tr3("Серии", "Series", "Сериялар"),
+            );
         }
         for (key, title) in [
-            ("genre", self.tr("Жанры", "Genres")),
-            ("language", self.tr("Языки", "Languages")),
-            ("source_id", self.tr("Источники", "Sources")),
+            ("genre", self.tr3("Жанры", "Genres", "Жанрлар")),
+            ("language", self.tr3("Языки", "Languages", "Тілдер")),
+            ("source_id", self.tr3("Источники", "Sources", "Дереккөздер")),
         ] {
             let mut url = at(&self.base, FACETS);
             url.query_pairs_mut().append_pair("field", key);
@@ -331,9 +340,14 @@ impl View {
             self.filtered(
                 "status",
                 "reading",
-                self.tr("Сейчас читаю", "Reading").into(),
+                self.tr3("Сейчас читаю", "Reading", "Қазір оқып жүрмін")
+                    .into(),
             );
-            self.filtered("favorite", "true", self.tr("Избранное", "Favorites").into());
+            self.filtered(
+                "favorite",
+                "true",
+                self.tr3("Избранное", "Favorites", "Таңдаулы").into(),
+            );
         }
     }
 
@@ -348,17 +362,17 @@ impl View {
         let resource = |action: &str| format!("{BOOKS}/{id}/{action}");
         self.nav(
             at(&self.base, &resource("open")),
-            self.tr("Читать онлайн", "Read online"),
+            self.tr3("Читать онлайн", "Read online", "Онлайн оқу"),
         );
         if !metadata.description.trim().is_empty() {
             self.nav(
                 at(&self.base, &resource("description")),
-                self.tr("Аннотация", "Description"),
+                self.tr3("Аннотация", "Description", "Сипаттама"),
             );
         }
         self.nav(
             at(&self.base, &resource("excerpt")),
-            self.tr("Отрывок", "Excerpt"),
+            self.tr3("Отрывок", "Excerpt", "Үзінді"),
         );
         if !metadata.series.is_empty() {
             self.filtered(
@@ -366,7 +380,7 @@ impl View {
                 &metadata.series,
                 format!(
                     "{}\n{}",
-                    self.tr("Вся серия", "Entire series"),
+                    self.tr3("Вся серия", "Entire series", "Барлық серия"),
                     label(&metadata.series)
                 ),
             );
@@ -377,7 +391,7 @@ impl View {
                 author,
                 format!(
                     "{}\n{}",
-                    self.tr("Книги автора", "By this author"),
+                    self.tr3("Книги автора", "By this author", "Автордың кітаптары"),
                     label(author)
                 ),
             );
@@ -386,13 +400,13 @@ impl View {
             self.filtered(
                 "genre",
                 &genre,
-                format!("{}\n{}", self.tr("Жанр", "Genre"), label(&genre)),
+                format!("{}\n{}", self.tr3("Жанр", "Genre", "Жанр"), label(&genre)),
             );
         }
         if self.profile {
             let mut download = link(
                 at(&self.base, &resource("download")),
-                self.tr("Скачать", "Download").into(),
+                self.tr3("Скачать", "Download", "Жүктеу").into(),
                 "download",
             );
             download.media_type = Some(media.into());
@@ -463,9 +477,12 @@ impl View {
     fn facets(&mut self, data: Facets) -> crate::Result<()> {
         let key = param(&self.base, "field").ok_or(Error::Url)?;
         let (title, items) = match key.as_str() {
-            "genre" => (self.tr("Жанры", "Genres"), data.genres),
-            "language" => (self.tr("Языки", "Languages"), data.languages),
-            "source_id" => (self.tr("Источники", "Sources"), data.sources),
+            "genre" => (self.tr3("Жанры", "Genres", "Жанрлар"), data.genres),
+            "language" => (self.tr3("Языки", "Languages", "Тілдер"), data.languages),
+            "source_id" => (
+                self.tr3("Источники", "Sources", "Дереккөздер"),
+                data.sources,
+            ),
             _ => return Err(Error::Url),
         };
         self.catalog.title = title.into();
@@ -487,6 +504,29 @@ impl View {
     }
 }
 
+/// Localize catalog controls, preserving server-provided titles and text.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Language {
+    English,
+    Russian,
+    Kazakh,
+}
+impl Language {
+    fn tr(self, ru: &'static str, en: &'static str, kk: &'static str) -> &'static str {
+        match self {
+            Self::English => en,
+            Self::Russian => ru,
+            Self::Kazakh => kk,
+        }
+    }
+}
+// Preserve the original boolean language selector for existing clients.
+impl From<bool> for Language {
+    fn from(ru: bool) -> Self {
+        if ru { Self::Russian } else { Self::English }
+    }
+}
+
 /// Fetch a single listing, facet or book. Request one lookahead record in
 /// place of a potentially costly COUNT over a large INPX collection.
 pub fn fetch_search(
@@ -495,7 +535,7 @@ pub fn fetch_search(
     limit: Limit,
     cancelled: Arc<AtomicBool>,
     auth: Option<&BasicAuth>,
-    ru: bool,
+    language: impl Into<Language>,
 ) -> Result<Catalog, http::Error> {
     let Search::Feed(source) = search else {
         return Err(Error::Url.into());
@@ -515,7 +555,7 @@ pub fn fetch_search(
             facets: Vec::new(),
         },
         base: base.clone(),
-        ru,
+        language: language.into(),
         profile: auth.is_some(),
     };
     let endpoint = base.path();
@@ -561,9 +601,9 @@ pub fn fetch_search(
             view.home();
         }
         let search_title = match endpoint {
-            AUTHORS => view.tr("Поиск автора", "Search authors"),
-            SERIES => view.tr("Поиск серии", "Search series"),
-            _ => view.tr("Поиск книг", "Search books"),
+            AUTHORS => view.tr3("Поиск автора", "Search authors", "Авторды іздеу"),
+            SERIES => view.tr3("Поиск серии", "Search series", "Серияны іздеу"),
+            _ => view.tr3("Поиск книг", "Search books", "Кітап іздеу"),
         };
         view.search(&page, search_title);
         if !home {
@@ -573,9 +613,9 @@ pub fn fetch_search(
                 .map(|s| label(&s))
                 .unwrap_or_else(|| {
                     match endpoint {
-                        AUTHORS => view.tr("Авторы", "Authors"),
-                        SERIES => view.tr("Серии", "Series"),
-                        _ => view.tr("Книги", "Books"),
+                        AUTHORS => view.tr3("Авторы", "Authors", "Авторлар"),
+                        SERIES => view.tr3("Серии", "Series", "Сериялар"),
+                        _ => view.tr3("Книги", "Books", "Кітаптар"),
                     }
                     .to_owned()
                 });
@@ -618,9 +658,11 @@ pub fn fetch_search(
                     .ok_or(Error::Url)?
                     .to_string(),
             );
-            view.catalog
-                .links
-                .push(link(next, view.tr("Дальше", "Next page").into(), "next"));
+            view.catalog.links.push(link(
+                next,
+                view.tr3("Дальше", "Next page", "Келесі бет").into(),
+                "next",
+            ));
         }
     }
     if view.catalog.estimated_bytes() > crate::MAX_FEED_BYTES {

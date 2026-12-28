@@ -209,10 +209,10 @@ struct Args {
     #[cfg(all(unix, not(target_os = "espidf")))]
     #[arg(long)]
     separate_state_if_busy: bool,
-    /// Override the reader UI and keyboard language for this launch (en or ru).
+    /// Override the reader UI and keyboard language for this launch (en, ru or kk).
     #[arg(long, value_parser = language)]
     language: Option<Language>,
-    /// First-run language when Settings has no saved choice (en or ru).
+    /// First-run language when Settings has no saved choice (en, ru or kk).
     #[arg(long, default_value = "en", value_parser = language)]
     default_language: Language,
     #[arg(long, default_value_t = 4, value_parser = levels)]
@@ -222,7 +222,8 @@ fn language(value: &str) -> Result<Language, String> {
     match value {
         "en" => Ok(Language::English),
         "ru" => Ok(Language::Russian),
-        _ => Err("language must be en or ru".into()),
+        "kk" => Ok(Language::Kazakh),
+        _ => Err("language must be en, ru or kk".into()),
     }
 }
 
@@ -304,9 +305,12 @@ fn main() -> Result<()> {
         .or(state.ui_language)
         .unwrap_or(args.default_language);
     let ru = language == Language::Russian;
+    let kk = language == Language::Kazakh;
     #[cfg(all(unix, not(target_os = "espidf")))]
     if state_file.path().file_name() != args.state.file_name() {
-        let message = if ru {
+        let message = if kk {
+            "Күй файлы бос емес. Бұл терезе оқу орнын бөлек сақтайды"
+        } else if ru {
             "Файл состояния занят. Это окно сохраняет прогресс отдельно"
         } else {
             "State file in use. This window saves progress separately"
@@ -328,7 +332,9 @@ fn main() -> Result<()> {
     let width = state.layout.width as usize;
     let height = state.layout.height as usize;
     let mut window = Window::new(
-        if ru {
+        if kk {
+            "Femto - Кітап ашылуда"
+        } else if ru {
             "Femto - Открытие книги"
         } else {
             "Femto - Opening book"
@@ -369,7 +375,9 @@ fn main() -> Result<()> {
         }
         (Some(book), None) => ReaderStartup::from_file(book, fonts, state)?,
         (None, _) => {
-            let text = if ru {
+            let text = if kk {
+                "Түптеме\n\nШытырман оқиғаға оралу үшін басты беттен «Ойындар» бөлімін ашыңыз.\n\nСағат белгісі жүрісті қажет ететін әрекеттерді көрсетеді. Картаны, күнделікті және сөмкені кез келген уақытта ашуға болады."
+            } else if ru {
                 "Переплёт\n\nЧтобы вернуться к приключениям, откройте раздел «Игры» на главной.\n\nЗначок часов отмечает действия, которые занимают ход. Открывайте карту, журнал и сумку в любое время."
             } else {
                 "Adventures\n\nChoose Games on the home screen to return.\n\nActions marked with a clock take a turn. Browsing the map, journal and bag is free."
@@ -395,7 +403,9 @@ fn main() -> Result<()> {
             break;
         }
         let pages = startup.indexed_pages();
-        let title = if ru {
+        let title = if kk {
+            format!("Femto - Кітап ашылуда - Өңделген бет саны: {pages} - Esc: тоқтату")
+        } else if ru {
             format!("Femto - Открытие книги - Обработано страниц: {pages} - Esc: отмена")
         } else {
             format!("Femto - Opening book - {pages} pages indexed - Esc: cancel")
@@ -484,7 +494,7 @@ fn main() -> Result<()> {
         ui.configure_library_scan(directory, 4096)?;
     }
     if args.games {
-        ui.choose(&mut reader, if ru { "Игры" } else { "Games" })?;
+        ui.choose(&mut reader, language.tr3("Игры", "Games", "Ойындар"))?;
     } else if args.home {
         ui.open();
     }
@@ -648,69 +658,81 @@ fn main() -> Result<()> {
 }
 
 fn window_title(reader: &Reader, ui: &ReaderUi, language: Language, error: Option<&str>) -> String {
-    let label = |en: &'static str, ru: &'static str| match language {
-        Language::English => en,
-        Language::Russian => ru,
-    };
+    let label = |en: &'static str, ru: &'static str, kk: &'static str| language.tr3(ru, en, kk);
     let title = if let Some(message) = error.or_else(|| ui.error_message()) {
         message.to_owned()
     } else if ui.is_game_open() {
         label(
             "Games — Enter to choose, Esc to go back",
             "Игры — Enter для выбора, Esc для возврата",
+            "Ойындар — Enter таңдайды, Esc артқа қайтарады",
         )
         .into()
     } else if let Some(status) = ui.kosync_status() {
         format!(
             "{} - {status}",
-            label("KOReader sync", "Синхронизация KOReader")
+            label(
+                "KOReader sync",
+                "Синхронизация KOReader",
+                "KOReader синхрондауы"
+            )
         )
     } else if ui.is_dictionary_result() {
         label(
             "Dictionary - Backspace: selection",
             "Словарь - Backspace: к выделению",
+            "Сөздік — Backspace белгілеуге оралады",
         )
         .into()
     } else if ui.is_dictionary_opening() {
-        label("Preparing dictionary", "Подготовка словаря").into()
+        label(
+            "Preparing dictionary",
+            "Подготовка словаря",
+            "Сөздік дайындалуда",
+        )
+        .into()
     } else if ui.is_footnote_open() {
         label(
             "Footnote — arrows turn pages, Esc closes",
             "Сноска — стрелки листают, Esc закрывает",
+            "Түсіндірме — бағыттауыштар беттейді, Esc жабады",
         )
         .into()
     } else if ui.is_preview_opening() {
-        label("Opening link preview", "Открытие ссылки").into()
+        label("Opening link preview", "Открытие ссылки", "Сілтеме ашылуда").into()
     } else if let Some((page, count)) = ui.preview_page() {
         match language {
             Language::English => {
                 format!("Link preview {page}/{count} - Enter: follow - Backspace: close")
             }
+            Language::Kazakh => format!("Сілтеме {page}/{count} - Enter: өту - Backspace: жабу"),
             Language::Russian => {
                 format!("Просмотр ссылки {page}/{count} - Enter: перейти - Backspace: закрыть")
             }
         }
     } else if ui.is_editing() && ui.is_catalog_open() {
-        label("OPDS catalog", "Каталог OPDS").into()
+        label("OPDS catalog", "Каталог OPDS", "OPDS каталогы").into()
     } else if ui.is_editing() {
-        label("Library search", "Поиск в библиотеке").into()
+        label("Library search", "Поиск в библиотеке", "Кітапханадан іздеу").into()
     } else if ui.is_scanning() {
-        label("Scanning library", "Поиск книг").into()
+        label("Scanning library", "Поиск книг", "Кітап іздеу").into()
     } else {
         let chapter = reader.position().chapter;
         let chapters = reader.document.metadata.chapters.len();
         let section = match language {
             Language::English => reader.section_label(),
+            Language::Kazakh if chapter < chapters => format!("тарау {}/{chapters}", chapter + 1),
+            Language::Kazakh => "қосымша".into(),
             Language::Russian if chapter < chapters => format!("глава {}/{chapters}", chapter + 1),
             Language::Russian => "приложение".into(),
         };
         format!(
             "{} - {section} - {} {}/{} - Tab: {}",
             reader.document.metadata.title,
-            label("page", "стр."),
+            label("page", "стр.", "бет"),
             reader.page_index() + 1,
             reader.page_count(),
-            label("menu", "меню")
+            label("menu", "меню", "мәзір")
         )
     };
     format!("Femto - {title}")
@@ -821,6 +843,10 @@ mod tests {
         assert_eq!(defaults.default_language, Language::English);
         assert_eq!(defaults.language, None);
         assert!(!defaults.separate_state_if_busy);
+        assert_eq!(
+            parse(&["--language", "kk"]).unwrap().language,
+            Some(Language::Kazakh)
+        );
         let ru = parse(&["--language", "ru", "--separate-state-if-busy"]).unwrap();
         assert_eq!(ru.language, Some(Language::Russian));
         assert!(ru.separate_state_if_busy);

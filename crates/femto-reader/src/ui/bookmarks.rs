@@ -16,6 +16,8 @@ impl ReaderUi {
             .iter()
             .any(|m| m.location == reader.position());
         match (self.language, exists) {
+            (Language::Kazakh, true) => "Бетбелгі атауын өзгерту",
+            (Language::Kazakh, false) => "Атаулы бетбелгі",
             (Language::Russian, true) => "Переименовать закладку",
             (Language::Russian, false) => "Закладка с именем",
             (_, true) => "Rename bookmark",
@@ -45,7 +47,9 @@ impl ReaderUi {
         };
         let name = self.bookmark_name.trim();
         if name.is_empty() || self.bookmark_owner != reader.document.metadata.id {
-            self.show_error(if self.language == Language::Russian {
+            self.show_error(if self.language == Language::Kazakh {
+                "Атау сақталмады".into()
+            } else if self.language == Language::Russian {
                 "Не удалось сохранить имя".into()
             } else {
                 "Cannot save bookmark name".into()
@@ -120,7 +124,13 @@ impl ReaderUi {
             if let Command::Reader(Action::Bookmark(i)) = cmd {
                 let mark = &marks(reader)[i];
                 let at = mark.location;
-                let context = if ru {
+                let context = if self.language == Language::Kazakh {
+                    format!(
+                        "{}-тарау   ·   {}-абзац",
+                        at.chapter.saturating_add(1),
+                        at.block.saturating_add(1)
+                    )
+                } else if ru {
                     format!(
                         "Глава {}   ·   Абзац {}",
                         at.chapter.saturating_add(1),
@@ -152,11 +162,13 @@ impl ReaderUi {
                     let exists = marks(reader)
                         .iter()
                         .any(|m| m.location == reader.position());
-                    match (ru, exists) {
-                        (true, true) => "Снять закладку",
-                        (true, false) => "Поставить закладку",
-                        (false, true) => "Remove bookmark",
-                        (false, false) => "Add bookmark",
+                    match (self.language, exists) {
+                        (Language::Kazakh, true) => "Бетбелгіні алу",
+                        (Language::Kazakh, false) => "Бетбелгі қою",
+                        (Language::Russian, true) => "Снять закладку",
+                        (Language::Russian, false) => "Поставить закладку",
+                        (Language::English, true) => "Remove bookmark",
+                        (Language::English, false) => "Add bookmark",
                     }
                 } else {
                     &label

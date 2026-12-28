@@ -83,6 +83,7 @@ impl CatalogMenu {
                 ui,
                 "Check FolioWake pairing",
                 "Проверьте привязку FolioWake",
+                "FolioWake байланысын тексеріңіз",
             );
             if let Some(profile) = self.profiles.load(url).map_err(|_| problem)? {
                 if self.routed(url) || self.routed(&profile.address) {
@@ -90,6 +91,7 @@ impl CatalogMenu {
                         ui,
                         "Pairing requires LAN",
                         "Привязка работает в локальной сети",
+                        "Жергілікті желі қажет",
                     )
                     .into());
                 }
@@ -114,7 +116,13 @@ impl CatalogMenu {
                 .as_ref()
                 .is_some_and(|b| b.current().source == manifest.source)
         {
-            return Err(tr(ui, "Check server address", "Проверьте адрес сервера").into());
+            return Err(tr(
+                ui,
+                "Check server address",
+                "Проверьте адрес сервера",
+                "Сервер мекенжайын тексеріңіз",
+            )
+            .into());
         }
         let group = |start: usize| {
             format!(
@@ -131,15 +139,30 @@ impl CatalogMenu {
                 ui,
                 "Compare SHA-256 with your server",
                 "Сверьте SHA-256 с сервером",
+                "SHA-256 мәнін сервермен салыстырыңыз",
             )
             .into(),
             group(0),
             group(32),
-            tr(ui, "Cancel", "Отмена").into(),
-            tr(ui, "Match · Connect", "Совпадает · Подключить").into(),
+            tr(ui, "Cancel", "Отмена", "Бас тарту").into(),
+            tr(
+                ui,
+                "Match · Connect",
+                "Совпадает · Подключить",
+                "Сәйкес · Қосу",
+            )
+            .into(),
         ];
-        ui.set_catalog_view(tr(ui, "Verify fingerprint", "Проверка ключа"), &rows)
-            .map_err(|e| e.to_string())?;
+        ui.set_catalog_view(
+            tr(
+                ui,
+                "Verify fingerprint",
+                "Проверка ключа",
+                "Таңбаны тексеру",
+            ),
+            &rows,
+        )
+        .map_err(|e| e.to_string())?;
         self.detail = true;
         self.actions = vec![
             Action::None,
@@ -168,13 +191,20 @@ impl CatalogMenu {
                 .as_ref()
                 .is_some_and(|b| b.current().source == profile.source)
         {
-            return Err(tr(ui, "Catalog has changed", "Каталог изменился").into());
+            return Err(tr(
+                ui,
+                "Catalog has changed",
+                "Каталог изменился",
+                "Каталог өзгерді",
+            )
+            .into());
         }
         self.profiles.save(&profile).map_err(|_| {
             tr(
                 ui,
                 "Could not save pairing",
                 "Не удалось сохранить привязку",
+                "Байланыс сақталмады",
             )
         })?;
         let url = profile.address.clone();
@@ -191,6 +221,7 @@ impl CatalogMenu {
                 ui,
                 "Could not remove pairing",
                 "Не удалось удалить привязку",
+                "Байланыс үзілмеді",
             )
             .to_owned()
         })

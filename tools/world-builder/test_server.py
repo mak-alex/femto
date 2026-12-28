@@ -65,6 +65,8 @@ class AuthoringTests(unittest.TestCase):
             profiles[0].write_text('{"ui_language":"ru"}')
             self.assertEqual(work.handle("language", b""), {"language": "ru"})
             self.assertEqual(reader_language([profiles[2]]), "en")
+            profiles[0].write_text('{"ui_language":"kk"}')
+            self.assertEqual(work.handle("language", b""), {"language": "kk"})
             self.assertIn("private", profiles[2].read_text())
 
     def test_edited_translation_applies_to_trial_and_resume_only(self):
@@ -74,7 +76,8 @@ class AuthoringTests(unittest.TestCase):
         room["title"] = "Перед грозой"
         book["translations"]["en"][room["title"]] = "Before the Storm"
         self.assertEqual(imported(archive(project)), project)
-        for language, expected in [("en", "Before the Storm"), ("ru", "Перед грозой")]:
+        book["translations"]["kk"][room["title"]] = "Дауыл алдында"
+        for language, expected in [("kk","Дауыл алдында"),("en", "Before the Storm"), ("ru", "Перед грозой")]:
             payload = json.dumps(dict(project, language=language, seed=42, role=0)).encode()
             initial = self.work.handle("start", payload)
             self.assertEqual(initial["game"]["room"], expected)
@@ -93,7 +96,12 @@ class AuthoringTests(unittest.TestCase):
         book["translation_review"] = {key: "Старое название"}
         self.assertEqual(imported(archive(project)), project)
         self.assertEqual(build(), expected)
-        for invalid in [None, [], {key: key}, {"absent_key": "Old"}, {key: 5}, {key: "x"*1025}]:
+        book["translations"]["kk"]["Кілт"] = "Тексеру"
+        book["translation_review"] = {"kk": {"Кілт": "Бұрын"}, "en": {key: "Old"}}
+        expected = build()
+        book["translation_review"] = {"Кілт":"Бұрын"}
+        self.assertEqual(build(), expected)
+        for invalid in [None, [], {"en":{"Кілт":"Бұрын"}}, {"kk":{"Кілт":"Кілт"}}, {key: key}, {"absent_key": "Old"}, {key: 5}, {key: "x"*1025}]:
             book["translation_review"] = invalid
             with self.assertRaises(ValueError):
                 build()

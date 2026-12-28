@@ -137,8 +137,9 @@ pub fn fetch_reader(
     limit: Limit,
     cancelled: Arc<AtomicBool>,
     auth: Option<&BasicAuth>,
-    ru: bool,
+    language: impl Into<super::Language>,
 ) -> Result<ReaderPage, http::Error> {
+    let language = language.into();
     let (url, action) = target(source)?;
     let mut page = ReaderPage {
         title: String::new(),
@@ -154,7 +155,7 @@ pub fn fetch_reader(
                 text: String,
             }
             let data: Excerpt = request(transport, "GET", &url, limit, cancelled, auth)?;
-            page.title = if ru { "Отрывок" } else { "Excerpt" }.into();
+            page.title = language.tr("Отрывок", "Excerpt", "Үзінді").into();
             page.text = data.text;
         }
         Action::Description => {
@@ -208,7 +209,7 @@ pub fn fetch_reader(
                 auth,
             );
             let chapter = chapter?;
-            let label = if ru { "Глава" } else { "Chapter" };
+            let label = language.tr("Глава", "Chapter", "Тарау");
             page.title = if chapter.title.trim().is_empty() {
                 format!("{label} {} / {count}", index + 1)
             } else {
@@ -239,12 +240,9 @@ pub fn fetch_reader(
         }
     }
     if page.text.trim().is_empty() {
-        page.text = if ru {
-            "Текст отсутствует"
-        } else {
-            "No text available"
-        }
-        .into();
+        page.text = language
+            .tr("Текст отсутствует", "No text available", "Мәтін жоқ")
+            .into();
     }
     Ok(page)
 }

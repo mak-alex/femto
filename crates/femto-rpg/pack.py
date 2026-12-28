@@ -308,19 +308,31 @@ def pack(source):
     book.setdefault("revision", 1)
     version = book["format"]
     translations = book.pop("translations", {})
-    require(isinstance(translations, dict) and len(translations) <= 1 and
-            (not translations or version == 3 and set(translations) <= {"en", "ru"}),
-            "translations (v3 supports one alternate language, en or ru)")
+    require(isinstance(translations, dict) and len(translations) <= 2 and
+            (not translations or version == 3 and set(translations) <= {"en", "ru", "kk"}),
+            "translations (v3 supports up to two translations, en, ru or kk)")
     # Editorial notes are saved in the source only. Never include old wording
     # in metadata, story pages, the translation index or the save fingerprint.
     if "translation_review" in book:
         pending = book.pop("translation_review")
-        pairs = next(iter(translations.values()), None)
-        require(version == 3 and isinstance(pairs, dict) and isinstance(pending, dict)
-                and len(pending) <= 16384 and pending.keys() <= pairs.keys(), "translation_review")
-        for key, old in pending.items():
-            lines({"previous": old}, previous=1024)
-            require(key != old, "unchanged translation_review")
+        require(version == 3 and translations and isinstance(pending, dict)
+                and all(isinstance(words, dict) for words in translations.values()), "translation_review")
+        # Older projects store a single flat map. A trilingual project can
+        # have a different pending decision for each target language.
+        if all(isinstance(notes, dict) for notes in pending.values()):
+            require(pending.keys() <= translations.keys(), "translation_review")
+            groups = [(translations[language].keys(), notes) for language, notes in pending.items()]
+        else:
+            known = {key for words in translations.values() for key in words}
+            groups = [(known, pending)]
+        for keys, notes in groups:
+            require(len(notes) <= 16384 and notes.keys() <= keys, "translation_review")
+            for key, old in notes.items():
+                lines({"previous": old}, previous=1024)
+                require(key != old, "unchanged translation_review")
+    if "source_language" in book:
+        require(book["source_language"] in ("en", "ru", "kk")
+                and book["source_language"] not in translations, "source_language")
     validate_metadata(book)
     if version == 1:
         scenes = book.pop("scenes")

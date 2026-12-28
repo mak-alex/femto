@@ -693,7 +693,7 @@ impl Station {
 
     pub fn start_transfer(
         &mut self,
-        english: bool,
+        language: &'static str,
         workshop: bool,
     ) -> Result<crate::transfer::Session, String> {
         if self.hotspot {
@@ -709,7 +709,7 @@ impl Station {
         self.changed = true;
         self.publish_link();
         let driver = self.driver.as_mut().expect("driver created");
-        let result = start_access_point(driver, english, workshop);
+        let result = start_access_point(driver, language, workshop);
         if result.is_err() {
             self.end_transfer()?;
         }
@@ -744,7 +744,7 @@ impl Station {
 
 fn start_access_point(
     driver: &mut Driver,
-    english: bool,
+    language: &'static str,
     workshop: bool,
 ) -> Result<crate::transfer::Session, String> {
     // Use the hardware RNG while the radio is on. Merely starting the STA
@@ -761,7 +761,7 @@ fn start_access_point(
         .map(|n| b"ABCDEFGHJKLMNPQRSTUVWXYZ23456789"[usize::from(n & 31)] as char)
         .collect();
     let editor = workshop.then(|| {
-        let site = crate::workshop_http::Workshop::new(random[14..].try_into().unwrap(), english);
+        let site = crate::workshop_http::Workshop::new(random[14..].try_into().unwrap(), language);
         let handler: crate::transfer::Editor =
             Box::new(move |stream, host, root, stop| site.serve(stream, host, root, stop));
         handler
@@ -795,7 +795,7 @@ fn start_access_point(
         if driver.ap_netif().is_up().unwrap_or(false)
             && let Ok(info) = driver.ap_netif().get_ip_info()
         {
-            return crate::transfer::Session::start(info.ip, ssid, password, english, editor)
+            return crate::transfer::Session::start(info.ip, ssid, password, language, editor)
                 .map_err(|e| e.to_string());
         }
         std::thread::sleep(Duration::from_millis(25));

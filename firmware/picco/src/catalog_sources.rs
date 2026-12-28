@@ -69,7 +69,12 @@ struct Sources {
 }
 impl Sources {
     fn load(root: &Path, ui: &ReaderUi) -> Result<Self, String> {
-        let problem = tr(ui, "Check catalog.urls", "Проверьте catalog.urls");
+        let problem = tr(
+            ui,
+            "Check catalog.urls",
+            "Проверьте catalog.urls",
+            "catalog.urls файлын тексеріңіз",
+        );
         let mut list = Self::default();
         let file = match File::open(root.join(SOURCES)) {
             Ok(file) => file,
@@ -123,10 +128,23 @@ impl Sources {
             text.push('\n');
         }
         if text.len() as u64 > MAX_SOURCE_BYTES || self.entries.len() > MAX_SOURCES {
-            return Err(tr(ui, "Catalog list full", "Список каталогов заполнен").into());
+            return Err(tr(
+                ui,
+                "Catalog list full",
+                "Список каталогов заполнен",
+                "Каталог тізімі толды",
+            )
+            .into());
         }
-        femto_reader::state::atomic_write(&root.join(SOURCES), text.as_bytes())
-            .map_err(|_| tr(ui, "Cannot save catalogs", "Не удалось сохранить каталоги").to_owned())
+        femto_reader::state::atomic_write(&root.join(SOURCES), text.as_bytes()).map_err(|_| {
+            tr(
+                ui,
+                "Cannot save catalogs",
+                "Не удалось сохранить каталоги",
+                "Каталогтар сақталмады",
+            )
+            .to_owned()
+        })
     }
     /// Keep credentials if writing the SD card fails, or another entry still
     /// refers to this pairing. Only forget the exact old URL after commit.
@@ -150,10 +168,15 @@ impl Sources {
     }
     /// A card/file may have changed since the edit or confirmation opened.
     fn index(&self, entry: &Entry, ui: &ReaderUi) -> Result<usize, String> {
-        self.entries
-            .iter()
-            .position(|e| e == entry)
-            .ok_or_else(|| tr(ui, "Catalog list changed", "Список каталогов изменился").into())
+        self.entries.iter().position(|e| e == entry).ok_or_else(|| {
+            tr(
+                ui,
+                "Catalog list changed",
+                "Список каталогов изменился",
+                "Каталог тізімі өзгерді",
+            )
+            .into()
+        })
     }
 }
 
@@ -203,17 +226,20 @@ impl CatalogMenu {
                 kind: self.profile_kind,
                 url: url.into(),
                 name: match self.profile_kind {
-                    SourceKind::FolioWake => {
-                        tr(ui, "FolioWake · My catalog", "FolioWake · Мой каталог")
-                    }
-                    SourceKind::Opds => tr(ui, "My catalog", "Мой каталог"),
+                    SourceKind::FolioWake => tr(
+                        ui,
+                        "FolioWake · My catalog",
+                        "FolioWake · Мой каталог",
+                        "FolioWake · Менің каталогым",
+                    ),
+                    SourceKind::Opds => tr(ui, "My catalog", "Мой каталог", "Менің каталогым"),
                 }
                 .into(),
             })
             .chain(builtin.map(|url| Entry {
                 kind: SourceKind::Opds,
                 url: url.into(),
-                name: tr(ui, "Flibusta", "Флибуста").into(),
+                name: tr(ui, "Flibusta", "Флибуста", "Флибуста").into(),
             }))
             .chain(
                 saved
@@ -240,6 +266,7 @@ impl CatalogMenu {
                 ui,
                 "Add OPDS catalog\nHTTP or HTTPS address",
                 "Добавить каталог OPDS\nАдрес HTTP или HTTPS",
+                "OPDS каталогын қосу\nHTTP немесе HTTPS мекенжайы",
             )
             .into(),
         );
@@ -249,6 +276,7 @@ impl CatalogMenu {
                 ui,
                 "Add FolioWake\nRead online as a guest",
                 "Добавить FolioWake\nЧтение онлайн в гостевом режиме",
+                "FolioWake қосу\nҚонақ ретінде онлайн оқу",
             )
             .into(),
         );
@@ -258,6 +286,7 @@ impl CatalogMenu {
                 ui,
                 "Manage catalogs\nEdit, hide or remove",
                 "Управление\nИзменить, скрыть или удалить",
+                "Каталогтарды басқару\nӨңдеу, жасыру немесе жою",
             )
             .into(),
         );
@@ -269,13 +298,17 @@ impl CatalogMenu {
                     ui,
                     "Wi-Fi settings\nChoose a network",
                     "Настроить Wi-Fi\nВыбрать сеть",
+                    "Wi-Fi баптаулары\nЖеліні таңдау",
                 )
                 .into(),
             );
             self.actions.push(Action::Wifi);
         }
-        ui.set_catalog_view(tr(ui, "OPDS catalogs", "Каталоги OPDS"), &rows)
-            .map_err(|e| e.to_string())?;
+        ui.set_catalog_view(
+            tr(ui, "OPDS catalogs", "Каталоги OPDS", "OPDS каталогтары"),
+            &rows,
+        )
+        .map_err(|e| e.to_string())?;
         ui.set_catalog_icons(self.actions.iter().map(Action::icon));
         ui.set_catalog_position(self.source_position.min(rows.len() - 1));
         if let Err(e) = saved {
@@ -300,66 +333,99 @@ impl CatalogMenu {
                 if self.source != FLIBUSTA {
                     add(
                         if saved.hidden {
-                            tr(ui, "Show Flibusta", "Показать Флибусту")
+                            tr(
+                                ui,
+                                "Show Flibusta",
+                                "Показать Флибусту",
+                                "Флибустаны көрсету",
+                            )
                         } else {
-                            tr(ui, "Hide Flibusta", "Скрыть Флибусту")
+                            tr(ui, "Hide Flibusta", "Скрыть Флибусту", "Флибустаны жасыру")
                         }
                         .into(),
                         EditAction::ToggleFlibusta,
                     );
                 }
-                add(tr(ui, "Done", "Готово").into(), EditAction::Cancel);
-                tr(ui, "Manage catalogs", "Управление")
+                add(tr(ui, "Done", "Готово", "Дайын").into(), EditAction::Cancel);
+                tr(ui, "Manage catalogs", "Управление", "Каталогтарды басқару")
             }
             Editor::Edit(entry) => {
                 let label = entry.label()?;
                 let (name, address) = label.split_once('\n').unwrap();
                 add(
-                    format!("{}\n{name}", tr(ui, "Rename", "Изменить название")),
+                    format!(
+                        "{}\n{name}",
+                        tr(ui, "Rename", "Изменить название", "Атауын өзгерту")
+                    ),
                     EditAction::Name,
                 );
                 add(
-                    format!("{}\n{address}", tr(ui, "Change URL", "Изменить адрес")),
+                    format!(
+                        "{}\n{address}",
+                        tr(ui, "Change URL", "Изменить адрес", "URL өзгерту")
+                    ),
                     EditAction::Address,
                 );
                 add(
-                    tr(ui, "Remove from list", "Удалить из списка").into(),
+                    tr(ui, "Remove from list", "Удалить из списка", "Тізімнен жою").into(),
                     EditAction::Delete,
                 );
                 if entry.kind == SourceKind::FolioWake
                     && !matches!(self.profiles.load(&entry.url), Ok(None))
                 {
                     add(
-                        tr(ui, "Forget device pairing", "Удалить привязку").into(),
+                        tr(
+                            ui,
+                            "Forget device pairing",
+                            "Удалить привязку",
+                            "Құрылғы байланысын үзу",
+                        )
+                        .into(),
                         EditAction::Forget,
                     );
                 }
-                add(tr(ui, "Done", "Готово").into(), EditAction::Cancel);
-                tr(ui, "Edit catalog", "Изменить каталог")
+                add(tr(ui, "Done", "Готово", "Дайын").into(), EditAction::Cancel);
+                tr(ui, "Edit catalog", "Изменить каталог", "Каталогты өңдеу")
             }
             Editor::Forget(entry) => {
-                add(tr(ui, "Cancel", "Отмена").into(), EditAction::Cancel);
+                add(
+                    tr(ui, "Cancel", "Отмена", "Бас тарту").into(),
+                    EditAction::Cancel,
+                );
                 add(
                     format!(
                         "{}\n{}",
-                        tr(ui, "Forget pairing", "Удалить привязку"),
+                        tr(ui, "Forget pairing", "Удалить привязку", "Байланысты үзу"),
                         entry.url
                     ),
                     EditAction::ConfirmForget,
                 );
-                tr(ui, "Forget pairing?", "Удалить привязку?")
+                tr(
+                    ui,
+                    "Forget pairing?",
+                    "Удалить привязку?",
+                    "Байланыс үзілсін бе?",
+                )
             }
             Editor::Confirm(entry) => {
-                add(tr(ui, "Cancel", "Отмена").into(), EditAction::Cancel);
+                add(
+                    tr(ui, "Cancel", "Отмена", "Бас тарту").into(),
+                    EditAction::Cancel,
+                );
                 add(
                     format!(
                         "{}\n{}",
-                        tr(ui, "Remove", "Удалить"),
+                        tr(ui, "Remove", "Удалить", "Жою"),
                         entry.label()?.lines().next().unwrap_or("OPDS")
                     ),
                     EditAction::Confirm,
                 );
-                tr(ui, "Remove catalog?", "Удалить каталог?")
+                tr(
+                    ui,
+                    "Remove catalog?",
+                    "Удалить каталог?",
+                    "Каталог жойылсын ба?",
+                )
             }
         };
         ui.set_catalog_view(title, &rows)
@@ -434,12 +500,18 @@ impl CatalogMenu {
         let input = ui.query().trim();
         if let (true, Some(i)) = (name, editing) {
             if input.len() > MAX_NAME || input.chars().any(char::is_control) {
-                return Err(tr(ui, "Invalid name", "Проверьте название").into());
+                return Err(tr(ui, "Invalid name", "Проверьте название", "Атауы жарамсыз").into());
             }
             saved.entries[i].name = input.into();
         } else {
-            let input = address(kind, input)
-                .map_err(|_| tr(ui, "Invalid catalog URL", "Проверьте адрес каталога"))?;
+            let input = address(kind, input).map_err(|_| {
+                tr(
+                    ui,
+                    "Invalid catalog URL",
+                    "Проверьте адрес каталога",
+                    "Каталог URL-і жарамсыз",
+                )
+            })?;
             let parsed = valid_url(&input)?;
             let same = |url: &str| valid_url(url).ok().as_ref() == Some(&parsed);
             if editing.is_none()
@@ -458,7 +530,13 @@ impl CatalogMenu {
                     .enumerate()
                     .any(|(i, e)| editing != Some(i) && e.kind == kind && same(&e.url))
             {
-                return Err(tr(ui, "Catalog already exists", "Каталог уже есть в списке").into());
+                return Err(tr(
+                    ui,
+                    "Catalog already exists",
+                    "Каталог уже есть в списке",
+                    "Каталог бар",
+                )
+                .into());
             }
             if let Some(i) = editing {
                 saved.entries[i].url = input;

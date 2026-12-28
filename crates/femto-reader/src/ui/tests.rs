@@ -334,7 +334,7 @@ fn usb_handoff_is_static_readable_and_fits_both_picco_orientations() {
     for (width, height) in [(480, 800), (800, 480)] {
         reader.state.layout.width = width;
         reader.state.layout.height = height;
-        for language in [Language::English, Language::Russian] {
+        for language in Language::ALL {
             ui.set_language(language);
             for levels in [2, 4] {
                 let pixels = ui.render_usb_storage(&reader, levels).unwrap();
@@ -536,11 +536,12 @@ fn language_choice_applies_immediately_and_survives_desktop_and_card_restarts() 
     r.state.layout.hyphenation = Hyphenation::French;
     for (settings, language, chosen, expected) in [
         ("Settings", "Language", "Русский", Language::Russian),
-        ("Настройки", "Язык", "English", Language::English),
+        ("Настройки", "Язык", "Қазақша", Language::Kazakh),
+        ("Баптаулар", "Тіл", "English", Language::English),
     ] {
         ui.choose(&mut r, settings).unwrap();
         ui.choose(&mut r, language).unwrap();
-        assert_eq!(ui.entries(&r).len(), 2);
+        assert_eq!(ui.entries(&r).len(), Language::ALL.len());
         ui.render(&mut r, 2).unwrap();
         ui.choose(&mut r, chosen).unwrap();
         assert_eq!(ui.language(), expected);
@@ -686,11 +687,35 @@ fn keyboard_switches_scripts_and_shifts_just_the_next_letter() {
         ui.choose(&mut reader, key).unwrap();
     }
     assert_eq!(ui.query(), "яЯёaZ0@q");
+    ui.tap(&mut reader, 100, 750).unwrap(); // KK
     ui.tap(&mut reader, 100, 750).unwrap(); // RU
     ui.tap(&mut reader, 20, 500).unwrap(); // й
     ui.set_language(Language::English);
     ui.tap(&mut reader, 20, 500).unwrap(); // q
     assert_eq!(ui.query(), "яЯёaZ0@qйq");
+}
+
+#[test]
+fn kazakh_keyboard_covers_all_letters_numbers_and_script_changes() {
+    let mut r = reader();
+    let mut ui = ReaderUi::default();
+    ui.set_language(Language::Kazakh);
+    ui.open_catalog_search();
+    let mut expected = String::new();
+    for c in "әғқңөұүһі".chars() {
+        let uppercase = c.to_uppercase().to_string();
+        for key in [c.to_string(), "Shift".to_string(), uppercase.clone()] {
+            ui.choose(&mut r, &key).unwrap();
+        }
+        expected.push(c);
+        expected.push_str(&uppercase);
+    }
+    for key in ["?123", "5", "АӘБ", "ө", "RU", "ё", "EN", "q", "KK", "і"] {
+        ui.choose(&mut r, key).unwrap();
+    }
+    assert_eq!(ui.query(), format!("{expected}5өёqі"));
+    assert_eq!(ui.language(), Language::Kazakh);
+    ui.render(&mut r, 2).unwrap();
 }
 
 #[test]
@@ -763,7 +788,9 @@ fn library_groups_multi_author_books_and_sorts_numeric_series() {
     let mut r = reader();
     let mut ui = ReaderUi::default();
     ui.set_language(Language::Russian);
-    ui.set_library(Library::scan_cached(dir.path(), 256).unwrap());
+    let library = Library::scan_cached(dir.path(), 256).unwrap();
+    assert!(library.entries[0].matches_key("үрей"));
+    ui.set_library(library);
     ui.set_library(Library::load_cached(dir.path(), 256).unwrap());
     ui.open_library();
     ui.choose(&mut r, "Серии").unwrap();

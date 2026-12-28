@@ -2,7 +2,7 @@
 //! retained. Its pages use the reader's fonts and layout but never enter
 //! the local book's history, highlights, SD index or reading statistics.
 use super::{
-    Canvas, CatalogEvent, Effect, Language, Panel, Reader, ReaderUi, Result,
+    Canvas, CatalogEvent, Effect, Panel, Reader, ReaderUi, Result,
     home::{Area, Sheet},
 };
 use crate::{
@@ -211,7 +211,7 @@ impl ReaderUi {
                 canvas: Canvas { pixels, width },
                 reader,
                 levels,
-                ru: self.language == Language::Russian,
+                language: self.language,
             };
             view.canvas.chevron(18, top + height / 2, false, 0);
             let label = self.error.as_deref().unwrap_or(&self.catalog_title);
@@ -240,6 +240,7 @@ impl ReaderUi {
 
 #[cfg(test)]
 mod tests {
+    use super::super::Language;
     use super::*;
     use crate::ui::tests::reader;
 

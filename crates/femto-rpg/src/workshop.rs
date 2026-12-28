@@ -36,6 +36,8 @@ pub struct Draft {
     pub data: Value,
     pub language: &'static str,
     pub words: BTreeMap<String, String>,
+    original: &'static str,
+    other: BTreeMap<String, String>,
 }
 
 impl Adventure {
@@ -64,36 +66,51 @@ pub fn copy_number(entries: &[Adventure], index: usize) -> Option<usize> {
 
 impl Draft {
     pub fn new(ru: bool) -> Self {
-        let t = |r, e| if ru { r } else { e };
+        Self::localized(if ru { "ru" } else { "en" })
+    }
+
+    pub fn localized(code: &str) -> Self {
+        let original = match code {
+            "kk" => "kk",
+            "en" => "en",
+            _ => "ru",
+        };
+        let t = |r, e, k| match original {
+            "kk" => k,
+            "en" => e,
+            _ => r,
+        };
         let data = json!({
-            "id":"story","format":3,"revision":1,"title":t("Ночная переправа","Night Crossing"),
-            "author":t("Автор","Author"),
-            "blurb":t("Кто позовёт паромщика до рассвета?","Who will call the ferryman before dawn?"),
-            "name":t("Мира","Mira"),"cover":"pier","start":"bank","items":{},
-            "skills":[t("Сила","Strength"),t("Сноровка","Dexterity"),t("Слово","Eloquence")],
+            "id":"story","source_language":original,"format":3,"revision":1,"title":t("Ночная переправа","Night Crossing","Түнгі өткел"),
+            "author":t("Автор","Author","Автор"),
+            "blurb":t("Кто позовёт паромщика до рассвета?","Who will call the ferryman before dawn?","Таң атқанша паромшыны кім шақырады?"),
+            "name":t("Мира","Mira","Мира"),"cover":"pier","start":"bank","items":{},
+            "skills":[t("Сила","Strength","Күш"),t("Сноровка","Dexterity","Ептілік"),t("Слово","Eloquence","Шешендік")],
             "roles":[{"id":"guest","icon":"eye","hp":12,"gold":5,"values":[2,2,2],
-                "label":t("Путница","Traveller"),"hint":t("Начать у реки","Start by the river"),
-                "story":t("За рекой тебя ждут.","Someone waits across the river.")}],
+                "label":t("Путница","Traveller","Жолаушы"),"hint":t("Начать у реки","Start by the river","Өзеннен бастау"),
+                "story":t("За рекой тебя ждут.","Someone waits across the river.","Арғы бетте сені күтіп отыр.")}],
             "world":{
                 "limit":24,"death":"late","timeout":"late",
                 "rooms":[
-                    {"id":"bank","title":t("Берег","Riverbank"),"art":"pier","exits":["pier"],"rest":true,
-                    "text":t("Тропа ведёт к причалу. Паром отойдёт с первым лучом.","A path leads to the pier. The ferry leaves at dawn.")},
-                    {"id":"pier","title":t("Причал","Pier"),"exits":["bank"],
-                    "text":t("В тумане звенит колокольчик.","A little bell rings in the mist."),
-                    "actions":[{"id":"ring","label":t("Позвать паромщика","Call the ferryman"),
-                    "success":{"text":t("Из тумана выплывает лодка.","A boat slips out of the mist."),"ending":"crossed"}}]}
+                    {"id":"bank","title":t("Берег","Riverbank","Жаға"),"art":"pier","exits":["pier"],"rest":true,
+                    "text":t("Тропа ведёт к причалу. Паром отойдёт с первым лучом.","A path leads to the pier. The ferry leaves at dawn.","Соқпақ айлаққа апарады. Паром таң ата кетеді.")},
+                    {"id":"pier","title":t("Причал","Pier","Айлақ"),"exits":["bank"],
+                    "text":t("В тумане звенит колокольчик.","A little bell rings in the mist.","Тұманда қоңырау сыңғырлайды."),
+                    "actions":[{"id":"ring","label":t("Позвать паромщика","Call the ferryman","Паромшыны шақыру"),
+                    "success":{"text":t("Из тумана выплывает лодка.","A boat slips out of the mist.","Тұманнан қайық шықты."),"ending":"crossed"}}]}
                 ],
                 "endings":[
-                    {"id":"crossed","title":t("Дома","Home"),"text":t("На берегу зажгли огни.","Lights shine across the river.")},
-                    {"id":"late","title":t("Опоздание","Too late"),"text":t("У причала пусто.","The pier is deserted.")}
+                    {"id":"crossed","title":t("Дома","Home","Үйде"),"text":t("На берегу зажгли огни.","Lights shine across the river.","Жағада от жағылды.")},
+                    {"id":"late","title":t("Опоздание","Too late","Кешігу"),"text":t("У причала пусто.","The pier is deserted.","Айлақта ешкім жоқ.")}
                 ]
             }
         });
         Self {
             data,
             source: None,
-            language: t("en", "ru"),
+            original,
+            language: if original == "en" { "ru" } else { "en" },
+            other: BTreeMap::new(),
             words: BTreeMap::new(),
         }
     }
@@ -144,18 +161,67 @@ impl Draft {
             }
         }
         data["world"] = world;
-        let (language, words) = if let Some(lang) = p.language {
-            (lang, decode_words(&p.fetch(6, lang)?)?)
+        let mut maps = BTreeMap::new();
+        for code in p.translations.keys().copied().collect::<Vec<_>>() {
+            maps.insert(code, decode_words(&p.fetch(6, code)?)?);
+        }
+        Self::from_maps(Some(a.clone()), data, maps)
+    }
+
+    fn from_maps(
+        source: Option<Adventure>,
+        data: Value,
+        mut maps: BTreeMap<&'static str, BTreeMap<String, String>>,
+    ) -> Result<Self> {
+        let title = data["title"].as_str().unwrap_or_default();
+        let likely = if title.chars().any(|c| "ӘәҒғҚқҢңӨөҰұҮүҺһІі".contains(c)) {
+            "kk"
+        } else if title.chars().any(|c| matches!(c, 'А'..='я' | 'Ё' | 'ё')) {
+            "ru"
         } else {
-            let ru = a.title.chars().any(|c| matches!(c, 'А'..='я' | 'Ё' | 'ё'));
-            (if ru { "en" } else { "ru" }, BTreeMap::new())
+            "en"
         };
+        let original = match data["source_language"].as_str() {
+            Some("en") => "en",
+            Some("ru") => "ru",
+            Some("kk") => "kk",
+            Some(_) => return Err("source_language".into()),
+            None => [likely, "ru", "en", "kk"]
+                .into_iter()
+                .find(|l| !maps.contains_key(l))
+                .ok_or("translations")?,
+        };
+        if maps.contains_key(original) {
+            return Err("translations".into());
+        }
+        let (language, words) = maps
+            .pop_first()
+            .unwrap_or_else(|| (if original == "en" { "ru" } else { "en" }, BTreeMap::new()));
         Ok(Self {
-            source: Some(a.clone()),
+            source,
             data,
             language,
             words,
+            original,
+            other: maps.pop_first().map_or_else(BTreeMap::new, |(_, m)| m),
         })
+    }
+
+    pub fn original(&self) -> &'static str {
+        self.original
+    }
+    pub fn alternate(&self) -> &'static str {
+        ["en", "ru", "kk"]
+            .into_iter()
+            .find(|l| *l != self.original && *l != self.language)
+            .unwrap()
+    }
+    pub fn switch_translation(&mut self) {
+        self.language = self.alternate();
+        std::mem::swap(&mut self.other, &mut self.words);
+    }
+    pub fn other_words(&self) -> &BTreeMap<String, String> {
+        &self.other
     }
 
     /// Create an isolated trial. Both validation and play use the exact bytes
@@ -285,6 +351,9 @@ impl Draft {
         }
         if !self.words.is_empty() {
             records.insert((6, self.language.into()), encode_words(&self.words)?);
+        }
+        if !self.other.is_empty() {
+            records.insert((6, self.alternate().into()), encode_words(&self.other)?);
         }
         let metadata = serde_json::to_vec(&meta)?;
         let mut offset = 24 + metadata.len() + 48 * records.len();

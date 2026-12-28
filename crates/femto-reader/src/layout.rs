@@ -427,6 +427,22 @@ impl Fonts {
             masks: std::sync::Mutex::new(crate::glyph_cache::GlyphCache::new(512 * 1024, 1024)),
         }
     }
+    /// Keep the user's fallback order. On Picco the regular menu subset
+    /// already lives in flash and can fill missing Cyrillic glyphs in books.
+    pub fn with_cyrillic_fallback(mut self) -> Result<Self> {
+        const LETTERS: &str =
+            "АӘБВГҒДЕЁЖЗИЙКҚЛМНҢОӨПРСТУҰҮФХҺЦЧШЩЪЫІЬЭЮЯаәбвгғдеёжзийкқлмнңоөпрстуұүфхһцчшщъыіьэюя";
+        if self.fallback.len() < 8
+            && !self.regular.covers(LETTERS)
+            && !self.fallback.iter().any(|face| face.covers(LETTERS))
+        {
+            self.fallback.push(Font::from_static(include_bytes!(
+                "../fonts/DejaVuSansUI-Regular.ttf"
+            ))?);
+        }
+        Ok(self)
+    }
+
     /// Content hash of every font slot in selection order.
     pub(crate) fn digest(&self) -> u64 {
         let slots = [
@@ -2171,6 +2187,33 @@ mod raster_cache_tests {
         assert!(std::ptr::eq(regular, bold));
         assert_ne!(bold.bold.as_ref().unwrap().digest, regular.regular.digest);
         assert!(std::ptr::eq(book.menu("日本語", false), &book));
+    }
+
+    #[test]
+    fn kazakh_letters_render_in_both_menus_and_on_libron_devices() {
+        let text = "ӘәҒғҚқҢңӨөҰұҮүҺһІі";
+        let libron = || {
+            Font::from_static(include_bytes!(
+                "../../../firmware/picco/fonts/Libron-Regular.ttf"
+            ))
+            .unwrap()
+        };
+        let book = Fonts::new(libron()).with_cyrillic_fallback().unwrap();
+        assert_eq!(
+            book.segments(text, 0, TextStyle::default()),
+            vec![(0..text.len(), 4)]
+        );
+        assert_eq!(book.segments("A", 0, TextStyle::default()), vec![(0..1, 0)]);
+        let menu = book.menu(text, false);
+        assert!(menu.regular.covers(text));
+        assert!(menu.bold.as_ref().unwrap().covers(text));
+        let serif =
+            Font::from_static(include_bytes!("../../../tests/fixtures/DejaVuSerif.ttf")).unwrap();
+        let standard = Fonts::new(serif).with_cyrillic_fallback().unwrap();
+        assert!(standard.fallback.is_empty());
+        let mut full = Fonts::new(libron());
+        full.fallback = (0..8).map(|_| libron()).collect();
+        assert_eq!(full.with_cyrillic_fallback().unwrap().fallback.len(), 8);
     }
 
     #[test]

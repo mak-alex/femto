@@ -8,84 +8,98 @@ pub(super) fn caption(value: &Value) -> &str {
         .find_map(|k| value[k].as_str())
         .unwrap_or_default()
 }
-pub(super) fn title(ru: bool, k: &str) -> &str {
+pub(super) fn title(language: Language, k: &str) -> &str {
     match k {
-        "name" => local(ru, "Имя", "Name"),
-        "title" => local(ru, "Название", "Title"),
-        "blurb" => local(ru, "Аннотация", "Blurb"),
-        "label" => local(ru, "Название", "Label"),
-        "author" => local(ru, "Автор", "Author"),
-        "text" => local(ru, "Текст", "Text"),
-        "skills" => local(ru, "Навыки", "Skills"),
-        "values" => local(ru, "Начальные навыки", "Starting skills"),
-        "story" => local(ru, "Биография", "Biography"),
-        "hint" => local(ru, "Подсказка", "Hint"),
-        "limit" => local(ru, "Предел угрозы", "Threat limit"),
-        "locked" => local(ru, "Причина блокировки", "Lock message"),
-        "actions" => local(ru, "Действия", "Actions"),
-        "success" => local(ru, "Успех", "Success"),
-        "failure" => local(ru, "Неудача", "Failure"),
-        "variants" => local(ru, "Варианты описания", "Descriptions"),
-        "hp" => local(ru, "Здоровье", "Health"),
-        "gold" => local(ru, "Монеты", "Coins"),
-        "attack" => local(ru, "Атака", "Attack"),
-        "speed" => local(ru, "Скорость", "Speed"),
-        "power" => local(ru, "Сила", "Power"),
-        "price" => local(ru, "Цена", "Price"),
-        "xp" => local(ru, "Опыт", "XP"),
-        "dc" => local(ru, "Сложность", "Difficulty"),
-        "count" => local(ru, "Запас", "Stock"),
-        "heal" => local(ru, "Лечение", "Healing"),
-        "rest" => local(ru, "Разрешить отдых", "Allow rest"),
-        "aggressive" => local(ru, "Нападает первым", "Attacks first"),
-        "rep" => local(ru, "Молва", "Reputation"),
-        "threat" => local(ru, "Угроза", "Threat"),
-        "at" => local(ru, "Час", "Hour"),
-        "period" => local(ru, "Период", "Period"),
-        "weapon" => local(ru, "Оружие", "Weapon"),
-        "armor" => local(ru, "Доспех", "Armour"),
-        "weight" => local(ru, "Вес события", "Event weight"),
-        "cooldown" => local(ru, "Перерыв", "Cooldown"),
-        "goal" => local(ru, "Цель", "Goal"),
-        "nature" => local(ru, "Характер", "Nature"),
-        "favour" => local(ru, "Услуга", "Favour"),
-        "trust" => local(ru, "Доверие", "Trust"),
-        "objective" => local(ru, "Показывать как цель", "Show as objective"),
-        "from" => local(ru, "С часа", "From hour"),
-        "through" => local(ru, "До часа", "Through hour"),
-        "voice" => local(ru, "Внутренний голос", "Inner voice"),
-        "miss" => local(ru, "При неудаче", "On failure"),
+        "name" => language.tr3("Имя", "Name", "Есім"),
+        "title" => language.tr3("Название", "Title", "Атауы"),
+        "blurb" => language.tr3("Аннотация", "Blurb", "Аңдатпа"),
+        "label" => language.tr3("Название", "Label", "Атауы"),
+        "author" => language.tr3("Автор", "Author", "Автор"),
+        "text" => language.tr3("Текст", "Text", "Мәтін"),
+        "skills" => language.tr3("Навыки", "Skills", "Дағдылар"),
+        "values" => language.tr3("Начальные навыки", "Starting skills", "Бастапқы дағдылар"),
+        "story" => language.tr3("Биография", "Biography", "Өмірбаян"),
+        "hint" => language.tr3("Подсказка", "Hint", "Кеңес"),
+        "limit" => language.tr3("Предел угрозы", "Threat limit", "Қауіп шегі"),
+        "locked" => language.tr3("Причина блокировки", "Lock message", "Бұғаттау себебі"),
+        "actions" => language.tr3("Действия", "Actions", "Әрекеттер"),
+        "success" => language.tr3("Успех", "Success", "Сәтті"),
+        "failure" => language.tr3("Неудача", "Failure", "Сәтсіздік"),
+        "variants" => language.tr3("Варианты описания", "Descriptions", "Сипаттама нұсқалары"),
+        "hp" => language.tr3("Здоровье", "Health", "Денсаулық"),
+        "gold" => language.tr3("Монеты", "Coins", "Тиын"),
+        "attack" => language.tr3("Атака", "Attack", "Шабуыл"),
+        "speed" => language.tr3("Скорость", "Speed", "Жылдамдық"),
+        "power" => language.tr3("Сила", "Power", "Күш"),
+        "price" => language.tr3("Цена", "Price", "Баға"),
+        "xp" => language.tr3("Опыт", "XP", "Тәжірибе"),
+        "dc" => language.tr3("Сложность", "Difficulty", "Қиындық"),
+        "count" => language.tr3("Запас", "Stock", "Қор"),
+        "heal" => language.tr3("Лечение", "Healing", "Ем"),
+        "rest" => language.tr3("Разрешить отдых", "Allow rest", "Демалуға рұқсат"),
+        "aggressive" => language.tr3("Нападает первым", "Attacks first", "Бірінші шабуылдайды"),
+        "rep" => language.tr3("Молва", "Reputation", "Бедел"),
+        "threat" => language.tr3("Угроза", "Threat", "Қауіп"),
+        "at" => language.tr3("Час", "Hour", "Сағат"),
+        "period" => language.tr3("Период", "Period", "Кезең"),
+        "weapon" => language.tr3("Оружие", "Weapon", "Қару"),
+        "armor" => language.tr3("Доспех", "Armour", "Сауыт"),
+        "weight" => language.tr3("Вес события", "Event weight", "Оқиға салмағы"),
+        "cooldown" => language.tr3("Перерыв", "Cooldown", "Үзіліс"),
+        "goal" => language.tr3("Цель", "Goal", "Мақсат"),
+        "nature" => language.tr3("Характер", "Nature", "Мінез"),
+        "favour" => language.tr3("Услуга", "Favour", "Қызмет"),
+        "trust" => language.tr3("Доверие", "Trust", "Сенім"),
+        "objective" => language.tr3(
+            "Показывать как цель",
+            "Show as objective",
+            "Мақсат ретінде көрсету",
+        ),
+        "from" => language.tr3("С часа", "From hour", "Басталу сағаты"),
+        "through" => language.tr3("До часа", "Through hour", "Аяқталу сағаты"),
+        "voice" => language.tr3("Внутренний голос", "Inner voice", "Ішкі дауыс"),
+        "miss" => language.tr3("При неудаче", "On failure", "Сәтсіз болса"),
         _ => k,
     }
 }
 
 impl Studio {
-    pub(super) fn rows(&self, ru: bool, browser: bool) -> Vec<Row> {
-        let t = |r, e| local(ru, r, e);
+    pub(super) fn rows(&self, language: Language, browser: bool) -> Vec<Row> {
+        let t = |r, e, k| language.tr3(r, e, k);
         if matches!(self.page, Page::Start) {
             let mut rows = vec![Row::new(
-                t("Новая кампания", "New campaign"),
+                t("Новая кампания", "New campaign", "Жаңа науқан"),
                 t(
                     "Два места, развязка и герой",
                     "Two places, an ending and a hero",
+                    "Екі орын, шешім және кейіпкер",
                 ),
                 Icon::Add,
                 Job::New,
             )];
             if browser {
                 rows.push(Row::new(
-                    t("В браузере", "In a browser"),
-                    t("Веб-мастерская по Wi-Fi", "Web workshop over Wi-Fi"),
+                    t("В браузере", "In a browser", "Браузерде"),
+                    t(
+                        "Веб-мастерская по Wi-Fi",
+                        "Web workshop over Wi-Fi",
+                        "Wi-Fi арқылы веб-шеберхана",
+                    ),
                     Icon::Wifi,
                     Job::Browser,
                 ));
             }
             for (i, a) in self.sources.iter().enumerate() {
-                let badge = copy_badge(&self.sources, i, ru);
+                let badge = copy_badge(&self.sources, i, language);
                 rows.push(Row::new(
                     shelf_title(&a.title, badge.as_deref()),
                     badge.unwrap_or_else(|| {
-                        t("Оригинал · изменить копию", "Original · edit a copy").into()
+                        t(
+                            "Оригинал · изменить копию",
+                            "Original · edit a copy",
+                            "Түпнұсқа · көшірмені өңдеу",
+                        )
+                        .into()
                     }),
                     Icon::Book,
                     Job::Copy(i),
@@ -96,14 +110,26 @@ impl Studio {
         if matches!(self.page, Page::Discard) {
             return vec![
                 Row::new(
-                    t("Продолжить правки", "Keep editing"),
-                    t("Черновик ещё не сохранён", "Draft not yet saved"),
+                    t("Продолжить правки", "Keep editing", "Өңдеуді жалғастыру"),
+                    t(
+                        "Черновик ещё не сохранён",
+                        "Draft not yet saved",
+                        "Жоба әлі сақталмады",
+                    ),
                     Icon::Edit,
                     Job::UndoExit,
                 ),
                 Row::new(
-                    t("Отменить правки", "Discard changes"),
-                    t("Исходная игра сохранится", "The original stays untouched"),
+                    t(
+                        "Отменить правки",
+                        "Discard changes",
+                        "Өзгерістерді болдырмау",
+                    ),
+                    t(
+                        "Исходная игра сохранится",
+                        "The original stays untouched",
+                        "Бастапқы ойын сақталады",
+                    ),
                     Icon::Trash,
                     Job::Discard,
                 ),
@@ -111,11 +137,11 @@ impl Studio {
         }
         let d = self.draft.as_ref().unwrap();
         if let Page::Pair(pair) = &self.page {
-            return self.pair_rows(pair, ru);
+            return self.pair_rows(pair, language);
         }
         let w = &d.data["world"];
         let mut rows = Vec::new();
-        let mut browse = |path: &str, r, e, icon| {
+        let mut browse = |path: &str, r, e, k, icon| {
             let Some(v) = d.data.pointer(path) else {
                 return;
             };
@@ -130,47 +156,102 @@ impl Studio {
                 },
             );
             rows.push(Row::new(
-                t(r, e),
+                t(r, e, k),
                 note,
                 icon,
-                Job::Go(Page::Browse(path.into(), t(r, e).into())),
+                Job::Go(Page::Browse(path.into(), t(r, e, k).into())),
             ));
         };
         match &self.page {
             Page::Project => {
-                browse("", "Об игре", "Campaign", Icon::Book);
-                browse("/world/rooms", "Локации", "Locations", Icon::Map);
-                browse("/roles", "Герои", "Heroes", Icon::Author);
-                browse("/world/npcs", "Жители", "Residents", Icon::Talk);
-                browse("/world/endings", "Финалы", "Endings", Icon::Star);
-                browse("/world/items", "Предметы", "Items", Icon::Bag);
-                browse("/world/enemies", "Противники", "Enemies", Icon::Sword);
-                browse("/world/quests", "Задания", "Quests", Icon::Compass);
-                browse("/world/events", "Хронология", "Timeline", Icon::Clock);
+                browse("", "Об игре", "Campaign", "Ойын туралы", Icon::Book);
+                browse(
+                    "/world/rooms",
+                    "Локации",
+                    "Locations",
+                    "Мекендер",
+                    Icon::Map,
+                );
+                browse("/roles", "Герои", "Heroes", "Кейіпкерлер", Icon::Author);
+                browse(
+                    "/world/npcs",
+                    "Жители",
+                    "Residents",
+                    "Тұрғындар",
+                    Icon::Talk,
+                );
+                browse(
+                    "/world/endings",
+                    "Финалы",
+                    "Endings",
+                    "Соңғы көріністер",
+                    Icon::Star,
+                );
+                browse("/world/items", "Предметы", "Items", "Заттар", Icon::Bag);
+                browse(
+                    "/world/enemies",
+                    "Противники",
+                    "Enemies",
+                    "Қарсыластар",
+                    Icon::Sword,
+                );
+                browse(
+                    "/world/quests",
+                    "Задания",
+                    "Quests",
+                    "Тапсырмалар",
+                    Icon::Compass,
+                );
+                browse(
+                    "/world/events",
+                    "Хронология",
+                    "Timeline",
+                    "Хронология",
+                    Icon::Clock,
+                );
                 browse(
                     "/world/living/rules",
                     "Правила мира",
                     "World rules",
+                    "Әлем ережелері",
                     Icon::Genre,
                 );
-                browse("/world/living/notes", "Дневник", "Journal", Icon::Edit);
+                browse(
+                    "/world/living/notes",
+                    "Дневник",
+                    "Journal",
+                    "Күнделік",
+                    Icon::Edit,
+                );
                 browse(
                     "/world/tactics/companions",
                     "Спутники",
                     "Companions",
+                    "Серіктер",
                     Icon::Boot,
                 );
                 browse(
                     "/world/living/people",
                     "Мотивы жителей",
                     "Motives",
+                    "Тұрғындардың мақсаттары",
                     Icon::Talk,
                 );
+                rows.push(Row::new(
+                    t("Язык перевода", "Target language", "Аударма тілі"),
+                    format!(
+                        "{} → {}",
+                        self.text_language(true).native_name(),
+                        d.alternate().to_uppercase()
+                    ),
+                    Icon::Talk,
+                    Job::SwitchTranslation,
+                ));
                 rows.insert(
                     1,
                     Row::new(
-                        t("Переводы", "Translations"),
-                        self.progress(ru),
+                        t("Переводы", "Translations", "Аудармалар"),
+                        self.progress(language),
                         Icon::Talk,
                         Job::Pair(None),
                     ),
@@ -186,9 +267,9 @@ impl Studio {
                     rows.push(Row::new(
                         self.translated_text(caption(dest)),
                         if active {
-                            t("Есть путь · убрать", "Linked · remove")
+                            t("Есть путь · убрать", "Linked · remove", "Жол бар · өшіру")
                         } else {
-                            t("Добавить путь", "Link this place")
+                            t("Добавить путь", "Link this place", "Жол қосу")
                         },
                         if active { Icon::Verify } else { Icon::Add },
                         Job::ToggleLink(path.clone(), dest["id"].as_str().unwrap().into()),
@@ -197,7 +278,7 @@ impl Studio {
             }
             Page::Endings(path) => {
                 rows.push(Row::new(
-                    t("Продолжить игру", "Stay in game"),
+                    t("Продолжить игру", "Stay in game", "Ойынды жалғастыру"),
                     "",
                     Icon::Back,
                     Job::Set(path.clone(), Value::Null),
@@ -211,23 +292,23 @@ impl Studio {
                     ));
                 }
             }
-            Page::Browse(path, _) => self.fields(path, ru, &mut rows),
+            Page::Browse(path, _) => self.fields(path, language, &mut rows),
             _ => unreachable!(),
         }
         rows.push(Row::new(
-            t("Проверить", "Check"),
+            t("Проверить", "Check", "Тексеру"),
             "",
             Icon::Verify,
             Job::Check,
         ));
         rows.push(Row::new(
-            t("Играть", "Playtest"),
+            t("Играть", "Playtest", "Ойнау"),
             "",
             Icon::Compass,
             Job::Play,
         ));
         rows.push(Row::new(
-            t("На полку", "Publish"),
+            t("На полку", "Publish", "Сөреге"),
             "",
             Icon::Export,
             Job::Publish,
@@ -235,7 +316,7 @@ impl Studio {
         rows.push(Row::new(
             format!(
                 "{} · {}",
-                t("Текст", "Text"),
+                t("Текст", "Text", "Мәтін"),
                 self.text_language(self.translated).code().to_uppercase()
             ),
             "",
@@ -245,8 +326,8 @@ impl Studio {
         rows
     }
 
-    fn fields(&self, path: &str, ru: bool, rows: &mut Vec<Row>) {
-        let t = |r, e| local(ru, r, e);
+    fn fields(&self, path: &str, language: Language, rows: &mut Vec<Row>) {
+        let t = |r, e, k| language.tr3(r, e, k);
         let d = self.draft.as_ref().unwrap();
         let v = d.data.pointer(path).unwrap();
         let room = path.starts_with("/world/rooms/") && v["exits"].is_array();
@@ -257,7 +338,7 @@ impl Studio {
             let mut icon = Icon::Edit;
             let (hint, job) = if value.as_str().is_some_and(|s| s.trim().is_empty()) {
                 (
-                    t("Добавить оригинал", "Add original").into(),
+                    t("Добавить оригинал", "Add original", "Түпнұсқа қосу").into(),
                     Job::Field(Field {
                         limit: translations::limit(&p),
                         path: p,
@@ -279,9 +360,9 @@ impl Studio {
                     }
                 } else {
                     let status = if self.catalog.review.contains_key(s) {
-                        t("проверить", "review")
+                        t("проверить", "review", "тексеру")
                     } else {
-                        t("нет", "missing")
+                        t("нет", "missing", "жоқ")
                     };
                     name.push_str(&format!("  ·  {status} {dest}"));
                     s
@@ -299,9 +380,9 @@ impl Studio {
             } else if let Some(b) = value.as_bool() {
                 (
                     if b {
-                        t("Да", "Yes")
+                        t("Да", "Yes", "Иә")
                     } else {
-                        t("Нет", "No")
+                        t("Нет", "No", "Жоқ")
                     }
                     .into(),
                     Job::Set(p, json!(!b)),
@@ -313,14 +394,14 @@ impl Studio {
                     if original.is_empty() || d.words.contains_key(original) {
                         original.to_owned()
                     } else {
-                        t("Нет перевода", "Missing translation").to_owned()
+                        t("Нет перевода", "Missing translation", "Аударма жоқ").to_owned()
                     }
                 } else if let Some(exits) = value["exits"].as_array() {
                     format!(
                         "{} {}  ·  {} {}",
-                        t("Переходы", "Exits"),
+                        t("Переходы", "Exits", "Өткелдер"),
                         exits.len(),
-                        t("Действия", "Actions"),
+                        t("Действия", "Actions", "Әрекеттер"),
                         value["actions"].as_array().map_or(0, Vec::len)
                     )
                 } else if v.is_array() {
@@ -345,9 +426,13 @@ impl Studio {
         };
         if path.is_empty() {
             for k in ["title", "author", "blurb", "name", "skills"] {
-                field(k, &v[k], title(ru, k));
+                field(k, &v[k], title(language, k));
             }
-            field("world/limit", &v["world"]["limit"], title(ru, "limit"));
+            field(
+                "world/limit",
+                &v["world"]["limit"],
+                title(language, "limit"),
+            );
         } else if let Some(list) = v.as_array() {
             for (i, value) in list.iter().enumerate() {
                 let name = if path.ends_with("/values") {
@@ -356,7 +441,7 @@ impl Studio {
                     self.translated_text(caption(value))
                 };
                 let label = if name.is_empty() {
-                    format!("{} {}", t("Запись", "Entry"), i + 1)
+                    format!("{} {}", t("Запись", "Entry", "Жазба"), i + 1)
                 } else {
                     name.into()
                 };
@@ -364,7 +449,7 @@ impl Studio {
             }
             if path == "/world/endings" {
                 rows.push(Row::new(
-                    t("Новый финал", "Add ending"),
+                    t("Новый финал", "Add ending", "Жаңа аяқталу"),
                     "",
                     Icon::Add,
                     Job::AddEnd,
@@ -424,18 +509,18 @@ impl Studio {
                 "miss",
             ] {
                 if let Some(value) = v.get(key) {
-                    field(key, value, title(ru, key));
+                    field(key, value, title(language, key));
                 }
             }
             if room {
-                field("rest", &json!(v["rest"] == true), title(ru, "rest"));
+                field("rest", &json!(v["rest"] == true), title(language, "rest"));
             }
             if owner {
                 if let Some(a) = v.get("actions") {
-                    field("actions", a, title(ru, "actions"));
+                    field("actions", a, title(language, "actions"));
                 }
                 rows.push(Row::new(
-                    t("Новое действие", "Add action"),
+                    t("Новое действие", "Add action", "Жаңа әрекет"),
                     "",
                     Icon::Add,
                     Job::AddAction(path.into()),
@@ -443,27 +528,27 @@ impl Studio {
             }
             if room {
                 rows.push(Row::new(
-                    t("Переходы", "Exits"),
-                    t("Пути отсюда", "One-way exits"),
+                    t("Переходы", "Exits", "Өткелдер"),
+                    t("Пути отсюда", "One-way exits", "Осы жерден шығатын жолдар"),
                     Icon::Map,
                     Job::Go(Page::Links(path.into())),
                 ));
                 rows.push(Row::new(
-                    t("Новая локация", "Add location"),
-                    t("Путь туда и обратно", "Connect both ways"),
+                    t("Новая локация", "Add location", "Жаңа орын"),
+                    t("Путь туда и обратно", "Connect both ways", "Екі жаққа жол"),
                     Icon::Add,
                     Job::AddRoom(path.into()),
                 ));
                 rows.push(Row::new(
-                    t("Новый житель", "Add resident"),
+                    t("Новый житель", "Add resident", "Жаңа тұрғын"),
                     "",
                     Icon::Add,
                     Job::AddNpc(path.into()),
                 ));
                 rows.push(Row::new(
-                    t("Начинать здесь", "Start here"),
+                    t("Начинать здесь", "Start here", "Осы жерден бастау"),
                     if d.data["start"] == v["id"] {
-                        t("Выбрано", "Selected")
+                        t("Выбрано", "Selected", "Таңдалды")
                     } else {
                         ""
                     },
@@ -477,9 +562,12 @@ impl Studio {
                     .unwrap()
                     .iter()
                     .find(|e| e["id"] == v["ending"])
-                    .map_or(t("Продолжить игру", "Stay in game"), caption);
+                    .map_or(
+                        t("Продолжить игру", "Stay in game", "Ойынды жалғастыру"),
+                        caption,
+                    );
                 rows.push(Row::new(
-                    t("После действия", "After action"),
+                    t("После действия", "After action", "Әрекеттен кейін"),
                     self.translated_text(target),
                     Icon::Star,
                     Job::Go(Page::Endings(format!("{path}/ending"))),
@@ -488,8 +576,8 @@ impl Studio {
         }
     }
 
-    pub(super) fn add(&mut self, job: Job, ru: bool) -> Option<Page> {
-        let t = |r, e| local(ru, r, e);
+    pub(super) fn add(&mut self, job: Job, language: Language) -> Option<Page> {
+        let t = |r, e, k| language.tr3(r, e, k);
         let draft = self.draft.as_mut()?;
         let d = &mut draft.data;
         let mut ids = std::collections::HashSet::new();
@@ -516,7 +604,7 @@ impl Studio {
                 exits.push(json!(id));
                 (
                     "/world/rooms".into(),
-                    json!({"id":id,"title":t("Новое место","New place"),"text":t("Дорога уходит в лес.","The path leads into the woods."),"exits":[source]}),
+                    json!({"id":id,"title":t("Новое место","New place", "Жаңа мекен"),"text":t("Дорога уходит в лес.","The path leads into the woods.", "Жол орманға апарады."),"exits":[source]}),
                 )
             }
             Job::AddNpc(p) => {
@@ -526,12 +614,12 @@ impl Studio {
                 }
                 (
                     "/world/npcs".into(),
-                    json!({"id":id,"name":t("Странник","Wanderer"),"text":t("Я ждал тебя.","I have been waiting for you."),"route":[source]}),
+                    json!({"id":id,"name":t("Странник","Wanderer", "Жиһанкез"),"text":t("Я ждал тебя.","I have been waiting for you.", "Сені күтіп едім."),"route":[source]}),
                 )
             }
             Job::AddEnd => (
                 "/world/endings".into(),
-                json!({"id":id,"title":t("Новый финал","New ending"),"text":t("Брезжит рассвет.","Dawn breaks.")}),
+                json!({"id":id,"title":t("Новый финал","New ending", "Жаңа аяқталу"),"text":t("Брезжит рассвет.","Dawn breaks.", "Таң атып келеді.")}),
             ),
             Job::AddAction(p) => {
                 let r = d.pointer_mut(&p)?;
@@ -540,7 +628,7 @@ impl Studio {
                 }
                 (
                     format!("{p}/actions"),
-                    json!({"id":id,"label":t("Осмотреться","Look around"),"success":{"text":t("Здесь тихо.","It is quiet here."),"hp":0,"xp":0}}),
+                    json!({"id":id,"label":t("Осмотреться","Look around", "Айналаны шолу"),"success":{"text":t("Здесь тихо.","It is quiet here.", "Мұнда тыныш."),"hp":0,"xp":0}}),
                 )
             }
             _ => return None,

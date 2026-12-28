@@ -1,7 +1,7 @@
 //! A local, dismissible reading surface. Its page cache never participates
 //! in the book's history, saved position, or the online chapter's cursor.
 use super::{
-    Canvas, Effect, Language, Panel, Reader, ReaderUi, Result,
+    Canvas, Effect, Panel, Reader, ReaderUi, Result,
     home::{Area, Sheet},
 };
 use crate::{
@@ -161,7 +161,7 @@ impl ReaderUi {
             },
             reader,
             levels,
-            ru: self.language == Language::Russian,
+            language: self.language,
         };
         let mut config = note.pages.config();
         let body_height = h - HEADER - note.footer() - STROKE;
@@ -234,7 +234,7 @@ impl ReaderUi {
             canvas.fill(cx + i, cy + i, 3, 1, 0);
             canvas.fill(cx + 16 - i, cy + i, 3, 1, 0);
         }
-        let label = view.local("Сноска", "Footnote");
+        let label = view.local("Сноска", "Footnote", "Түсіндірме");
         let title = if note.marker.is_empty() || note.marker.chars().count() > 14 {
             label.to_owned()
         } else {
@@ -254,14 +254,14 @@ impl ReaderUi {
             let counter = if note.pages.is_complete() {
                 format!("{} / {}", index + 1, note.pages.bounds().len())
             } else {
-                format!("{} {}", view.local("Стр.", "Page"), index + 1)
+                format!("{} {}", view.local("Стр.", "Page", "Бет"), index + 1)
             };
             view.label(&counter, Area(x + 32, top, w - 64, FOOTER), 17, false, true)?;
             if index > 0 {
                 view.canvas.chevron(x + inset + 4, mid, false, 0);
                 if w >= 344 {
                     view.label(
-                        view.local("Назад", "Previous"),
+                        view.local("Назад", "Previous", "Артқа"),
                         Area(x + inset + 22, top, 94, FOOTER),
                         17,
                         true,
@@ -273,7 +273,7 @@ impl ReaderUi {
                 view.canvas.chevron(x + w - inset - 4, mid, true, 0);
                 if w >= 344 {
                     view.label(
-                        view.local("Далее", "Next"),
+                        view.local("Далее", "Next", "Келесі"),
                         Area(x + w - inset - 92, top, 76, FOOTER),
                         17,
                         true,
@@ -289,6 +289,7 @@ impl ReaderUi {
 
 #[cfg(test)]
 mod tests {
+    use super::super::Language;
     use super::*;
     use crate::{controller::Action, ui::tests::reader};
 

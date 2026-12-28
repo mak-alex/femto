@@ -75,9 +75,8 @@ pub(crate) struct Scene {
 pub(crate) struct Package {
     pub(crate) file: File,
     pub header: [u8; HEADER],
-    pub language: Option<&'static str>,
     pub save_key: u32,
-    translation: Option<(u64, u64, u32)>,
+    pub translations: BTreeMap<&'static str, (u64, u64, u32)>,
     table: u64,
     count: u64,
     size: u64,
@@ -194,43 +193,51 @@ impl Package {
         {
             return Err("Некорректный размер модуля, описания или таблицы".into());
         }
-        // A translation is an optional final record. Exclude its bytes and
-        // table entry from the save fingerprint. The metadata and all world
-        // and page CRCs still participate exactly as they did before v3 i18n.
+        // Strip the contiguous, sorted dictionary suffix from the logical
+        // gameplay header. A translation update must never invalidate saves.
         let mut gameplay = h;
-        let mut translation = None;
-        let mut language = None;
+        let mut translations = BTreeMap::new();
         if h[4] == 3 {
             let mut row = [0; ENTRY];
-            file.seek(SeekFrom::Start(table + (count - 1) * ENTRY as u64))?;
-            file.read_exact(&mut row)?;
-            if row[0] == 6 {
+            let mut end = size;
+            for i in (0..count).rev() {
+                file.seek(SeekFrom::Start(table + i * ENTRY as u64))?;
+                file.read_exact(&mut row)?;
+                if row[0] != 6 {
+                    break;
+                }
                 let start = word(&row, 36);
                 let len = word(&row, 40);
-                if count < 2
+                let code = match &row[4..6] {
+                    b"en" => "en",
+                    b"ru" => "ru",
+                    b"kk" => "kk",
+                    _ => return Err("Неизвестный язык перевода".into()),
+                };
+                if i == 0
+                    || translations.len() >= 2
+                    || translations
+                        .first_key_value()
+                        .is_some_and(|(&next, _)| next <= code)
                     || start < table + count * ENTRY as u64
-                    || start + len != size
+                    || start + len != end
                     || !(4..=MANIFEST_LIMIT).contains(&len)
                     || row[1..4] != [0; 3]
                     || row[6..36] != [0; 30]
                 {
                     return Err("Некорректная таблица перевода".into());
                 }
-                language = Some(match &row[4..6] {
-                    b"en" => "en",
-                    b"ru" => "ru",
-                    _ => return Err("Неизвестный язык перевода".into()),
-                });
-                gameplay[8..12].copy_from_slice(&((start - ENTRY as u64) as u32).to_le_bytes());
-                gameplay[20..24].copy_from_slice(&((count - 1) as u32).to_le_bytes());
-                translation = Some((start, len, word(&row, 44) as u32));
+                translations.insert(code, (start, len, word(&row, 44) as u32));
+                end = start;
+                let original_size = start - (count - i) * ENTRY as u64;
+                gameplay[8..12].copy_from_slice(&(original_size as u32).to_le_bytes());
+                gameplay[20..24].copy_from_slice(&(i as u32).to_le_bytes());
             }
         }
         Ok(Self {
             file,
             header: h,
-            language,
-            translation,
+            translations,
             save_key: crc32fast::hash(&gameplay),
             table,
             count,
@@ -313,8 +320,15 @@ impl Package {
         }
         Ok(data)
     }
-    pub(crate) fn dictionary(&mut self, preview: bool) -> Result<crate::locale::Dictionary> {
-        let (offset, size, crc) = self.translation.ok_or("В модуле нет перевода")?;
+    pub(crate) fn dictionary(
+        &mut self,
+        language: &str,
+        preview: bool,
+    ) -> Result<crate::locale::Dictionary> {
+        let (offset, size, crc) = *self
+            .translations
+            .get(language)
+            .ok_or("В модуле нет перевода")?;
         self.file.seek(SeekFrom::Start(offset))?;
         crate::locale::Dictionary::read(&mut self.file, offset, size as u32, crc, preview)
     }

@@ -27,16 +27,20 @@ fn run() -> io::Result<()> {
     let mut args = std::env::args_os().skip(1);
     let root = PathBuf::from(
         args.next()
-            .expect("web-workshop <temporary library directory> [en|ru]"),
+            .expect("web-workshop <temporary library directory> [en|ru|kk]"),
     );
     assert!(
         root.is_dir() && !root.is_symlink(),
         "Expected a temporary library directory"
     );
-    let english = args.next().is_some_and(|v| v == "en");
+    let language = match args.next().as_deref().and_then(std::ffi::OsStr::to_str) {
+        Some("kk") => "kk",
+        Some("en") => "en",
+        _ => "ru",
+    };
     let mut random = [0; 16];
     File::open("/dev/urandom")?.read_exact(&mut random)?;
-    let editor = workshop_http::Workshop::new(random, english);
+    let editor = workshop_http::Workshop::new(random, language);
     let listener = TcpListener::bind(("127.0.0.1", 0))?;
     listener.set_nonblocking(true)?;
     let host = listener.local_addr()?.to_string();

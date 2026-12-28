@@ -375,7 +375,7 @@ impl Setting {
             Self::Stroke => format!("{} +{:.1}", labels.stroke, state.text_raster.stroke),
             Self::Coverage => format!("{} {}", labels.coverage, self.position(state)),
         };
-        if language == Language::Russian && matches!(self, Self::LineSpacing | Self::Stroke) {
+        if language != Language::English && matches!(self, Self::LineSpacing | Self::Stroke) {
             text.replace('.', ",")
         } else {
             text
@@ -1411,6 +1411,7 @@ impl ReaderUi {
         if let Some(percent) = reader.book_progress_percent() {
             lines.push(match self.language {
                 Language::English => format!("~{percent}% read"),
+                Language::Kazakh => format!("~{percent}% оқылды"),
                 Language::Russian => format!("Прочитано ~{percent}%"),
             });
         }
@@ -3160,12 +3161,9 @@ impl ReaderUi {
                     .then(|| (labels.kosync.into(), Command::Kosync(KosyncEvent::Open))),
             )
             .chain(std::iter::once((
-                if self.language == Language::Russian {
-                    "Чтение по строкам"
-                } else {
-                    "Focus reading"
-                }
-                .into(),
+                self.language
+                    .tr3("Чтение по строкам", "Focus reading", "Жолмен оқу")
+                    .into(),
                 Command::FocusReading,
             )))
             .collect(),
@@ -3481,6 +3479,7 @@ impl ReaderUi {
                     };
                     let text = match self.language {
                         Language::English => format!("{marker}Every {interval} pages"),
+                        Language::Kazakh => format!("{marker}Әр {interval} бет сайын"),
                         Language::Russian => format!("{marker}Каждые {interval} стр."),
                     };
                     (text, Command::FullRefresh(interval))
@@ -3528,7 +3527,7 @@ impl ReaderUi {
                     })
                 };
                 // Keep the original six touch targets in the English layout.
-                if self.language == Language::Russian {
+                if self.language != Language::English {
                     rows.extend(shelves());
                     rows.push((labels.search.into(), Command::Open(Panel::Search)));
                     rows.push((labels.rescan.into(), Command::Rescan));
@@ -3899,6 +3898,7 @@ impl ReaderUi {
         });
         let heading = match title {
             Some(name) => name.chars().take(96).collect(),
+            None if self.language == Language::Kazakh => format!("{}-тарау", chapter + 1),
             None if self.language == Language::Russian => format!("Глава {}", chapter + 1),
             None => format!("Chapter {}", chapter + 1),
         };
@@ -4077,7 +4077,7 @@ impl ReaderUi {
             Panel::WordList => labels.choose_word,
             Panel::Links => labels.page_links,
             Panel::LinkPreview => labels.link_preview,
-            Panel::Footnote => self.language.tr("Сноска", "Footnote"),
+            Panel::Footnote => self.language.tr3("Сноска", "Footnote", "Түсіндірме"),
             Panel::Typography => labels.typography,
             Panel::Fonts => labels.font,
             Panel::Gestures => labels.reading_gestures,

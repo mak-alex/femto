@@ -92,7 +92,7 @@ impl Sheet<'_> {
             w as u32,
             h as u32,
             self.levels,
-            CellStyle::BookLabel(body, if self.ru { "ru" } else { "en" }),
+            CellStyle::BookLabel(body, self.language.code()),
         )?;
         self.canvas.blit(x, y, &pixels, w, false);
         Ok(())
@@ -125,19 +125,24 @@ impl Sheet<'_> {
             )?;
             self.canvas.fill(cx + 28, 20, 1, 23, 0);
             if let Some(m) = v.mud.as_deref() {
-                let time = format!("{} {} · {:02}:00", self.local("День", "Day"), m.day, m.hour);
+                let time = format!(
+                    "{} {} · {:02}:00",
+                    self.local("День", "Day", "Күн"),
+                    m.day,
+                    m.hour
+                );
                 self.label(&time, Area(cx + 33, 18, 140, 26), 16, true, true)?;
             } else {
-                let turn = format!("{} {}", self.local("Ход", "Turn"), v.turn);
+                let turn = format!("{} {}", self.local("Ход", "Turn", "Жүріс"), v.turn);
                 self.label(&turn, Area(cx + 45, 11, 115, 40), 17, true, true)?;
             }
         } else {
             let title = if games.trial {
-                self.local("Пробная игра", "Playtest")
+                self.local("Пробная игра", "Playtest", "Сынақ ойыны")
             } else if cfg!(target_os = "espidf") && games.screen == Screen::Shelf {
-                self.local("Переплёт", "Adventures")
+                self.local("Переплёт", "Adventures", "Мұқаба")
             } else {
-                self.local("Игры", "Games")
+                self.local("Игры", "Games", "Ойындар")
             };
             self.label(title, Area(76, 5, w - 152, 54), 26, true, true)?;
         }
@@ -160,7 +165,7 @@ impl Sheet<'_> {
         } else {
             self.canvas.die(x + w / 2, y + 86, 68, 5);
         }
-        if let Some(tag) = crate::ui::workshop::copy_badge(&g.entries, index, self.ru) {
+        if let Some(tag) = crate::ui::workshop::copy_badge(&g.entries, index, self.language) {
             let badge = Area(x + 32, y + 22, 116, 34);
             self.canvas
                 .fill(badge.0 - 2, badge.1 - 2, badge.2 + 4, badge.3 + 4, 255);
@@ -168,11 +173,13 @@ impl Sheet<'_> {
             self.canvas.border(badge, 4, 2);
         }
         let status = match a.status {
-            Status::Fresh => self.local("Начать", "Start").to_string(),
-            Status::Playing(turn) => format!("{} {}", self.local("Ход", "Turn"), turn),
-            Status::Finished(_) => self.local("Финал", "Finished").into(),
-            Status::Damaged => self.local("Сбой записи", "Save error").into(),
-            Status::Invalid => self.local("Ошибка", "Error").into(),
+            Status::Fresh => self.local("Начать", "Start", "Бастау").to_string(),
+            Status::Playing(turn) => format!("{} {}", self.local("Ход", "Turn", "Жүріс"), turn),
+            Status::Finished(_) => self.local("Финал", "Finished", "Аяқталу").into(),
+            Status::Damaged => self
+                .local("Сбой записи", "Save error", "Жазу қатесі")
+                .into(),
+            Status::Invalid => self.local("Ошибка", "Error", "Қате").into(),
         };
         let width = w - 48;
         self.label(
@@ -347,9 +354,9 @@ impl Sheet<'_> {
         self.label(&roll.label, Area(x + 10, y + 7, w - 20, 28), 16, true, true)?;
         self.label(
             if roll.success {
-                self.local("Успех", "Success")
+                self.local("Успех", "Success", "Сәтті")
             } else {
-                self.local("Неудача", "Failure")
+                self.local("Неудача", "Failure", "Сәтсіздік")
             },
             Area(x + 4, y + 37, w - 8, 43),
             28,
@@ -371,7 +378,7 @@ impl Sheet<'_> {
             "{} +{}   ·   {} {}",
             roll.skill,
             roll.bonus,
-            self.local("Сложность", "Target"),
+            self.local("Сложность", "Target", "Қиындық"),
             roll.dc
         );
         self.label(
@@ -391,13 +398,13 @@ impl Sheet<'_> {
 
     fn game_content(&mut self, g: &Games, a: Area) -> Result<()> {
         let Area(x, y, w, h) = a;
-        let tr = |ru, en| if self.ru { ru } else { en };
+        let tr = |ru, en, kk| self.language.tr3(ru, en, kk);
         let mut art = None;
         let mut footer = String::new();
         let (heading, title, body) = if let Some(e) = &g.error {
             (
-                tr("Файл игры", "Adventure file"),
-                tr("Ошибка", "Error"),
+                tr("Файл игры", "Adventure file", "Ойын файлы"),
+                tr("Ошибка", "Error", "Қате"),
                 e.as_str(),
             )
         } else {
@@ -405,26 +412,33 @@ impl Sheet<'_> {
                 #[cfg(not(target_os = "espidf"))]
                 Screen::Help | Screen::Shelf => (
                     g.shelf_pattern(),
-                    tr("Как добавить игру", "Add a game"),
+                    tr("Как добавить игру", "Add a game", "Ойын қосу жолы"),
                     if g.desktop_path.is_some() {
                         tr(
                             "Скопируйте файл .fquest в папку games в каталоге библиотеки. На главной снова выберите «Игры».",
                             "Copy a .fquest file into the games folder in your library. Return to Home and open Games again.",
+                            ".fquest файлын кітапханадағы games қалтасына көшіріңіз. Басты беттен «Ойындар» тармағын қайта ашыңыз.",
                         )
                     } else {
                         tr(
                             "Укажите папку библиотеки через --library при запуске. Скопируйте файл .fquest в её папку games.",
                             "Start the simulator with --library and your library path. Copy a .fquest file into its games folder.",
+                            "Іске қосқанда --library арқылы кітапхана қалтасын көрсетіңіз. .fquest файлын оның games қалтасына көшіріңіз.",
                         )
                     },
                 ),
                 #[cfg(target_os = "espidf")]
                 Screen::Help | Screen::Shelf => (
-                    tr("Игры на карте памяти", "Adventures on SD"),
-                    tr("Как добавить игру", "Add a game"),
+                    tr(
+                        "Игры на карте памяти",
+                        "Adventures on SD",
+                        "Жад картасындағы ойындар",
+                    ),
+                    tr("Как добавить игру", "Add a game", "Ойын қосу жолы"),
                     tr(
                         "Включите «USB-накопитель». Скопируйте файл .fquest в папку /femto/games/ и извлеките устройство на компьютере.",
                         "Enable USB storage. Copy a .fquest file into /femto/games/ on the card, then eject the reader.",
+                        "«USB жинақтауышын» қосыңыз. .fquest файлын /femto/games/ қалтасына көшіріп, құрылғыны компьютерден қауіпсіз ажыратыңыз.",
                     ),
                 ),
                 Screen::Languages => {
@@ -432,49 +446,61 @@ impl Sheet<'_> {
                     let book = &g.entries[g.current];
                     footer = format!(
                         "{} · {}",
-                        tr("Язык устройства", "Device language"),
+                        tr("Язык устройства", "Device language", "Құрылғы тілі"),
                         g.device.native_name()
                     );
                     (
                         book.title.as_str(),
-                        tr("Язык игры", "Game language"),
+                        tr("Язык игры", "Game language", "Ойын тілі"),
                         if book.translation().is_some() {
                             tr(
                                 "Здесь можно сменить язык текста и меню этой игры. Ход и броски сохранятся.",
                                 "Change the story and menus for this game. Your turn and dice rolls stay the same.",
+                                "Осы ойынның мәтінін және мәзір тілін өзгертіңіз. Жүріс пен сүйек нәтижесі сақталады.",
                             )
                         } else {
                             tr(
                                 "У этой игры нет перевода. Изменится язык игровых меню, авторский текст останется прежним.",
                                 "This game has no translation. Only the game menus will change language.",
+                                "Бұл ойын аударылмаған. Мәзір тілі өзгереді, автор мәтіні сол қалпында қалады.",
                             )
                         },
                     )
                 }
                 Screen::Confirm(i) => (
                     g.roles[i].label.as_str(),
-                    tr("Начать заново?", "Start over?"),
+                    tr("Начать заново?", "Start over?", "Қайта бастайсыз ба?"),
                     tr(
                         "Текущая партия будет заменена. Сохранения других игр останутся на месте.",
                         "This will replace the current game. Other adventures will keep their saves.",
+                        "Қазіргі ойын ауыстырылады. Басқа ойындардың барысы сақталады.",
                     ),
                 ),
                 Screen::Saved | Screen::Roles => {
                     let book = &g.entries[g.current];
                     art = g.covers[g.current % 2].as_deref();
                     footer = if g.screen == Screen::Roles {
-                        tr("Выберите роль", "Choose a role").to_owned()
+                        tr("Выберите роль", "Choose a role", "Рөл таңдаңыз").to_owned()
                     } else {
                         match book.status {
                             Status::Playing(t) => {
-                                format!("{} {t}", tr("Сохранено  ·  Ход", "Saved  ·  Turn"))
+                                format!(
+                                    "{} {t}",
+                                    tr("Сохранено  ·  Ход", "Saved  ·  Turn", "Сақталды  ·  Жүріс")
+                                )
                             }
-                            Status::Finished(_) => {
-                                tr("Приключение завершено", "Adventure complete").into()
-                            }
-                            Status::Damaged => {
-                                tr("Сохранение недоступно", "Save unavailable").into()
-                            }
+                            Status::Finished(_) => tr(
+                                "Приключение завершено",
+                                "Adventure complete",
+                                "Шытырман аяқталды",
+                            )
+                            .into(),
+                            Status::Damaged => tr(
+                                "Сохранение недоступно",
+                                "Save unavailable",
+                                "Ойынды сақтау мүмкін емес",
+                            )
+                            .into(),
                             _ => String::new(),
                         }
                     };
@@ -537,13 +563,13 @@ impl Sheet<'_> {
         let sub = format!(
             "{}   ·   {} {}",
             v.role.label,
-            self.local("Уровень", "Level"),
+            self.local("Уровень", "Level", "Деңгей"),
             v.level
         );
         self.label(&sub, Area(x, y + 7, w, 31), 16, true, true)?;
         self.label(
             if bag {
-                self.local("Сумка", "Bag")
+                self.local("Сумка", "Bag", "Сөмке")
             } else {
                 &v.name
             },
@@ -556,6 +582,7 @@ impl Sheet<'_> {
             self.local(
                 "Предметы расходуются при выборе действия.",
                 "Items are used by your choices.",
+                "Әрекет таңдағанда заттар жұмсалады.",
             )
         } else {
             &v.role.story
@@ -591,13 +618,13 @@ impl Sheet<'_> {
         }
         self.canvas.fill(x, top + 83, w, 1, 0);
         let status = if bag {
-            format!("{}  {}", self.local("Монеты", "Coins"), v.gold)
+            format!("{}  {}", self.local("Монеты", "Coins", "Тиын"), v.gold)
         } else {
             format!(
                 "{}  {}/3    ·    {}  {}",
-                self.local("Опыт", "XP"),
+                self.local("Опыт", "XP", "Тәжірибе"),
                 v.xp,
-                self.local("Очки навыков", "Skill points"),
+                self.local("Очки навыков", "Skill points", "Дағды ұпайлары"),
                 v.points
             )
         };
@@ -628,7 +655,7 @@ impl ReaderUi {
             },
             reader,
             levels,
-            ru: layout.ru,
+            language: layout.language,
         };
         let buttons = games.buttons(&layout);
         sheet.game_heading(&layout, games)?;
@@ -640,17 +667,30 @@ impl ReaderUi {
             if games.entries.is_empty() {
                 let text = if self.games_root.is_none() {
                     if cfg!(target_os = "espidf") {
-                        sheet.local("Вставьте карту памяти", "Insert SD card")
+                        sheet.local(
+                            "Вставьте карту памяти",
+                            "Insert SD card",
+                            "Жад картасын салыңыз",
+                        )
                     } else {
                         sheet.local(
                             "Задайте папку через --library",
                             "Set the --library directory",
+                            "Қалтаны --library арқылы көрсетіңіз",
                         )
                     }
                 } else if cfg!(target_os = "espidf") {
-                    sheet.local("На карте пока нет игр", "No adventures yet")
+                    sheet.local(
+                        "На карте пока нет игр",
+                        "No adventures yet",
+                        "Картада әзірге ойын жоқ",
+                    )
                 } else {
-                    sheet.local("В библиотеке пока нет игр", "No games in this library yet")
+                    sheet.local(
+                        "В библиотеке пока нет игр",
+                        "No games in this library yet",
+                        "Кітапханада әзірге ойын жоқ",
+                    )
                 };
                 sheet.canvas.die(w / 2, HEAD + 83, 70, 5);
                 sheet.label(text, Area(24, HEAD + 144, w - 48, 44), 24, true, true)?;
@@ -667,7 +707,7 @@ impl ReaderUi {
                 let Area(x, y, cw, ch) = layout.card(1);
                 sheet.canvas.die(x + cw / 2, y + ch / 2 - 52, 48, 3);
                 sheet.label(
-                    sheet.local("Другие приключения", "More adventures"),
+                    sheet.local("Другие приключения", "More adventures", "Басқа шытырмандар"),
                     Area(x + 16, y + ch / 2 - 16, cw - 32, 36),
                     20,
                     true,
