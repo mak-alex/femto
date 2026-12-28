@@ -4,6 +4,12 @@ This log tracks user-facing changes in [FolioInk](README.md).
 The starting point is [eikopf/femto at `0abd775`](https://github.com/eikopf/femto/commit/0abd775b998f77c45ace6011b973cb72dee8e83a).
 Earlier work and test reports are in the [upstream history](docs/status.md#upstream-history).
 
+## [0.3.2](https://github.com/mak-alex/folioink/releases/tag/v0.3.2) · BOOX Picco
+
+- **English.** Choose [Settings → Home](docs/home.md#english). **Now reading** shows two recent books below the current one. **Shelf** shows up to six other books. **Classic** remains the default. You can hide the cover, adjust title length and assign the first two shortcuts.
+- **Русский.** Выберите вид главного экрана в разделе [Настройки → Главная](docs/home.md#русский). В режиме **Сейчас читаю** под текущей книгой видны ещё две недавние, на **Полке** помещается до шести других книг. По умолчанию остаётся **Классика**. Можно скрыть обложку, изменить длину названия и назначить действия первым двум кнопкам.
+- **Қазақша.** [Баптаулар → Басты бет](docs/home.md#қазақша) бөлімінен көріністі таңдаңыз. **Қазір оқып жатырмын** көрінісінде ашық кітаптың астында соңғы екі кітап көрсетіледі. **Сөреге** тағы алты кітапқа дейін сыяды. Әдепкі көрініс — **Классика**. Мұқабаны жасырып, атау ұзындығын және алғашқы екі түйменің қызметін баптауға болады.
+
 ## Documentation · Credits and license
 
 - The [MIT license](LICENSE) now credits FolioInk contributors for their changes alongside the original Femto contributors. The license terms are unchanged.
@@ -16,7 +22,9 @@ Earlier work and test reports are in the [upstream history](docs/status.md#upstr
 - В шапке [русской страницы проекта](README.ru.md) появились ссылки на установку по USB, симулятор и FolioWake, а ниже можно сравнить экраны Picco и X4.
 - [Жобаның қазақша бетінің](README.kk.md) жоғарғы бөлігіне USB арқылы орнату, симулятор және FolioWake сілтемелері қосылды. Төменде Picco мен X4 экрандарын салыстыруға болады.
 
-## X4 · Unreleased after Preview 1
+## [X4 Preview 2](https://github.com/mak-alex/folioink/releases/tag/x4-preview-2) · Xteink X4 · ESP32-C3 · SSD1677
+
+Experimental · [Install over USB](https://mak-alex.github.io/folioink/install/#x4) · [Установить по USB](https://mak-alex.github.io/folioink/ru/install/#x4) · [USB арқылы орнату](https://mak-alex.github.io/folioink/kk/install/#x4)
 
 - **English.** Tap **Power** to sleep or wake on the same screen. While awake, hold for at least 1.5 seconds and release to save progress on a writable microSD and shut down. On Home, press **Back** and choose **Settings** in **Sections**. The simulator adds sleep, wake and shutdown. The USB debugger keeps key 7 as a virtual settings shortcut.
 - **Русский.** Короткое нажатие **Питания** переводит X4 в сон, повторное возвращает на тот же экран. Для выключения удерживайте кнопку на активном экране не менее 1,5 секунды и отпустите. Читалка сохранит прогресс, если на microSD можно писать. Путь с главной — **Назад → Разделы → Настройки**. Сон, пробуждение и выключение можно проверить в симуляторе. В отладчике USB код 7 открывает настройки с главной.
@@ -30,13 +38,7 @@ Earlier work and test reports are in the [upstream history](docs/status.md#upstr
 - **Русский.** При навигации читалка передаёт на экран меньше данных и может показать сразу результат двух нажатий в меню. В режиме **Настройки → Экран → Очистка → Авто** учитываются изменения каждого участка. По умолчанию очистка остаётся раз в 10 изменений кадра. Для шрифтов настроен хинтинг, буквы рисуются по восемь пикселей за раз. Читалка читает каталог ZIP блоками и находит главы EPUB по индексу имён. В диагностике по USB видно отдельно время передачи, обновления экрана и отключения питания панели.
 - **Қазақша.** Құрылғы экранға азырақ дерек жібереді және мәзірдегі кезекке түскен екі қадамның нәтижесін бірден көрсете алады. **Баптаулар → Экран → Тазарту → Авто** режимі әр аймақтың өзгерісін ескереді. Әдепкіде экран әр 10 өзгерістен кейін тазарады. Әріптер пиксель торына тураланып, бірден сегіз пиксельден салынады. Құрылғы ZIP каталогын блоктармен оқып, EPUB тарауларын атаулар индексі арқылы табады. USB диагностикасы дерек жіберу, экранды жаңарту және панель қуатын өшіру уақытын бөлек көрсетеді.
 
-## Picco · In development after 0.3.1
-
-- The development build adds Now reading and Shelf alongside Classic. Customize the cover, title length and two shortcuts in Settings → Home.
-- В сборке для разработки к «Классике» добавились «Сейчас читаю» и «Полка». В разделе «Настройки → Главная» можно скрыть обложку, изменить длину названия и назначить две кнопки.
-- Әзірлеу нұсқасында «Классика» көрінісіне «Қазір оқып жатырмын» және «Сөре» қосылды. «Баптаулар → Басты бет» бөлімінде мұқабаны, атау ұзындығын және екі түймені баптауға болады.
-
-## Web installer and X4 Preview
+## Web installer and X4 Preview 1
 
 - [Install over USB](docs/usb-install.md#english) from a desktop browser. Picco stays on stable 0.3.1. The experimental build for the seven-button X4 with an SSD1677 display controller adds three Home layouts, 64 × 96 PBM covers, remappable keys and *Viy. The Third Toll*, a built-in story with five endings. X4 scans the microSD root and folders, skips identical frames and defaults to a full refresh every 10 changed frames.
 - [Установка по USB](docs/usb-install.md#русский) из браузера на компьютере. Для Picco остаётся стабильная версия 0.3.1. В экспериментальной сборке для семикнопочной X4 с контроллером экрана SSD1677 появились три темы главного экрана, обложки PBM 64 × 96, настройка кнопок и отдельная история «Вий. Третий звон» с пятью концовками. X4 ищет книги в корне microSD и папках, пропускает одинаковые кадры и по умолчанию очищает экран раз в 10 изменений изображения.

@@ -7,9 +7,14 @@ src="$root/firmware/x4"
 build="$root/target/x4-idf"
 output="$root/output/x4"
 debug=${FOLIOINK_X4_DEBUG:-0}
+version=$(<"$src/version.txt")
+if [[ ! "$version" =~ ^x4-preview-[1-9][0-9]*$ || ${#version} -gt 31 ]]; then
+    printf '%s\n' 'Invalid X4 preview tag in firmware/x4/version.txt' >&2
+    exit 2
+fi
 case "$debug" in
     0) ;;
-    1) build="$root/target/x4-idf-debug"; output="$root/output/x4-debug" ;;
+    1) version=x4-dev; build="$root/target/x4-idf-debug"; output="$root/output/x4-debug" ;;
     *) printf '%s\n' 'FOLIOINK_X4_DEBUG must be 0 or 1' >&2; exit 2 ;;
 esac
 target=riscv32imc-unknown-none-elf
@@ -35,7 +40,7 @@ podman run --rm --pull=never --network none --security-opt label=disable \
         cmake --build /build --target app --parallel 6
         cmake --build /build --target size
     '
-python3 - "$build/folioink-x4.bin" "$debug" <<'PY'
+python3 - "$build/folioink-x4.bin" "$debug" "$version" <<'PY'
 import hashlib
 from pathlib import Path
 import sys
@@ -45,9 +50,11 @@ if (len(data) < 288 or data[0] != 0xe9 or data[12:14] != b'\x05\x00'
         or data[80:112].split(b'\0')[0] != b'folioink-x4'
         or data[23] != 1 or hashlib.sha256(data[:-32]).digest() != data[-32:]):
     raise SystemExit("Expected an ESP32-C3 FolioInk X4 application with a valid image digest")
+if data[48:80].split(b'\0')[0] != sys.argv[3].encode('ascii'):
+    raise SystemExit(f"Expected X4 application version {sys.argv[3]}")
 if (b'FI4 BEGIN 480 800\n' in data) != (sys.argv[2] == '1'):
     raise SystemExit("X4 USB debug channel does not match the requested build")
-print(f"ESP32-C3, {len(data)} bytes, SHA-256 {hashlib.sha256(data).hexdigest()}")
+print(f"ESP32-C3, {sys.argv[3]}, {len(data)} bytes, SHA-256 {hashlib.sha256(data).hexdigest()}")
 PY
 mkdir -p "$output"
 cp "$build/folioink-x4.bin" "$output/folioink-x4.bin"

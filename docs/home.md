@@ -4,7 +4,7 @@
 
 ## English
 
-**Development build only.** FolioInk 0.3.1 has the [original Home screen](navigation.md#home-screen). In the development build, swipe up from the bottom edge and open **Settings → Home**. If Settings is hidden, tap **More → Settings**. Each choice is saved when the reader saves its state and applies on the next start.
+**FolioInk 0.3.2 for BOOX Picco.** Swipe up from the bottom edge and open **Settings → Home**. If Settings is hidden, tap **More → Settings**. The reader saves your choices for the next start. On 0.3.1, see the [original Home screen](navigation.md#home-screen).
 
 Under **Layout**, choose how you want to return to a book.
 
@@ -20,7 +20,7 @@ The new lists use the current library and saved reading positions, skipping dupl
 
 ## Русский
 
-**Только в сборке для разработки.** В FolioInk 0.3.1 доступна [прежняя главная](navigation.md#home-screen). В новой сборке проведите пальцем от нижнего края вверх и откройте **Настройки → Главная**. Если настроек нет среди кнопок, нажмите **Ещё → Настройки**. Читалка сохраняет ваш выбор вместе с состоянием чтения и применяет его при следующем запуске.
+**FolioInk 0.3.2 для BOOX Picco.** Проведите пальцем от нижнего края вверх и откройте **Настройки → Главная**. Если настроек нет среди кнопок, нажмите **Ещё → Настройки**. Читалка запомнит ваш выбор при следующем запуске. В версии 0.3.1 доступна [прежняя главная](navigation.md#home-screen).
 
 В разделе **Вид** выберите, как возвращаться к книгам.
 
@@ -36,7 +36,7 @@ The new lists use the current library and saved reading positions, skipping dupl
 
 ## Қазақша
 
-**Әзірлеу нұсқасында ғана.** FolioInk 0.3.1 нұсқасында [бұрынғы басты бет](navigation.md#home-screen) бар. Жаңа нұсқада экранның төменгі жиегінен жоғары сырғытып, **Баптаулар → Басты бет** бөлімін ашыңыз. Баптаулар көрінбесе, **Тағы → Баптаулар** тармағын таңдаңыз. Оқу орны сақталғанда баптаулар да сақталады. Құрылғыны қайта қосқанда таңдауыңыз күшінде қалады.
+**BOOX Picco үшін FolioInk 0.3.2.** Экранның төменгі жиегінен жоғары сырғытып, **Баптаулар → Басты бет** бөлімін ашыңыз. Баптаулар көрінбесе, **Тағы → Баптаулар** тармағын таңдаңыз. Құрылғыны қайта қосқанда таңдауыңыз күшінде қалады. FolioInk 0.3.1 нұсқасында [бұрынғы басты бет](navigation.md#home-screen) бар.
 
 **Көрініс** бөлімінде үш нұсқа бар.
 
