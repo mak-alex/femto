@@ -69,7 +69,7 @@ To install [Viy. The Black Book](https://github.com/mak-alex/folioink/releases/d
 
 Picco scans automatically on first use with an empty library and after USB storage. If you changed files in a separate card reader, tap the middle of the reading page, then the house at the top left. Open All books (Все книги) and tap the refresh icon. If you replaced files while preserving sizes and timestamps, choose Settings → Library → Verify all books (Настройки → Библиотека → Управление → Полная проверка книг in portrait). The [library guide](navigation.md#browsing-the-library) covers browsing and INPX export.
 
-Set up Wi-Fi and KOReader sync under **Home → Settings → USB and network**. To read your home library, choose **OPDS catalogs → Add FolioWake**. [Connect FolioWake 0.3.9](foliowake.md#english) on a trusted network and pair over HTTPS to save books offline.
+Set up Wi-Fi and KOReader sync under **Home → Settings → USB and network**. On a trusted home network, choose **OPDS catalogs → Add FolioWake** to [read as a guest](foliowake.md#find-a-book-and-read-online). Pair over HTTPS to save books offline. If your FolioWake 0.3.10 server has issued an OPDS password, set up [My catalog](foliowake.md#my-catalog) to download books without pairing.
 
 ## Updating
 

@@ -4,6 +4,12 @@ This log tracks user-facing changes in [FolioInk](README.md).
 The starting point is [eikopf/femto at `0abd775`](https://github.com/eikopf/femto/commit/0abd775b998f77c45ace6011b973cb72dee8e83a).
 Earlier work and test reports are in the [upstream history](docs/status.md#upstream-history).
 
+## Documentation · FolioWake 0.3.10
+
+- [Connect a Synology library](docs/foliowake.md#my-catalog) with an OPDS password or read as a guest through the FolioWake API. Both paths work with FolioInk 0.3.0 and 0.3.1.
+- [Подключите библиотеку Synology](docs/foliowake.md#мой-каталог) с паролем OPDS или читайте как гость через API FolioWake. Оба способа доступны в FolioInk 0.3.0 и 0.3.1.
+- [Synology кітапханасын](docs/foliowake.md#менің-каталогым) OPDS құпиясөзімен қосыңыз немесе FolioWake API арқылы қонақ ретінде оқыңыз. Екі әдіс те FolioInk 0.3.0 және 0.3.1 нұсқаларында қолжетімді.
+
 ## [0.3.1](https://github.com/mak-alex/folioink/releases/tag/v0.3.1) · 2026-12-28
 
 - Home now separates the FolioInk title from refresh, sleep and search. Compact 24 px icons sit inside generous touch areas, even with a full battery reading.

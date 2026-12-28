@@ -8,7 +8,7 @@ const site = "https://mak-alex.github.io/folioink/";
 const repo = "https://github.com/mak-alex/folioink";
 const docs = repo + "/blob/main/docs/";
 const version = "0.3.1";
-const serverVersion = "0.3.9";
+const serverVersion = "0.3.10";
 const release = repo + "/releases/latest";
 const setupLink = `<a href="${repo}/releases/tag/v0.3.0">folioink-setup.bin</a>`;
 const serverRelease = "https://github.com/mak-alex/foliowake/releases/latest";
@@ -145,10 +145,12 @@ function render(locale, raw, frames) {
         <p class="eyebrow">FolioInk ${version} + FolioWake ${serverVersion}</p>
         <h2>${t.duet}</h2>
         <p>${t.share}</p>
+        <p>${t.opds}</p>
         <p class="limits">${t.limits}</p>
         <div class="actions">
           <a class="button" href="${folio}">${t.folio}${icon("out")}</a>
           ${a(guide + "FolioWake",t.setup)}
+          ${a(docs + "foliowake.md#" + t.opdsAnchor,t.opdsGuide)}
           ${a(serverRelease,t.getServer,"down")}
         </div>
       </div>

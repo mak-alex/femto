@@ -4,11 +4,13 @@
 
 На Picco можно читать книги с карты, пройти приключение и написать своё. Библиотека и игры работают без интернета и регистрации. На компьютере их можно попробовать в симуляторе.
 
-> **[FolioInk 0.3.1](https://github.com/mak-alex/folioink/releases/tag/v0.3.1) + [FolioWake 0.3.9](https://github.com/mak-alex/foliowake/releases/tag/v0.3.9)** · [Домашний сервер](https://mak-alex.github.io/foliowake/ru/#picco) · [Как подключиться](docs/foliowake.md#русский)
+> **[FolioInk 0.3.1](https://github.com/mak-alex/folioink/releases/tag/v0.3.1) + [FolioWake 0.3.10](https://github.com/mak-alex/foliowake/releases/tag/v0.3.10)** · [Домашний сервер](https://mak-alex.github.io/foliowake/ru/#picco) · [Как подключиться](docs/foliowake.md#русский)
 >
-> Добавьте папки или архивы ZIP с индексом INPX в [FolioWake](https://github.com/mak-alex/foliowake). В домашней сети откройте на Picco **Каталоги OPDS → Добавить FolioWake**. Найдите книгу и читайте по главам как гость. Коснитесь сноски, чтобы открыть её поверх страницы. Перед поездкой [привяжите читалку по HTTPS](https://github.com/mak-alex/folioink/wiki/RU-FolioWake) и сохраните EPUB, FB2 или TXT на карту.
+> Добавьте папки или архивы ZIP с индексом INPX в [FolioWake](https://github.com/mak-alex/foliowake). В домашней сети откройте на Picco **Каталоги OPDS → Добавить FolioWake**. Введите адрес сервера без пароля и читайте по главам как гость. Коснитесь сноски, чтобы открыть её поверх страницы. Перед поездкой [привяжите читалку по HTTPS](https://github.com/mak-alex/folioink/wiki/RU-FolioWake) и сохраните EPUB, FB2 или TXT на карту.
 >
-> Гостевой доступ по HTTP не шифруется. Используйте его в доверенной сети. Позиция чтения, закладки и заметки с Picco на сервер не отправляются.
+> **Уже получили пароль OPDS?** Настройте [«Мой каталог»](docs/foliowake.md#мой-каталог) с адресом `/opds/v2` или `/opds`, именем `foliowake` и паролем каталога. Вход `admin` нужен только в браузере на NAS.
+>
+> HTTP передаёт книги и пароли без шифрования. Используйте его только в доверенной сети. Позиция чтения, закладки и заметки с Picco на сервер не отправляются.
 
 **Установлена версия 0.2.0 или более ранняя?** [Начните с карты памяти](#на-устройстве). У FolioInk свой адрес обновлений и новая папка для ваших данных.
 

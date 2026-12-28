@@ -40,7 +40,7 @@ The counters show library size, books opened, bookmarks and clippings. The last 
 | --- | --- |
 | <img src="screenshots/home.png" alt="Home in Russian with estimated reading progress and the current chapter" width="240"> | <img src="screenshots/library.png" alt="Library grouped by author with series and genre filters" width="240"> |
 
-The shortcuts open All books, [Games](#games), Authors, Series, Genres, Folders and Settings. To see recent books, tap **Opened** (Открыто) or swipe right from the left edge on Home. The [OPDS catalogs](catalogs.md#on-the-reader) shortcut opens the source picker. Choose **[Add FolioWake](foliowake.md#english)** to read from your own server or save books to the card after pairing. When a library directory is available, the circular arrow in the header refreshes the local library. The page buttons move from the current book through the shortcuts, then the controls in the header. Press the power button to activate the selected item.
+The shortcuts open All books, [Games](#games), Authors, Series, Genres, Folders and Settings. To see recent books, tap **Opened** (Открыто) or swipe right from the left edge on Home. The [OPDS catalogs](catalogs.md#on-the-reader) shortcut opens the source picker. Choose **[Add FolioWake](foliowake.md#english)** to read as a guest or save books to the card after pairing. For a published feed with an OPDS password, configure [My catalog](foliowake.md#my-catalog). When a library directory is available, the circular arrow in the header refreshes the local library. The page buttons move from the current book through the shortcuts, then the controls in the header. Press the power button to activate the selected item.
 
 ## Games
 
@@ -78,7 +78,7 @@ Tap an underlined note marker to read it in a panel above or below the line. Tap
 
 - **FB2 and FB2.ZIP** use links to the notes section and explicit note references. On a large book, the target may become available only after background indexing finishes.
 - **EPUB and OPUB** use internal link targets. EPUB supports namespaced `noteref` and ARIA `doc-noteref`. Converted books sometimes retain only a short marker and a note-like target such as `#fn2`. FolioInk recognizes these pairs. A plain number without a link has no target.
-- **[FolioWake 0.3.9](foliowake.md#english)** can supply marker positions and note text alongside an online chapter. Older servers can still display the chapter without interactive notes.
+- **[FolioWake 0.3.9 and later](foliowake.md#english)** can supply marker positions and note text alongside an online chapter. Older servers can still display the chapter without interactive notes.
 
 The text panel preserves paragraph breaks and omits a repeated note number on a separate first line. Local text is capped at 32 KiB per note. An ellipsis marks truncation. Use the full link preview for images, styled text or the remainder of a long note. Notes supplied by the home server have separate limits.
 

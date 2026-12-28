@@ -4,11 +4,13 @@
 
 Read your own books, play a turn-based adventure and write the next one. FolioInk runs on the pocket-sized BOOX Picco and in a desktop simulator. Your library and game saves work offline without an account.
 
-> **[FolioInk 0.3.1](https://github.com/mak-alex/folioink/releases/tag/v0.3.1) + [FolioWake 0.3.9](https://github.com/mak-alex/foliowake/releases/tag/v0.3.9)** · [Explore the home server](https://mak-alex.github.io/foliowake/#picco) · [Connection guide](docs/foliowake.md#english)
+> **[FolioInk 0.3.1](https://github.com/mak-alex/folioink/releases/tag/v0.3.1) + [FolioWake 0.3.10](https://github.com/mak-alex/foliowake/releases/tag/v0.3.10)** · [Explore the home server](https://mak-alex.github.io/foliowake/#picco) · [Connection guide](docs/foliowake.md#english)
 >
-> Add folders or ZIP + INPX archives to [FolioWake](https://github.com/mak-alex/foliowake). On your home Wi-Fi, choose **OPDS catalogs → Add FolioWake** on Picco. Search the collection, read a chapter as a guest and tap a footnote to open it in place. [Pair over HTTPS](https://github.com/mak-alex/folioink/wiki/EN-FolioWake) to save EPUB, FB2 or TXT books for a trip.
+> Add folders or ZIP + INPX archives to [FolioWake](https://github.com/mak-alex/foliowake). On your home Wi-Fi, choose **OPDS catalogs → Add FolioWake** on Picco. Enter the server address, read as a guest without a password and tap a footnote to open it in place. [Pair over HTTPS](https://github.com/mak-alex/folioink/wiki/EN-FolioWake) to save EPUB, FB2 or TXT books for a trip.
 >
-> Use a trusted network for unencrypted HTTP guest reading. Picco does not send positions, bookmarks or notes back to FolioWake.
+> **Already have an OPDS password?** Set up [My catalog](docs/foliowake.md#my-catalog) with the feed URL ending in `/opds/v2` or `/opds`, username `foliowake` and the catalog password. Use `admin` only in the NAS web interface.
+>
+> HTTP sends books and passwords unencrypted. Use it only on a trusted network. Picco does not send positions, bookmarks or notes back to FolioWake.
 
 **Upgrading from 0.2.0 or earlier?** [Start with the SD card](#on-a-picco). FolioInk uses a new update address and a new folder for your data.
 

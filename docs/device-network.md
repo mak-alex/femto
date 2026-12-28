@@ -30,6 +30,10 @@ Open [OPDS catalogs](catalogs.md#on-the-reader) from Home to see the built-in ca
 
 The separate **My catalog** profile supports HTTP Basic authentication and explicit tailnet routes. Configure it in the device's **Catalog** service settings and restart to apply changes. The form accepts an address of up to 200 bytes, a username of up to 64 bytes and a password of up to 64 bytes. Public catalogs do not require this profile.
 
+For [FolioWake 0.3.10 on Synology](foliowake.md#my-catalog), open **Settings → USB and network → Catalog**. Turn **FolioWake API** off. Enter the feed URL first (for example, `http://192.168.1.10:17410/opds/v2`), then username `foliowake` and the password issued for that HTTP feed. Enable **Allow plain HTTP** only on a trusted LAN and leave **Reach through tailnet** off for direct access. Choose **Back → Restart to apply changes**, then **OPDS catalogs → My catalog**. Changing the scheme, host or port clears stored credentials and HTTP permission.
+
+For [guest reading through the API](foliowake.md#find-a-book-and-read-online), choose **OPDS catalogs → Add FolioWake** and enter just the server address, for example `http://192.168.1.10:17410`. The NAS web login `admin` is used only in a browser.
+
 Picco stores the service profile internally. On startup, a legacy `/sdcard/folioink/catalog.url` file triggers a one-time import of the address, optional `catalog-auth.json` and `catalog-tailnet-origins`. An existing internal profile takes precedence. Picco attempts to remove those legacy files after import or when it already has a profile. The public `catalog.urls` list stays on the card.
 
 The [native simulator](catalogs.md#native-simulator-catalogs) reads these files directly when `--catalog-directory` is supplied. Its `catalog.url` accepts one UTF-8 HTTP or HTTPS address up to 4096 bytes. Its optional `catalog-auth.json` must be a regular file of at most 8192 bytes. Username and password each accept up to 1024 printable ASCII bytes. The username cannot contain a colon.
