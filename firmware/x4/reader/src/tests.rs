@@ -1,0 +1,231 @@
+use super::*;
+use std::{
+    fs,
+    path::PathBuf,
+    sync::atomic::{AtomicUsize, Ordering},
+};
+
+struct Card(PathBuf);
+impl Card {
+    fn new() -> Self {
+        static NEXT: AtomicUsize = AtomicUsize::new(0);
+        let root = std::env::temp_dir().join(format!(
+            "fix4-ui-{}-{}",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::Relaxed)
+        ));
+        fs::create_dir(&root).unwrap();
+        fs::create_dir(root.join("books")).unwrap();
+        Self(root)
+    }
+    fn put(&self, title: &str, text: impl AsRef<[u8]>) {
+        fs::write(self.0.join("books").join(title), text).unwrap();
+    }
+    fn init(&self) -> (Reader, Frame) {
+        let mut app = Reader::new();
+        app.set_root(self.0.to_str().unwrap());
+        let mut frame = [0; FRAME_SIZE];
+        app.init(&mut frame, true);
+        (app, frame)
+    }
+}
+impl Drop for Card {
+    fn drop(&mut self) {
+        fs::remove_dir_all(&self.0).unwrap();
+    }
+}
+
+fn keys(r: &mut Reader, f: &mut Frame, buttons: &[u8]) {
+    for &key in buttons {
+        r.key(f, key);
+    }
+}
+
+fn novel() -> String {
+    (1..=1200)
+        .map(|i| format!("Глава {i}. Қар жауды. Ертең таңертең жолға шығамыз.\r\n"))
+        .collect()
+}
+
+#[test]
+fn focus_and_render_survive_all_exit_keys_with_long_titles() {
+    let card = Card::new();
+    for i in 0..11 {
+        let title = format!(
+            "{i:02} {} {}.txt",
+            "Әліпби".repeat(5),
+            "Бесконечность".repeat(3)
+        );
+        card.put(&title, "Сәлем!\nУтро в горах.");
+    }
+    let (mut r, mut f) = card.init();
+    assert_eq!(r.count(), 11);
+    keys(&mut r, &mut f, &[4, 2, 2]);
+    assert_eq!(r.selected, 9);
+    let shelf = f;
+    let middle = (127 + 2 * 86 + 42) * 60;
+    assert_eq!(f[middle + 1] & 0x0f, 0); // left rail
+    assert_eq!(f[middle + 2] & 0xc0, 0);
+    assert_eq!(f[middle + 3], 0xff); // white under all text
+    assert_eq!(f[middle + 58] & 0x30, 0); // thin right border
+    for route in [
+        &[6, 2, 6][..],
+        &[7, 7],
+        &[5, 6],
+        &[5, 5, 2, 6, 6],
+        &[5, 7, 3, 5],
+    ] {
+        keys(&mut r, &mut f, route);
+        assert_eq!(r.screen, Screen::Shelf);
+        assert_eq!(r.selected, 9);
+        assert_eq!(f, shelf);
+    }
+    keys(&mut r, &mut f, &[3, 1]);
+    assert_eq!(r.selected, 1);
+    let capture = f;
+    keys(&mut r, &mut f, &[0, 8, 255]);
+    assert_eq!(f, capture);
+    keys(&mut r, &mut f, &[4, 4, 4]);
+    assert_eq!(r.selected, 10);
+    keys(&mut r, &mut f, &[3, 3]);
+    assert_eq!(r.selected, 0);
+}
+
+#[test]
+fn reading_bookmark_and_preferences_resume_after_restart() {
+    let card = Card::new();
+    card.put("Қыс.txt", novel());
+    let (mut r, mut f) = card.init();
+    keys(&mut r, &mut f, &[5, 2, 4]);
+    let saved = r.page.start;
+    assert!(saved > 0);
+    keys(&mut r, &mut f, &[5, 2, 2, 5]);
+    assert_eq!(r.books.bookmark(), Some(saved));
+    keys(&mut r, &mut f, &[2, 7, 5, 2, 5, 5, 7]);
+    assert_eq!((r.language, r.size, r.screen), (2, 2, Screen::Reading));
+    assert!(r.page.start > saved);
+    let pos = r.page.start;
+    let previous_frame = f;
+    drop(r);
+    let (mut r, mut f) = card.init();
+    assert_eq!((r.language, r.size), (2, 2));
+    r.key(&mut f, 5);
+    assert_eq!(r.page.start, pos);
+    assert_eq!(r.books.bookmark(), Some(saved));
+    assert_eq!(previous_frame, f);
+    keys(&mut r, &mut f, &[7, 4, 4, 4, 5]);
+    assert_eq!(r.page.start, saved);
+    keys(&mut r, &mut f, &[5, 2, 2, 5]);
+    assert_eq!(r.books.bookmark(), None);
+    keys(&mut r, &mut f, &[5, 1, 1, 5]);
+    assert_eq!(r.page.start, 0);
+    keys(&mut r, &mut f, &[6, 5]);
+    assert_eq!(r.books.bookmark(), None);
+    assert_eq!(r.page.start, 0);
+}
+
+#[test]
+fn backward_after_resume_and_tail_utf8_are_exact() {
+    let card = Card::new();
+    let text = novel();
+    card.put("Алматы.txt", &text);
+    let (mut r, mut f) = card.init();
+    r.key(&mut f, 5);
+    let mut last = 0;
+    for _ in 0..71 {
+        r.key(&mut f, 2);
+        assert!(r.page.start > last);
+        last = r.page.start;
+        assert!(text.is_char_boundary(last as usize));
+    }
+    let expected = f;
+    keys(&mut r, &mut f, &[1, 2]);
+    assert_eq!(f, expected);
+    keys(&mut r, &mut f, &[6, 5, 3, 1]);
+    assert!(r.page.start < last);
+    keys(&mut r, &mut f, &[2, 4]);
+    assert_eq!(r.page.start, last);
+    assert_eq!(f, expected);
+    while r.page.next < r.books.size() {
+        let before = r.page.start;
+        r.key(&mut f, 4);
+        assert!(r.page.start > before);
+    }
+    let final_frame = f;
+    keys(&mut r, &mut f, &[4, 2, 3, 4]);
+    assert_eq!(f, final_frame);
+}
+
+#[test]
+fn errors_card_absence_rescan_and_invalid_settings() {
+    let card = Card::new();
+    let (mut r, mut f) = card.init();
+    let empty = f;
+    r.init(&mut f, false);
+    assert_eq!(r.count(), 0);
+    assert_ne!(f, empty);
+    keys(&mut r, &mut f, &[5, 7, 5, 6]);
+    assert!(r.settings_failed);
+    r.init(&mut f, true);
+    assert_eq!(empty, f);
+    card.put("00.txt", [0xff, 0xf0]);
+    card.put("01.txt", "Лист");
+    r.key(&mut f, 5);
+    assert_eq!(r.count(), 2);
+    r.key(&mut f, 5);
+    assert_eq!(r.screen, Screen::Invalid);
+    keys(&mut r, &mut f, &[6, 2, 5]);
+    assert_eq!(r.screen, Screen::Reading);
+    keys(&mut r, &mut f, &[6, 6, 3, 5]);
+    assert_eq!(r.selected, 1);
+    fs::write(card.0.join("settings.bin"), b"FIX1\xff\xff\x00\x00").unwrap();
+    r.init(&mut f, true);
+    assert_eq!((r.language, r.size), (0, 1));
+}
+
+#[test]
+fn bounded_memory_and_page_geometry() {
+    assert!(core::mem::size_of::<Reader>() < 16 * 1024);
+    assert_eq!(FRAME_SIZE, 48_000);
+    let mut f = [0; FRAME_SIZE];
+    let mut d = graphics::Canvas(&mut f);
+    d.clear();
+    d.rect(0, 0, 1, 1, false);
+    assert_eq!(d.0[0], 0x7f);
+    d.rect(479, 799, 10, 7, false);
+    assert_eq!(d.0[FRAME_SIZE - 1], 0xfe);
+}
+
+#[test]
+fn suspend_releases_the_volume_and_wakes_with_saved_progress() {
+    let card = Card::new();
+    card.put("Morning.txt", novel());
+    let (mut r, mut f) = card.init();
+    keys(&mut r, &mut f, &[5, 4, 5, 4, 4, 5]);
+    let position = r.page.start;
+    assert!(position > 0);
+    assert_eq!(r.books.bookmark(), Some(position));
+    r.suspend();
+    assert_eq!(r.count(), 0);
+    assert_eq!(r.books.read(0, &mut [0; 16]), 0);
+    r.init(&mut f, true);
+    r.key(&mut f, 5);
+    assert_eq!(r.screen, Screen::Reading);
+    assert_eq!(r.page.start, position);
+    assert_eq!(r.books.bookmark(), Some(position));
+}
+
+#[test]
+fn all_menu_focus_rows_have_white_interiors() {
+    let card = Card::new();
+    card.put("Әңгімелер.txt", novel());
+    let (mut r, mut f) = card.init();
+    keys(&mut r, &mut f, &[5, 5, 2, 2, 5, 7]);
+    for row in 0..BOOK_MENU.len() {
+        let base = (136 + row * 72 + 12) * 60;
+        assert!(f[base + 4..base + 55].iter().all(|p| *p == 0xff));
+        assert_eq!(f[base + 1] & 0x0f, 0);
+        r.key(&mut f, 4);
+    }
+    assert_eq!(r.option, 0);
+}

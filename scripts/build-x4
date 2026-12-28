@@ -1,0 +1,44 @@
+#!/usr/bin/env bash
+# Build an application only. No access to a serial device or production releases.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+root=$(pwd -P)
+src="$root/firmware/x4"
+build="$root/target/x4-idf"
+output="$root/output/x4"
+target=riscv32imc-unknown-none-elf
+image=${FOLIOINK_X4_IDF_IMAGE:-docker.io/espressif/idf:v5.5.2}
+
+# Keep the Rust workspace and build products separate from the Picco toolchain.
+cargo +stable build --offline --locked --release --target "$target" \
+    --manifest-path "$src/reader/Cargo.toml" --target-dir "$src/reader/target"
+
+mkdir -p "$build"
+# Do not modify a checkout or copy credentials into the container. IDF caches
+# the config, so invalidate only the generated one when the defaults change.
+if ! cmp -s "$src/sdkconfig.defaults" "$build/defaults.used"; then
+    cp "$src/sdkconfig.defaults" "$build/sdkconfig"
+    cp "$src/sdkconfig.defaults" "$build/defaults.used"
+fi
+podman run --rm --pull=never --network none --security-opt label=disable \
+    --volume "$src:/project:ro" --volume "$build:/build:rw" \
+    --workdir /project "$image" bash -ec '
+        idf.py -B /build -D SDKCONFIG=/build/sdkconfig -D IDF_TARGET=esp32c3 reconfigure
+        cmake --build /build --target app --parallel 6
+        cmake --build /build --target size
+    '
+python3 - "$build/folioink-x4.bin" <<'PY'
+import hashlib
+from pathlib import Path
+import sys
+data = Path(sys.argv[1]).read_bytes()
+if (len(data) < 288 or data[0] != 0xe9 or data[12:14] != b'\x05\x00'
+        or data[32:36] != bytes.fromhex('3254cdab')
+        or data[80:112].split(b'\0')[0] != b'folioink-x4'
+        or data[23] != 1 or hashlib.sha256(data[:-32]).digest() != data[-32:]):
+    raise SystemExit("Expected an ESP32-C3 FolioInk X4 application with a valid image digest")
+print(f"ESP32-C3, {len(data)} bytes, SHA-256 {hashlib.sha256(data).hexdigest()}")
+PY
+mkdir -p "$output"
+cp "$build/folioink-x4.bin" "$output/folioink-x4.bin"
+printf 'Experimental X4 application only: %s\n' "$output/folioink-x4.bin"

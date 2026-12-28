@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+tmp=$(mktemp -d)
+trap 'rm -f "$tmp/logic" "$tmp/files"; rmdir "$tmp"' EXIT
+flags=(-std=gnu17 -O2 -Wall -Wextra -Werror -I main)
+"${CC:-cc}" "${flags[@]}" main/logic.c tests/logic.c -o "$tmp/logic"
+"$tmp/logic"
+"${CC:-cc}" "${flags[@]}" main/books.c tests/files.c -o "$tmp/files"
+(cd "$tmp" && ./files)
+./reader/src/books/test-c-abi
