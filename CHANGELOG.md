@@ -4,6 +4,18 @@ This log tracks user-facing changes in [FolioInk](README.md).
 The starting point is [eikopf/femto at `0abd775`](https://github.com/eikopf/femto/commit/0abd775b998f77c45ace6011b973cb72dee8e83a).
 Earlier work and test reports are in the [upstream history](docs/status.md#upstream-history).
 
+## Picco · In development after 0.3.1
+
+- The development build adds Now reading and Shelf alongside Classic. Customize the cover, title length and two shortcuts in Settings → Home.
+- В сборке для разработки к «Классике» добавились «Сейчас читаю» и «Полка». В разделе «Настройки → Главная» можно скрыть обложку, изменить длину названия и назначить две кнопки.
+- Әзірлеу нұсқасында «Классика» көрінісіне «Қазір оқып жатырмын» және «Сөре» қосылды. «Баптаулар → Басты бет» бөлімінде мұқабаны, атау ұзындығын және екі түймені баптауға болады.
+
+## Web installer and X4 Preview
+
+- [Install over USB](docs/usb-install.md#english) from a desktop browser. Picco stays on stable 0.3.1. The experimental build for the seven-button X4 with an SSD1677 display controller adds three Home layouts, 64 × 96 PBM covers, remappable keys and *Viy. The Third Toll*, a built-in story with five endings.
+- [Установка по USB](docs/usb-install.md#русский) из браузера на компьютере. Для Picco остаётся стабильная версия 0.3.1. В экспериментальной сборке для семикнопочной X4 с контроллером экрана SSD1677 появились три темы главного экрана, обложки PBM 64 × 96, настройка кнопок и отдельная история «Вий. Третий звон» с пятью концовками.
+- [USB арқылы орнатқыш](docs/usb-install.md#қазақша) компьютердегі браузерде жұмыс істейді. Picco үшін 0.3.1 тұрақты нұсқасы сақталады. Жеті түймесі және SSD1677 экран контроллері бар X4 үлгісіне арналған тәжірибелік жинақта басты беттің үш нұсқасы, 64 × 96 PBM мұқабалары, түйме баптаулары және бес түрлі соңы бар «Вий. Үшінші қоңырау» ойыны бар.
+
 ## Documentation · FolioWake 0.3.10
 
 - [Connect a Synology library](docs/foliowake.md#my-catalog) with an OPDS password or read as a guest through the FolioWake API. Both paths work with FolioInk 0.3.0 and 0.3.1.

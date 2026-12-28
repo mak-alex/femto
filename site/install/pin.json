@@ -1,0 +1,13 @@
+{
+  "image": "folioink-picco.bin",
+  "version": "folioink-0.3.1",
+  "sha256": "edd9cd68fb06dc6579cc4e2ff460e8082814df8f2dfbd13c64f9ca1dd5fc7109",
+  "bytes": 9255936,
+  "chip": "esp32s3",
+  "display_levels": 4,
+  "bluetooth": false,
+  "reference_app_offset": "0xE0000",
+  "reference_app_size": "0xE70000",
+  "hardware_verified": false,
+  "installation_status": "Application image for the stock Picco partition table. Back up the device before a first installation; see docs/install.md."
+}

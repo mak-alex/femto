@@ -1,6 +1,10 @@
-# FolioInk for BOOX Picco
+# FolioInk for BOOX Picco and Xteink X4
 
 **English** · [Русский](README.ru.md) · [Қазақша](README.kk.md) · [Wiki](https://github.com/mak-alex/folioink/wiki/EN-Home) · **[Explore FolioInk](https://mak-alex.github.io/folioink/)** · [Download](https://github.com/mak-alex/folioink/releases/latest) · [Screenshots](docs/screenshots/README.md) · [Changelog](CHANGELOG.md) · [Build guide](docs/development.md)
+
+**[Install over USB](https://mak-alex.github.io/folioink/install/)** · [Backup and compatibility](docs/usb-install.md#english)
+
+Choose **BOOX Picco** for the stable 0.3.1 release. **X4 Preview** is a separate experimental build for the original seven-button ESP32-C3 reader with an SSD1677 display controller, a matching 16 MiB layout and two confirmed boot entries. [Set up X4](docs/usb-install.md#using-x4-preview) to read local TXT and FB2, choose from three Home layouts, remap buttons and play *Viy. The Third Toll*. The Picco instructions below cover its separate catalog, workshop and update features.
 
 Read your own books, play a turn-based adventure and write the next one. FolioInk runs on the pocket-sized BOOX Picco and in a desktop simulator. Your library and game saves work offline without an account.
 
@@ -49,6 +53,7 @@ See [simulator setup](docs/development.md#reader-and-simulator) for the Nix envi
 
 - **Books on the card.** Open `.epub`, `.fb2`, `.fb2.zip`, `.fbz`, `.txt` and Picco `.opub` (BFPE v3). For [large FB2 books](docs/navigation.md#fictionbook), you can start reading when the opening sections fit in the initial preview. The rest is indexed in the background.
 - **[Home](docs/navigation.md#home-screen) and [library](docs/navigation.md#browsing-the-library).** Resume from the cover, check reading statistics or tap **Opened** for recent books. Search by title or author, sort by title, author or recent use, and browse authors, series, genres and folders. Series open in volume order.
+- **Picco development builds after 0.3.1.** In Settings → Home, choose Now reading, Shelf or Classic, show or hide the cover, adjust the title length and assign two shortcuts.
 - **Metadata.** Tap **ⓘ** to [edit genres](docs/navigation.md#editing-genres). You can [recover missing OPUB genres](docs/navigation.md#restoring-opub-genres) from original FB2 or EPUB files. The library menu also lets you [export an INPX catalog](docs/navigation.md#inpx-export).
 - **[Typography](docs/typography.md#text-style).** Preview fonts, size, margins, spacing, hyphenation, stroke weight and edge darkness. Load fonts from the card. Russian text supports automatic hyphenation, and library search treats `е` and `ё` alike.
 - **[Reading tools](docs/navigation.md#reading-controls).** Jump by chapter or percentage, preview footnotes, follow links and return, use [Focus reading](docs/navigation.md#focus-reading) or look up a word offline in [StarDict](docs/navigation.md#offline-dictionary-backend). Keep [named bookmarks](docs/navigation.md#bookmarks), highlights and [clippings](docs/navigation.md#saved-clippings). Show progress and battery charge in the status line, or the cover during sleep.

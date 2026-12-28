@@ -274,10 +274,12 @@ For USB storage changes, run `firmware/picco/tests/msc/run` with a host C compil
 
 ## GitHub Pages
 
-The [FolioInk website](https://mak-alex.github.io/folioink/) uses Node.js 24 and Python 3 in CI. Both the build and the link checks work offline with no package installation.
+The [FolioInk website](https://mak-alex.github.io/folioink/) uses Node.js 24 and Python 3 in CI. The page renderer and link checks work offline with no package installation. Staging the USB installer requires either GitHub Releases access or local copies of the pinned assets.
 
 ```sh
 node site/build.mjs
+node scripts/prepare-site-release.mjs
+FOLIOINK_TEST_SITE_RELEASE=1 node --test site/install/*.test.mjs
 node --check _site/assets/interactions.js
 python3 scripts/check-site.py
 python3 -m http.server 8000 --bind 127.0.0.1 --directory _site
@@ -288,6 +290,27 @@ Preview [English](http://127.0.0.1:8000/), [Russian](http://127.0.0.1:8000/ru/) 
 Check both directions between the FolioInk `#foliowake` section and [FolioWake’s Picco section](https://mak-alex.github.io/foliowake/#picco) in each language. When the firmware changes, check which features shipped and which still need a development build.
 
 The [Pages workflow](../.github/workflows/pages.yml) checks site changes on pull requests. Only `main` in `mak-alex/folioink` can publish the generated `_site/` directory on push or manual dispatch. For the initial setup, choose **Settings → Pages → Build and deployment → Source → GitHub Actions**. To redeploy, open **Actions → FolioInk Pages → Run workflow** and select `main`. Firmware releases use a separate workflow.
+
+### USB installer releases
+
+[User instructions](usb-install.md#english) · [Picco pin](../site/install/pin.json) · [X4 preview pin](../site/install/pin-x4.json)
+
+The Pages build downloads both fixed tags and validates the canonical manifests and ESP application images before staging them under `_site/install/`. The browser fetches only local copies from its own origin. A missing release asset, a mismatched descriptor, size or SHA-256 stops the build. Never commit the binary or put a flash backup under `_site/`.
+
+For offline staging after `node site/build.mjs`, give the script both release directories. The local X4 build can use the checked-in manifest when only the image is available. Use `--check` for read-only checks on one model. A final optional argument to `--check` is the path to a private full backup.
+
+```sh
+node scripts/prepare-site-release.mjs output/releases/v0.3.1 output/x4
+node scripts/prepare-site-release.mjs --check output/releases/v0.3.1
+node scripts/prepare-site-release.mjs --check --model x4 output/x4
+FOLIOINK_TEST_SITE_RELEASE=1 node --test site/install/*.test.mjs
+```
+
+To change Picco, verify the next stable application and replace `pin.json` with its matching unmodified `folioink-picco.json`. For X4, review the ESP project name, version, length and digest, then update `pin-x4.json` and its `release_tag`. Publish the reviewed `folioink-x4.bin` and the pin as `folioink-x4.json` on a dedicated `x4-preview-N` prerelease. Keep that tag separate from the Picco stable release and OTA channel. Run the normal online staging and test command before publishing Pages.
+
+The USB installer cannot determine the X4 display controller from the ESP32-C3 revision or flash layout. The preview supports SSD1677 only. It requires the user to confirm that controller before writing. Identifying UltraChip variants requires a separate [panel bus probe](https://github.com/Free-Ink/freeink-sdk/blob/main/libs/hardware/XteinkDetect/src/XteinkDetect.cpp#L93-L181). A failed read alone cannot establish the panel type.
+
+The Picco profile checks the exact six-record reference table and existing bootloader, recovery and application. X4 accepts the inspected CrossInk layout and two valid images. It checks both OTA selection records against the [ESP-IDF sequence checksum](https://github.com/espressif/esp-idf/blob/v5.5.2/components/bootloader_support/src/bootloader_common_loader.c#L60-L72), requires both states to be valid and uses [the higher sequence to select the slot](https://github.com/espressif/esp-idf/blob/v5.5.2/components/bootloader_support/src/bootloader_utility.c#L380-L450). The full readback must match the candidate, erased sector padding and every original byte outside that range. Host fixtures are synthetic. Passing these checks cannot confirm a successful boot, display operation or recovery on hardware.
 
 ### Check the Picco preview on mobile
 

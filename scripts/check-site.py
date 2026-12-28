@@ -14,6 +14,7 @@ ROOT = Path(__file__).resolve().parents[1] / "_site"
 SITE = "https://mak-alex.github.io/folioink/"
 FOLIOWAKE = "https://mak-alex.github.io/foliowake/"
 REPOSITORY = "https://github.com/mak-alex/folioink/blob/main/"
+SETUP_RELEASE = "https://github.com/mak-alex/folioink/releases/tag/v0.3.0"
 LOCALES = {"en": "", "ru": "ru/", "kk": "kk/"}
 SCREENS = ("home", "library", "viy", "translations")
 IMAGES = {name: (480, 800) for name in (*SCREENS, "foliowake", "footnote")}
@@ -26,24 +27,41 @@ def require(condition, message):
 
 
 class Page(HTMLParser):
-    def __init__(self, locale, directory):
+    def __init__(self, locale, directory, installer=False):
         super().__init__()
         self.url = SITE + directory
         self.ids = set()
         self.links = set()
+        self.current_link = None
+        self.setup_links = []
         self.resources = set()
         self.screens = []
         self.alternates = {}
         self.canonical = self.language = self.image = self.twitter = None
         self.feed((ROOT / directory / "index.html").read_text(encoding="utf-8"))
         self.close()
+        require(self.setup_links == [SETUP_RELEASE], f"{self.url} expected one folioink-setup.bin link to v0.3.0")
         require(self.language == locale, f"{self.url} has the wrong html language")
         require(self.canonical == self.url, f"{self.url} has a broken canonical URL")
-        require(tuple(self.screens) == SCREENS, f"{self.url} unexpected Picco screens: {self.screens}")
-        for name in ("styles.css", "interactions.js"):
-            revision = hashlib.sha256((ROOT / "assets" / name).read_bytes()).hexdigest()[:12]
-            require(f"{SITE}assets/{name}?v={revision}" in self.resources, f"{self.url} stale {name} URL")
-        images = {f"{SITE}assets/{locale}/{name}.png": size for name, size in IMAGES.items()}
+        suffix = "install/" if installer else ""
+        for code, path in LOCALES.items():
+            require(self.alternates.get(code) == SITE + path + suffix, f"{self.url} missing alternate {code}")
+        if installer:
+            require({"usb-go", "usb-save", "usb-saved", "usb-consent", "usb-cancel", "usb-status",
+                     "usb-error", "usb-progress", "usb-messages"} <= self.ids, f"{self.url} missing a USB control")
+            files = ["assets/styles.css", "assets/install.css", "install/ui.mjs"]
+            names = ("home", "x4", "social")
+        else:
+            require(self.url + "install/" in self.links, f"{self.url} missing localized installer link")
+            require(tuple(self.screens) == SCREENS, f"{self.url} unexpected Picco screens: {self.screens}")
+            require("foliowake" in self.ids, f"{self.url} missing anchor for links from FolioWake")
+            require(FOLIOWAKE + directory + "#picco" in self.links, f"{self.url} missing link to FolioWake")
+            files = ["assets/styles.css", "assets/interactions.js"]
+            names = IMAGES
+        for name in files:
+            revision = hashlib.sha256((ROOT / name).read_bytes()).hexdigest()[:12]
+            require(f"{SITE}{name}?v={revision}" in self.resources, f"{self.url} stale {name} URL")
+        images = {f"{SITE}assets/{locale}/{name}.png": IMAGES.get(name, (480, 800)) for name in names}
         require(self.image == self.twitter == f"{SITE}assets/{locale}/social.png",
                 f"{self.url} missing localized social preview")
         self.resources.add(self.image)
@@ -55,10 +73,15 @@ class Page(HTMLParser):
                 header = file.read(24)
             require(len(header) == 24 and header.startswith(b"\x89PNG\r\n\x1a\n")
                     and struct.unpack_from(">II", header, 16) == size, f"{url} must be a {size} PNG")
-        for code, path in LOCALES.items():
-            require(self.alternates.get(code) == SITE + path, f"{self.url} missing alternate {code}")
-        require("foliowake" in self.ids, f"{self.url} missing anchor for links from FolioWake")
-        require(FOLIOWAKE + directory + "#picco" in self.links, f"{self.url} missing link to FolioWake")
+
+    def handle_data(self, data):
+        require(not re.search(r"</?a(?:\s|>)", data, re.I), f"{self.url} visible HTML anchor in text")
+        if "folioink-setup.bin" in data:
+            self.setup_links.append(self.current_link)
+
+    def handle_endtag(self, tag):
+        if tag == "a":
+            self.current_link = None
 
     def handle_starttag(self, tag, attrs):
         attr = dict(attrs)
@@ -90,7 +113,8 @@ class Page(HTMLParser):
         elif tag == "link" and attr.get("rel") == "alternate":
             self.alternates[attr["hreflang"]] = attr["href"]
         elif tag == "a":
-            self.links.add(urljoin(self.url, attr["href"]))
+            self.current_link = urljoin(self.url, attr["href"])
+            self.links.add(self.current_link)
         elif "src" in attr or "href" in attr:
             self.resources.add(urljoin(self.url, attr.get("src") or attr["href"]))
 
@@ -106,7 +130,14 @@ def main():
     for path in ROOT.rglob("*"):
         require(not path.is_symlink(), f"Unexpected symlink in site: {path}")
     pages = {SITE + path: Page(code, path) for code, path in LOCALES.items()}
-    for name in IMAGES:
+    for code, path in LOCALES.items():
+        directory = path + "install/"
+        pages[SITE + directory] = Page(code, directory, installer=True)
+    for name in ("ui.mjs", "verify.mjs", "flash.mjs", "pin.json", "vendor/esp.mjs", "vendor/LICENSES.txt"):
+        check_resource(SITE + "install/" + name)
+    for path in (ROOT / "install").rglob("*"):
+        require(not path.name.endswith(".test.mjs"), f"Unexpected test file in installer: {path}")
+    for name in (*IMAGES, "x4"):
         snapshots = {(ROOT / "assets" / code / f"{name}.png").read_bytes() for code in LOCALES}
         require(len(snapshots) == len(LOCALES), f"{name}.png is repeated across languages")
     sitemap = ElementTree.parse(ROOT / "sitemap.xml")
