@@ -1,10 +1,10 @@
 # Femto for BOOX Picco
 
-**English** · [Русский](README.ru.md) · [Download](https://github.com/mak-alex/femto/releases/latest) · [Screenshots](docs/screenshots/README.md) · [Changelog](CHANGELOG.md) · [Build guide](docs/development.md)
+**English** · [Русский](README.ru.md) · **[Explore Femto](https://mak-alex.github.io/femto/)** · [Download](https://github.com/mak-alex/femto/releases/latest) · [Screenshots](docs/screenshots/README.md) · [Changelog](CHANGELOG.md) · [Build guide](docs/development.md)
 
 Read your own books, play a turn-based adventure and write the next one. Femto runs on the pocket-sized BOOX Picco and in a desktop simulator. Your library and game saves work offline without an account.
 
-> **Femto + [FolioWake](https://github.com/mak-alex/foliowake)**
+> **Femto + [FolioWake](https://github.com/mak-alex/foliowake)** · [Explore the home server](https://mak-alex.github.io/foliowake/#picco)
 >
 > Keep your collection on a home server. On Picco, open **OPDS catalogs → Add FolioWake** to search the collection and start reading over Wi-Fi. Tap an underlined note to read it in place. Pair once to save books for a trip. [Connect the two apps](docs/foliowake.md#english).
 >

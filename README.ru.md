@@ -1,10 +1,10 @@
 # Femto для BOOX Picco
 
-[English](README.md) · **Русский** · [Скачать](https://github.com/mak-alex/femto/releases/latest) · [Скриншоты](docs/screenshots/README.md) · [История изменений](CHANGELOG.md) · [Сборка](docs/development.md)
+[English](README.md) · **Русский** · **[Сайт Femto](https://mak-alex.github.io/femto/ru/)** · [Скачать](https://github.com/mak-alex/femto/releases/latest) · [Скриншоты](docs/screenshots/README.md) · [История изменений](CHANGELOG.md) · [Сборка](docs/development.md)
 
 На Picco можно читать книги с карты, пройти приключение и написать своё. Библиотека и игры работают без интернета и регистрации. На компьютере их можно попробовать в симуляторе.
 
-> **Femto + [FolioWake](https://github.com/mak-alex/foliowake)**
+> **Femto + [FolioWake](https://github.com/mak-alex/foliowake)** · [Как работает домашний сервер](https://mak-alex.github.io/foliowake/ru/#picco)
 >
 > Храните коллекцию на домашнем сервере. На Picco откройте **Каталоги OPDS → Добавить FolioWake**, найдите книгу и начните читать по Wi-Fi. Коснитесь подчёркнутой сноски, чтобы развернуть её поверх страницы. Перед поездкой привяжите читалку к серверу и сохраните книги на карту. [Как настроить оба приложения](docs/foliowake.md#русский).
 >

@@ -1,0 +1,63 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 900 700">
+ <defs>
+  <linearGradient id="sun" x1="0" y1="0" x2="0" y2="1">
+   <stop stop-color="#ffcd92"/><stop offset="1" stop-color="#ed8d88"/>
+  </linearGradient>
+  <linearGradient id="ridge" x1="0" x2="0" y1="0" y2="1">
+   <stop stop-color="#bc7991"/><stop offset="1" stop-color="#f1c5bb"/>
+  </linearGradient>
+  <pattern id="lines" width="4" height="7" patternUnits="userSpaceOnUse"><path d="M0 0H4" stroke="#fef7ed" stroke-width="2"/></pattern>
+  <path id="spark" d="M-11 0Q-1 -1 0 -15Q1 -1 11 0Q1 1 0 15Q-1 1 -11 0"/>
+  <path id="pine" d="m0-190-3 22-4 9 3-2-6 14 4-1-8 15 4-2-6 13 10-4-15 25 5-1-7 12 12-5-15 22 4-1-5 10 13-5-19 27 7-1-5 9 12-4-16 19 4-1-8 11 26-7-13 9 23-4v11h6v-11l23 4-12-10 25 9-6-10h4l-18-22 14 4-10-13 6 2-18-25 14 8-12-20 8 3-13-21 14 8-14-22 7 3-11-20 7 2-7-12 4 1-7-14 3 2-5-13Z"/>
+  <g id="grove">
+   <use xlink:href="#pine" transform="scale(.52 .65)"/>
+   <use xlink:href="#pine" transform="translate(22 0) scale(.55 .48)"/>
+   <use xlink:href="#pine" transform="translate(49 0) scale(.66 .82)"/>
+   <use xlink:href="#pine" transform="translate(75 0) scale(.5 .54)"/>
+   <use xlink:href="#pine" transform="translate(92 0) scale(.47 .66)"/>
+  </g>
+  <linearGradient id="fade"><stop stop-color="#000"/><stop offset=".22" stop-color="#fff"/></linearGradient>
+  <mask id="left"><path fill="url(#fade)" d="M0 0H900V700H0z"/></mask>
+ </defs>
+ <g mask="url(#left)">
+  <g fill="#964260">
+   <use xlink:href="#spark" transform="translate(222 95) scale(.8)"/>
+   <use xlink:href="#spark" transform="translate(172 202) scale(.55)"/>
+   <use xlink:href="#spark" transform="translate(599 67) scale(.45)"/>
+   <use xlink:href="#spark" transform="translate(713 120) scale(.8)"/>
+   <use xlink:href="#spark" transform="translate(798 78) scale(.46)"/>
+   <circle cx="187" cy="130" r="2"/><circle cx="689" cy="60" r="2"/><circle cx="727" cy="171" r="2"/>
+  </g>
+  <circle cx="540" cy="299" r="181" fill="url(#sun)"/>
+  <path d="M359 299a181 181 0 0 0 362 0Z" fill="url(#lines)"/>
+  <g fill="none" stroke="#823557" stroke-width="2" stroke-linecap="round">
+   <path d="M123 298q13 0 21 7 3-12 18-16m25-39q7-1 15 4 2-9 11-12m21 38q8-1 15 3 3-7 10-10"/>
+  </g>
+  <path fill="#eec2bf" d="M0 528 109 377l17 7 57-44 9 4 70-54 71 55 122 25 147-49 50 18 77-70 25 7 69-43 15 8 62-50v509H0Z"/>
+  <path fill="url(#ridge)" d="M0 511l132-79 99-50 33 18 48-15 170 73 147-62 67-35 25 1 85-77 68 42 26-13v386H0Z"/>
+  <path fill="#f3ced1" d="m806 285-12 28-25 25 12-4-73 66 60-42 12-2 33-38 8 9-3-20 37 20Zm-575 97-28 33 4-16-56 29Z"/>
+  <path fill="#a0597c" d="M0 622 161 475l65-37 34 14 45-29 156 72 96-13 119-64 75-8 149-62v352H0Z"/>
+  <path fill="#743962" d="M0 641q139-31 230-125c43 13 150 5 251 39q53-32 224-54l195-63v262H0Z"/>
+  <g fill="#743962">
+   <use xlink:href="#grove" transform="translate(657 530) scale(.6 .5)"/>
+   <use xlink:href="#grove" transform="translate(711 513) scale(.72 .68)"/>
+   <use xlink:href="#grove" transform="translate(769 495) scale(1 .76)"/>
+   <use xlink:href="#grove" transform="translate(226 535) scale(.7 .5)"/>
+  </g>
+  <g fill="#4b2449">
+   <path d="M0 690q144-83 243-110c147-8 227 41 398-5l259-77v202H0Z"/>
+   <use xlink:href="#grove" transform="translate(137 630) scale(.7 .56)"/>
+   <use xlink:href="#grove" transform="translate(202 609) scale(.85 .84)"/>
+   <use xlink:href="#grove" transform="translate(731 576) scale(1 .84)"/>
+   <use xlink:href="#grove" transform="translate(805 562) scale(1.2 1.34)"/>
+  </g>
+  <g fill="#2f1a36">
+   <path d="M34 700q119-59 241-62t197 6q231 18 428-114v170Z"/>
+   <use xlink:href="#grove" transform="translate(83 700) scale(1.21 .85)"/>
+   <use xlink:href="#grove" transform="translate(191 669) scale(1.1 1.39)"/>
+   <use xlink:href="#grove" transform="translate(664 646) scale(1.2 1)"/>
+   <use xlink:href="#grove" transform="translate(743 624) scale(1.2 1.48)"/>
+   <use xlink:href="#pine" transform="translate(877 590) scale(2 1.28)"/>
+  </g>
+ </g>
+</svg>
