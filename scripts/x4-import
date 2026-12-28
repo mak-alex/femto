@@ -1,0 +1,429 @@
+#!/usr/bin/env python3
+"""Prepare local books for FolioInk X4. Never extract ZIP members to disk."""
+import argparse
+import base64
+import codecs
+import io
+import os
+import re
+import stat
+import struct
+import sys
+import unicodedata
+import xml.etree.ElementTree as ET
+import zipfile
+import zlib
+from contextlib import ExitStack
+from pathlib import Path
+from urllib.parse import unquote
+
+MIB = 1024 * 1024
+SOURCE = 32 * MIB
+TEXT = 32 * MIB
+IMAGE = 6 * MIB
+
+
+def require(ok, reason):
+    if not ok:
+        raise ValueError(reason)
+
+
+def safe_path(name):
+    require(0 < len(name) <= 1024 and not re.search(r"[\\:\x00-\x1f]", name)
+            and all(part not in ("", ".", "..") for part in name.split("/")),
+            "unsafe archive path")
+    return name
+
+
+def reference(href, base=""):
+    # Package references are ZIP keys, never filesystem paths or requests.
+    name = unquote(href.split("#", 1)[0], errors="strict")
+    return safe_path(base + safe_path(name.removeprefix("./")))
+
+
+class Archive:
+    def __init__(self, data):
+        # Bound the central directory before ZipFile allocates one object per member.
+        end = data.rfind(b"PK\x05\x06")
+        require(end >= 0 and end + 22 <= len(data), "missing ZIP directory")
+        disk, start, n, total, size, offset, comment = struct.unpack_from("<4H2IH", data, end + 4)
+        require(disk == start == 0 and n == total and 0 < n <= 2048 and size <= MIB
+                and end == offset + size and len(data) == end + 22 + comment,
+                "oversized or unsupported ZIP directory")
+        # ZIP64 could replace the directory bounds above. X4 books cannot
+        # need it given the input limit.
+        require(end < 20 or data[end-20:end-16] != b"PK\x06\x07", "unsupported ZIP64")
+        self.zip = zipfile.ZipFile(io.BytesIO(data))
+        self.members = {entry.filename: entry for entry in self.zip.infolist()}
+        require(len(self.members) == n == len(self.zip.infolist()), "invalid ZIP directory")
+        self.remaining = SOURCE
+        expanded = 0
+        names = set()
+        for item in self.zip.infolist():
+            path = safe_path(item.orig_filename.removesuffix("/"))
+            require(path not in names and not item.flag_bits & 1
+                    and item.compress_type in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED)
+                    and stat.S_IFMT(item.external_attr >> 16) in (0, stat.S_IFREG, stat.S_IFDIR),
+                    "duplicate, encrypted or unsupported ZIP entry")
+            names.add(path)
+            expanded += item.file_size
+            require(expanded <= 128 * MIB and item.file_size <= max(4096, item.compress_size * 200),
+                    "excessive archive expansion")
+        require("META-INF/encryption.xml" not in names, "encrypted EPUB is unsupported")
+
+    def open(self, name, limit):
+        require(name in self.members, "missing archive member")
+        size = self.members[name].file_size
+        require(size <= min(limit, self.remaining), "archive read limit exceeded")
+        self.remaining -= size
+        return self.zip.open(name)
+
+    def read(self, name, limit):
+        with self.open(name, limit) as stream:
+            size = self.members[name].file_size
+            data = stream.read(size + 1)
+        require(len(data) == size, "truncated archive member")
+        return data
+
+
+class BookTree(ET.TreeBuilder):
+    depth = count = 0
+
+    def start_ns(self, prefix, uri):
+        require(len(uri) <= 1024, "oversized XML namespace")
+
+    def doctype(self, *args):
+        raise ValueError("XML DTDs and entities are unsupported")
+
+    def start(self, tag, attrs):
+        self.depth += 1
+        self.count += 1
+        require(self.depth <= 64 and self.count <= 150_000 and len(attrs) <= 128,
+                "XML structure too large")
+        return super().start(tag.rsplit("}", 1)[-1], attrs)
+
+    def end(self, tag):
+        self.depth -= 1
+        return super().end(tag.rsplit("}", 1)[-1])
+
+
+def xml_encoding(data):
+    # Decode explicitly. Never trust arbitrary codecs specified inside a book.
+    if re.search(br'^\s*<\?xml[^?]*encoding\s*=\s*["\'](?:windows-|cp)1251["\']', data[:256], re.I):
+        return "cp1251"
+    if data.startswith((b"\xff\xfe", b"\xfe\xff")):
+        return "utf-16"
+    return "utf-8-sig"
+
+
+def xml(data):
+    text = data.decode(xml_encoding(data))
+    require("\0" not in text, "NUL in XML")
+    # EPUB 3 often uses the inert HTML5 marker. BookTree rejects actual DTDs.
+    text = re.sub(r"<!DOCTYPE\s+html\s*>", "", text, count=1)
+    return ET.fromstring(text, parser=ET.XMLParser(target=BookTree()))
+
+
+BLOCKS = set("p div br hr li section article title subtitle h1 h2 h3 h4 h5 h6 "
+             "blockquote pre v stanza poem text-author empty-line tr td th".split())
+OMIT = set("script style noscript svg iframe object binary head".split())
+
+
+def runs(node):
+    if node.tag in OMIT or "hidden" in node.attrib:
+        return
+    if node.tag in BLOCKS:
+        yield "\n"
+    if node.text:
+        yield node.text.replace("\n", " ")
+    for child in node:
+        yield from runs(child)
+        if child.tail:
+            yield child.tail.replace("\n", " ")
+    if node.tag in BLOCKS:
+        yield "\n"
+
+
+def paragraphs(body):
+    require(body is not None, "missing book body")
+    lines = (" ".join(line.split()) for line in "".join(runs(body)).split("\n"))
+    return "\n\n".join(line for line in lines if line)
+
+
+def epub(book):
+    root = xml(book.read("META-INF/container.xml", MIB))
+    package_file = root.find("rootfiles/rootfile")
+    require(package_file is not None, "missing EPUB rootfile")
+    package = reference(package_file.get("full-path", ""))
+    base = package[:package.rfind("/") + 1]
+    opf = xml(book.read(package, 2 * MIB))
+    require(opf.tag == "package", "invalid EPUB package")
+    title = opf.findtext("metadata/title") or ""
+    author = opf.findtext("metadata/creator") or ""
+    cover = next((meta.get("content") for meta in opf.findall("metadata/meta")
+                  if meta.get("name") == "cover"), None)
+    items = {}
+    for item in opf.findall("manifest/item"):
+        key = item.get("id")
+        require(key and key not in items, "invalid EPUB manifest")
+        items[key] = item
+        if "cover-image" in item.get("properties", "").split():
+            cover = key
+    chapters = []
+    spine = opf.findall("spine/itemref")
+    require(0 < len(spine) <= 2048, "invalid EPUB spine length")
+    for ref in spine:
+        item = items.get(ref.get("idref"))
+        require(item is not None and item.get("media-type") in ("application/xhtml+xml", "text/html"),
+                "unsupported EPUB spine item")
+        chapter = xml(book.read(reference(item.get("href", ""), base), 4 * MIB))
+        chapters.append(paragraphs(chapter.find("body")))
+    image = None
+    if cover in items and items[cover].get("media-type") in ("image/jpeg", "image/png"):
+        name = reference(items[cover].get("href", ""), base)
+        if name in book.members and book.members[name].file_size <= min(IMAGE, book.remaining):
+            image = book.read(name, IMAGE)
+    return author, title, "\n\n".join(filter(None, chapters)), image
+
+
+class FictionBook(BookTree):
+    """Stream the first body as UTF-8 instead of retaining a second XML-sized string."""
+    def __init__(self):
+        super().__init__()
+        self.text = io.BytesIO()
+        self.gap = b""
+        self.seen_body = self.reading = False
+        self.skip = 0
+
+    def start(self, tag, attrs):
+        node = super().start(tag, attrs)
+        if self.depth == 2 and node.tag == "body":
+            if self.seen_body:
+                self.skip = self.depth
+            else:
+                self.seen_body = self.reading = True
+        elif self.reading and not self.skip:
+            if node.tag in OMIT or "hidden" in attrs:
+                self.skip = self.depth
+            elif node.tag in BLOCKS:
+                self.gap = b"\n\n"
+        return node
+
+    def end(self, tag):
+        node = super().end(tag)
+        if self.skip == self.depth + 1:
+            self.skip = 0
+        elif self.reading and not self.skip and node.tag in BLOCKS:
+            self.gap = b"\n\n"
+        if self.depth == 1:
+            self.reading = False
+        return node
+
+    def data(self, chunk):
+        if self.skip or not chunk:
+            return
+        if not self.reading:
+            return super().data(chunk)
+        # Expat can split at an entity, an inline tag or any input boundary.
+        # Only real whitespace or a paragraph boundary inserts a separator.
+        if chunk[0].isspace() and not self.gap:
+            self.gap = b" "
+        words = " ".join(chunk.split())
+        if words:
+            if self.text.tell():
+                self.text.write(self.gap)
+            self.text.write(words.encode())
+            require(self.text.tell() < TEXT, "text exceeds 32 MiB")
+            self.gap = b""
+        if chunk[-1].isspace() and not self.gap:
+            self.gap = b" "
+
+
+def fb2(stream):
+    tree = FictionBook()
+    parser = ET.XMLParser(target=tree)
+    decoder = None
+    total = 0
+    while chunk := stream.read(64 * 1024):
+        total += len(chunk)
+        require(total <= SOURCE, "FB2 exceeds 32 MiB")
+        if decoder is None:
+            decoder = codecs.getincrementaldecoder(xml_encoding(chunk))()
+        parser.feed(decoder.decode(chunk))
+    require(decoder is not None, "empty FB2")
+    parser.feed(decoder.decode(b"", final=True))
+    root = parser.close()
+    require(root.tag == "FictionBook", "invalid FB2")
+    require(tree.text.tell(), "no usable text")
+    tree.text.write(b"\n")
+    info = root.find("description/title-info")
+    title = author = ""
+    image = None
+    if info is not None:
+        title = info.findtext("book-title") or ""
+        author = " ".join(info.findtext("author/" + part) or ""
+                          for part in ("first-name", "middle-name", "last-name")).strip()
+        author = author or info.findtext("author/nickname") or ""
+        cover = info.find("coverpage/image")
+        if cover is not None:
+            href = cover.get("{http://www.w3.org/1999/xlink}href", cover.get("href", ""))
+            for binary in root.findall("binary"):
+                if href.startswith("#") and binary.get("id") == href[1:]:
+                    encoded = "".join((binary.text or "").split())
+                    if len(encoded) <= IMAGE * 4 // 3:
+                        try:
+                            image = base64.b64decode(encoded, validate=True)
+                        except ValueError:
+                            pass
+                    break
+    return author, title, tree.text.getvalue(), image
+
+
+def pbm(data):
+    if not data:
+        return None
+    try:
+        from PIL import Image, ImageOps
+    except ImportError:
+        print("Pillow unavailable, skipping cover", file=sys.stderr)
+        return None
+    try:
+        with Image.open(io.BytesIO(data), formats=("JPEG", "PNG")) as cover:
+            if cover.width * cover.height > 8_000_000 or cover.width > 8192 or cover.height > 8192:
+                return None
+            cover.thumbnail((96, 96))
+            thumb = ImageOps.pad(ImageOps.exif_transpose(cover).convert("RGBA"), (64, 96))
+            page = Image.new("L", (64, 96), 255)
+            page.paste(thumb, mask=thumb)
+            # Pillow mode 1 has white bits set, PBM has black bits set.
+            return b"P4\n64 96\n" + bytes(byte ^ 255 for byte in page.convert("1").tobytes())
+    except (OSError, ValueError, SyntaxError, Image.DecompressionBombError):
+        return None
+
+
+def component(text, limit):
+    text = unicodedata.normalize("NFC", text[:1024])
+    text = "".join(" " if ch in '<>:"/\\|?*' or unicodedata.category(ch).startswith("C")
+                   else ch for ch in text)
+    return " ".join(text.split()).encode()[:limit].decode(errors="ignore").strip(". ")
+
+
+def extract(source, txt_encoding):
+    name = source.name.lower()
+    with os.fdopen(os.open(source, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), "rb") as stream:
+        require(stat.S_ISREG(os.fstat(stream.fileno()).st_mode), "expected a regular input file")
+        if name.endswith(".fb2"):
+            return fb2(stream)
+        data = stream.read(SOURCE + 1)
+        require(0 < len(data) <= SOURCE, "empty input or file exceeds 32 MiB")
+    if name.endswith(".epub"):
+        return epub(Archive(data))
+    if name.endswith(".fb2.zip"):
+        book = Archive(data)
+        files = [p for p in book.members if p.lower().endswith(".fb2")]
+        require(len(files) == 1, "expected exactly one FB2 in archive")
+        with book.open(files[0], SOURCE) as stream:
+            result = fb2(stream)
+            require(stream.tell() == book.members[files[0]].file_size, "truncated FB2")
+            return result
+    if name.endswith(".txt"):
+        return "", "", data.decode(txt_encoding), None
+    raise ValueError("expected EPUB, FB2.ZIP, FB2 or TXT")
+
+
+def convert(source, txt_encoding):
+    author, title, text, image = extract(source, txt_encoding)
+    if not title.strip():
+        stem = source.stem[:-4] if source.name.lower().endswith(".fb2.zip") else source.stem
+        parts = re.split(" [—-] ", stem, maxsplit=1)
+        if len(parts) == 2 and not author:
+            author = parts[0]
+        title = parts[-1]
+    author = component(author, 36)
+    prefix = author + " — " if author else ""
+    title = component(title, 92 - len(prefix.encode()))
+    require(title, "empty title")
+    stem = prefix + title
+    if re.fullmatch(r"(?i:con|prn|aux|nul|com\d|lpt\d)(?:\..*)?", stem):
+        stem = "_" + component(stem, 91)
+    if isinstance(text, str):
+        content = text.replace("\r\n", "\n").replace("\r", "\n").strip()
+        require(content and "\x00" not in content, "no usable text")
+        text = (content + "\n").encode()
+    require(len(text) <= TEXT, "text exceeds 32 MiB")
+    return stem, text, pbm(image)
+
+
+def save(folder, stem, text, cover):
+    # Case-insensitive collisions matter on FAT even when staging on Linux.
+    names = set()
+    used = count = 0
+    with os.scandir(folder) as entries:
+        for index, entry in enumerate(entries):
+            require(index < 4096 - 1 - int(bool(cover)), "X4 directory scan limit")
+            name = entry.name
+            names.add(unicodedata.normalize("NFC", name).casefold())
+            if name.lower().endswith((".txt", ".fb2")) and not name.startswith("."):
+                used += len(name.encode())
+                count += 1
+    require(not any(stem.casefold() + ext in names for ext in (".txt", ".fb2", ".pbm")),
+            "name already in use, kept existing book and cover")
+    require(count < 64 and used + len(stem.encode()) + 4 <= 6144, "X4 shelf full")
+    created = []
+    try:
+        for ext, data in ((".pbm", cover), (".txt", text)):
+            if data is None:
+                continue
+            name = stem + ext
+            fd = os.open(name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW,
+                         0o644, dir_fd=folder)
+            created.append(name)
+            with os.fdopen(fd, "wb") as output:
+                output.write(data)
+                output.flush()
+                os.fsync(fd)
+    except BaseException:
+        for name in created:
+            os.unlink(name, dir_fd=folder)
+        raise
+
+
+def main():
+    cli = argparse.ArgumentParser(description=__doc__)
+    cli.add_argument("--card", type=Path, required=True, help="existing mounted card or staging directory")
+    cli.add_argument("--txt-encoding", default="utf-8-sig", choices=["utf-8-sig", "cp1251"])
+    cli.add_argument("books", nargs="+", type=Path)
+    args = cli.parse_args()
+    if os.name != "posix":
+        cli.error("requires a POSIX filesystem interface")
+    if len(args.books) > 64:
+        cli.error("at most 64 books per batch")
+    failed = False
+    with ExitStack() as stack:
+        flags = os.O_DIRECTORY | os.O_RDONLY | os.O_NOFOLLOW
+        folder = os.open(args.card, flags)
+        stack.callback(os.close, folder)
+        for name in ("folioink", "books"):
+            try:
+                os.mkdir(name, dir_fd=folder)
+            except FileExistsError:
+                pass
+            folder = os.open(name, flags, dir_fd=folder)
+            stack.callback(os.close, folder)
+        for source in args.books:
+            try:
+                stem, text, cover = convert(source, args.txt_encoding)
+                save(folder, stem, text, cover)
+                print(f"{stem}.txt" + (" + cover" if cover else ""))
+            except (ValueError, OSError, ET.ParseError, zipfile.BadZipFile, zlib.error,
+                    EOFError, NotImplementedError) as exc:
+                failed = True
+                print(f"{source.name!r}: {exc}", file=sys.stderr)
+    return int(failed)
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main())
+    except OSError as error:
+        sys.exit(str(error))
