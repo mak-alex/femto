@@ -72,7 +72,7 @@ Existing reader JSON files and device journal slots retain local positions, book
 
 ## Reader menus
 
-The simulator accepts `--kosync-config kosync.json`. Picco loads `/sdcard/femto/kosync.json` with the same schema. FAT storage does not provide host-style private-file permissions. Credentials remain on the card. A valid configuration enables the KOReader sync menu with upload, download, account check and account creation actions.
+The simulator accepts `--kosync-config kosync.json`. Picco loads `/sdcard/femto/kosync.json` with the same schema. FAT storage does not provide host-style private-file permissions. Credentials remain on the card. With a valid configuration, tap the middle of the reading page and choose **More → KOReader sync** (Ещё → Синхронизация KOReader). In the list menu choose **This book → KOReader sync**. The menu offers upload, download, account check and account creation.
 
 ## Positions without a place in the source
 

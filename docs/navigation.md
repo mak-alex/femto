@@ -1,5 +1,91 @@
 # Reader navigation
 
+## Language
+
+Open **Home → Settings → Language** (**Главная → Настройки → Язык**) and select **English** or **Русский**. The change applies immediately to the reader, the default keyboard layout, the games shelf and the on-device workshop. The reader stores the choice in the SD card state journal. The simulator stores it in its active state file. For a temporary override, launch the simulator with `--language en` or `--language ru`.
+
+The book language and hyphenation are independent of this setting. To practise another language in a game, choose **Language** on the adventure page or **Hero → Game language** (**Герой → Язык игры**) while playing a world such as Viy. **Use device language** follows the reader. An explicit language applies only to that module and persists across sessions. Untranslated passages retain the author's original wording. See [World Builder](world-builder.md) for editing a module's translations.
+
+## Reading controls
+
+Start a swipe **at the bottom edge and move up** to go Home. Swipe **from the left edge to the right** to go back one step. In a book this retraces any jumps, then returns to the list you opened the book from or to Home. A horizontal swipe starting farther in turns the page. Tap either side to turn a page or the **top right corner** to toggle a [bookmark](#bookmarks).
+
+Slide **along the left edge** to change warmth. Move up for warmer light or down for cooler light. Moving right from that same edge still goes back. Slide **along the right edge** to change brightness. Move up for more light or down for less. Adjusting warmth with the light off leaves it off.
+
+Start above the bottom corners when adjusting the light. A swipe up from the very bottom opens Home. The edges follow the orientation of the text. In the desktop simulator, drag with the left mouse button and release to finish the gesture.
+
+Tap the middle third of a reading page to open the controls over the text. Tap the text again or the book title at the top to return to reading. Links take priority over taps. In [Focus reading](#focus-reading), the first center tap leaves that mode.
+
+| Control | Action |
+| --- | --- |
+| House, top left | Open [Home](#home-screen) |
+| Ribbon, top right | Add or remove a bookmark at this position |
+| Font (Шрифт) | Adjust [text style](typography.md#text-style) |
+| Light (Свет) | Adjust frontlight brightness and warmth |
+| Contents (Оглавление) | Jump to a section |
+| Bookmarks (Закладки) | Browse and name [bookmarks](#bookmarks) or open saved clippings |
+| More (Ещё) | Open This book (Текущая книга) for chapter and percentage jumps, links, return from a jump, clippings, optional KOReader sync and Focus reading |
+
+The controls and Home use the 480 × 800 portrait view when a library is configured or already contains books. Other layouts use a list menu with Typography, Frontlight and This book in place of Font, Light and More.
+
+## Home screen
+
+Swipe up from the bottom edge or tap the house at the top left of the [reading controls](#reading-controls). The [simulator](development.md#reader-and-simulator) accepts `--home` to start here.
+
+Tap anywhere on **Now reading** (Сейчас читаю) to resume at your saved position. The card shows the title, author, chapter, page within that chapter and an estimated reading percentage when available. During [FB2 indexing](#fictionbook) the bar shows processing progress. Femto keeps the current cover thumbnail in memory and draws a landscape if it cannot load a cover.
+
+The counters show library size, books opened, bookmarks and clippings. The last three use saved history and may include books that have since left the library. Use the magnifier for [search](#canonical-library-search) or the moon to save and sleep when available.
+
+| Home · Tap the book to resume | [All books](#book-cards-sorting-and-filters) · Tap Author to group titles |
+| --- | --- |
+| <img src="screenshots/home.png" alt="Home in Russian with estimated reading progress and the current chapter" width="240"> | <img src="screenshots/library.png" alt="Library grouped by author with series and genre filters" width="240"> |
+
+The shortcuts open All books, [Games](#games), Authors, Series, Genres, Folders and Settings. To see recent books, tap **Opened** (Открыто) or swipe right from the left edge on Home. The [OPDS catalogs](catalogs.md#on-the-reader) shortcut opens the source picker. When a library directory is available, the circular arrow in the header refreshes the local library. The page buttons move from the current book through the shortcuts, then the controls in the header. Press the power button to activate the selected item.
+
+## Games
+
+Copy a [game package](install.md#3-set-up) to `/femto/games/` on the SD card. The shelf lists up to 128 files directly in that folder. Choose **Games** (Игры) on Home and tap an adventure. Choose a role to start or **Continue** (Продолжить) to resume. Tap a choice or use the page buttons to highlight it and the power button to select it. A skill check shows the dice and the outcome. **Hero** (Герой) and **Bag** (Сумка) let you inspect your character and items without spending a turn.
+
+Tap the book in the top right to return to the reading page. Swipe up from the bottom edge to go Home. Game progress is saved separately in `/femto/.saves/` by adventure ID and revision. Keep this folder when replacing a card. The [desktop simulator](development.md#reader-and-simulator) uses `--library` as the folder containing `games/` and `.saves/`.
+
+## On-screen keyboard
+
+Choose **RU** or **EN** to switch between ЙЦУКЕН and QWERTY. The up arrow capitalizes the next letter. **?123** opens punctuation, with **АБВ** or **ABC** to return. **Search** submits a query and **Done** saves other fields. Back cancels the edit.
+
+Russian search and bookmark names start in Cyrillic. Device fields and OPDS addresses start in Latin. Passwords start empty and hidden. Tap **Show** to check the current entry and **Hide** to mask it again. Long input shows the lines ending at the cursor. The limit counts UTF-8 bytes, so a Cyrillic letter typically occupies two.
+
+## Focus reading
+
+Tap **More → Focus reading** (Ещё → Чтение по строкам). Two markers in the margins point to the first line on the page. Tap the right or left third, swipe horizontally or use a page button to move one line forward or back. Moving past the last line turns the page. Going back from the first line selects the last line of the preceding page.
+
+Tap the middle or use Back to leave this mode. Exit before tapping a link. Moving the markers within a page keeps the saved reading position and the existing layout. The guide moves only on input.
+
+## Bookmarks
+
+Tap the **top right corner** of a regular reading page to mark it. Tap the same corner again to remove the bookmark. A vertical drag along the right edge still adjusts brightness, even when it starts in this corner.
+
+Tap **Bookmarks** (Закладки) on the [reading controls](#reading-controls) for the current book. Each saved entry shows its label and its chapter and block numbers. Tap an entry to jump to that passage.
+
+- **Add bookmark** (Поставить закладку) uses text at your current position for the label. At a marked position the first action becomes **Remove bookmark** (Снять закладку).
+- To give the current position a name, choose **New named bookmark** (Закладка с именем) below the list. If the position is already marked, choose **Rename bookmark** (Переименовать закладку).
+- To rename a different entry without jumping to it, tap the pencil at its right edge. This opens an empty field. Type the replacement name and choose **Done** (Готово), or press Enter in the simulator. Back cancels the edit. Renaming keeps the original passage and returns you to reading.
+
+Names must contain at least one non-space character and fit in 64 UTF-8 bytes. The Russian keyboard includes Cyrillic, Latin and symbol layers. [Clippings](#clipping-menu) opens saved excerpts for the same book.
+
+## FictionBook
+
+FB2 section titles populate Contents. A long section can span several indexed ranges, so Chapters can have more entries than Contents. Text links to `#id` resolve inside the same book. The reader treats bodies named `notes`, `comments`, `примечания` or `сноски` and subsequent bodies as supplemental material. They stay out of ordinary page turns and progress estimates. A link into this material or a link marked `type="note"` can open a preview.
+
+When you open an FB2 of at least 1 MiB uncompressed, Picco and the simulator can start with complete sections from the first 192 KiB of XML. You can turn pages in those sections while the rest of the book is unpacked and indexed. Open the reading menu to check **Indexing** (Индексация). Its percentage measures work on the file. The reading percentage, full contents and links to later material become available when the index is ready. Your current page stays in place.
+
+A book still needs a content ID before Femto can find your saved position. An initial library scan calculates this ID. If the file has changed, opening may have to read it in full first. A saved position outside the available sections, or an opening section too large to fit, requires the complete index. Picco can [reuse a previously expanded archive](picco-firmware.md#sd-card-and-reading-state) even for a position deep in a book.
+
+## Picco OPUB
+
+Femto reads `.opub` files created by the Picco converter in BFPE v3 format. Once the file is identified, its directories point to the table of contents, chapter records and images. You can follow internal links to paragraphs. Chapters may split into smaller reading sections, so the Chapters list can have more entries than Contents. The reader uses the section sizes to estimate progress.
+
+## EPUB links and contents
+
 Contents entries retain their navigation document path as the URI base. Selection resolves the entry relative to that path, finds the declared XHTML document, and resolves its fragment against the chapter's rendered source locations. EPUB 3 navigation and NCX base selection follow the parser's manifest priority. A contents file under `nav/` can therefore link to `../text/chapter.xhtml#section`.
 
 The document adapter records `id`, `xml:id`, and legacy anchor `name` attributes. Pending anchors bind to the next visible text or image, after structural paragraph boundaries. Inline anchors retain byte offsets in the paragraph. Duplicate IDs retain the first location. Empty trailing anchors resolve to the end of the chapter. Skipped content does not create a visible target.
@@ -10,7 +96,7 @@ The interactive reader underlines linked text with black pixels after text quant
 
 Direct taps use logical display coordinates after the frontend's orientation transform. Text targets use positioned glyph advances horizontally and the measured line ascent/descent around its shared baseline vertically. Style and fallback metrics and shaped accents contribute to those vertical bounds. Extra leading and paragraph gaps are excluded, so a target does not extend into a neighboring line. Source cluster ranges are derived in logical order, independently of visual bidi order. A ligature whose source range overlaps a link activates that link. Zero-advance marks do not create separate targets. Justified spaces include their expanded advance. Image targets use the placed image rectangle, including placeholders. Horizontal targets remain approximate: italic overhangs and marks outside their base glyph advance are not separate targets. Physical touch target sizing remains unqualified.
 
-A link tap takes precedence over page-turn and menu zones. Taps outside link targets retain those zones. Link resolution uses the same transactional navigation and Back history as the link list. Unsupported or missing targets return an error without a page turn. Host fixtures cover navigation after font-size changes, reordered Hebrew clusters, Latin ligatures, linked images, viewport boundaries, tall stacked accents, mixed font sizes, line gaps, and Back history.
+Outside [Focus reading](#focus-reading), a link tap takes precedence over page-turn and menu zones. Taps outside link targets retain those zones. Link resolution uses the same transactional navigation and Back history as the link list. Unsupported or missing targets return an error without a page turn. Host fixtures cover navigation after font-size changes, reordered Hebrew clusters, Latin ligatures, linked images, viewport boundaries, tall stacked accents, mixed font sizes, line gaps, and Back history.
 
 URI resolution splits the fragment before percent decoding, validates UTF-8, resolves relative path segments, and compares canonical paths to spine entries and declared supplemental XHTML documents. Absolute paths, network schemes, authority URLs, backslashes, queries, malformed escapes, and archive-root traversal are rejected. Navigation never fetches a network URL or opens a host path. Each URI or navigation attribute is limited to 4096 bytes. Existing chapter byte and event limits also bound anchors and links.
 
@@ -28,7 +114,7 @@ Supplemental documents receive deterministic indices after the spine, sorted by 
 
 ## Whole-book progress estimate
 
-The shared root menu displays `Reader ~N%`, and terminal reading status displays `book ~N%`. The estimate measures progress through the visible page. EPUB spine documents are weighted by their uncompressed XHTML sizes from the ZIP directory; the current chapter contributes the fraction of its indexed pages through the visible page. This avoids decompressing or paginating other chapters to calculate progress. TXT uses its single chapter. A final spine page reports 100%; earlier pages remain below 100%.
+Home displays the estimate beside the progress bar. The list menu displays `Reader ~N%` and the terminal displays `book ~N%`. The estimate measures progress through the visible page. EPUB spine documents are weighted by their uncompressed XHTML sizes from the ZIP directory. The current chapter contributes the fraction of its indexed pages through the visible page. This avoids decompressing or paginating other chapters to calculate progress. File-backed TXT and FB2 use the source-byte lengths of their indexed ranges. In-memory text uses a single chapter. A final spine page reports 100%. Earlier pages remain below 100%.
 
 The estimate is not a reading-time measure or a whole-book page count. Markup density, images, font size, and line layout affect its accuracy. Reflow can change the estimate while preserving the exact saved source location. Supplemental footnotes have no percentage and do not contribute to the denominator. Missing size metadata or arithmetic failure hides the estimate without preventing reading. At most 4096 64-bit chapter weights are retained, within the existing spine limit; allocator overhead and device latency remain unqualified. No percentage is persisted or used for progress synchronization.
 
@@ -41,37 +127,127 @@ Direct page turns that fail while opening a destination chapter retain the curre
 
 ## Go to, status line and sleep page
 
-This book, Go to lists places 5% of the book apart and opens on the one being read. Choosing one moves to the chapter that holds that share of the book by the same weights as the progress estimate, and within it to the block at the matching share of the chapter's blocks, so the page reached is approximate. Return from jump goes back.
+Choose **More → Go to** (Ещё → Перейти к позиции) to see positions at 5% intervals with the current one selected. Choosing one moves to the chapter that holds that share of the book by the same weights as the progress estimate, and within it to the block at the matching share of the chapter's blocks, so the page reached is approximate. Return from jump goes back.
 
-Settings, Status line shows the progress estimate at the bottom left of the reading page and the battery charge with a small cell symbol at the bottom right. The layout keeps the bottom 32 rows free of book content for it (`LayoutConfig::footer`); these overlap the bottom margin, so a deeper margin is unchanged and a shallower one gives way. The line is drawn only when the page is, and adds no display refreshes. Changing the setting lays the book out again.
+On Home, choose **Settings → Status line** (Настройки → Строка состояния). The footer shows the battery on the left when available, the chapter title or number in the middle and your page on the right. Once indexed, it adds the chapter page count and estimated reading percentage when available. The footer reserves the bottom 32 rows of the page, sharing space with the bottom margin. Changing this setting lays the book out again. The footer updates with the page.
 
 The sleep page is the book's cover, reduced to fit the screen and centered; a smaller cover keeps its size. A cover may be larger than an image on a page, up to four megapixels, since it is decoded when little else is; its pixels are allocated fallibly with room to spare, so a cover the device has no memory for is refused and not fatal. A progressive JPEG over one megapixel is refused, because it needs memory for every coefficient at once. A book with no cover, or with one refused, shows its title, author and progress as before.
 
 Host tests cover all three. On the Picco the status line and Go to were checked from framebuffer dumps; the cover sleep page was not, because the framebuffer cannot be read while the reader sleeps.
 
+## Browsing the library
+
+Tap **All books** (Все книги) on [Home](#home-screen) to open the book cards directly. Back returns to Home. For verification, INPX export and other library tools, choose **Settings → Library** (Настройки → Библиотека). Layouts with a list menu still offer Library directly. In portrait the library menu has six actions per page. With a library directory configured, the two pages are as follows.
+
+| Page | English | Russian |
+| --- | --- | --- |
+| 1 | All books, Recent books, Folders, Search, Rescan folder, Scan errors | Все книги, Недавние книги, Авторы, Серии, Жанры, Поиск |
+| 2 | Authors, Series, Genres, Verify all books, Export INPX, Delete a book | Обновить библиотеку, Папки, Ошибки сканирования, Полная проверка книг, Обновить INPX, Удалить книгу |
+
+Tap the back arrow in the header to go up one level or the book icon on the right to return straight to reading. Use the footer arrows to change pages. In Russian portrait mode, Управление leads to the second page of library actions and Разделы returns to the first. On lists of four pages or more, tap along the bar between the arrows to jump across the list. The page buttons still move the selection one row at a time.
+
+### Book cards, sorting and filters
+
+All books, Recent books, search results and the books within an author, series, genre or folder show four cards per page at 480×800, two at 800×480 and one at 480×320. A footer such as `5–8 / 92` shows the visible range and total. Swipe horizontally to change pages.
+
+Tap a title to read the book. Each card shows the title, authors, series and volume when available, and file format. A ribbon marks the current book, even if the selection has moved. Its reading percentage appears when known. Other books with a saved position show the chapter number, which Femto can read from history without opening their files.
+
+Tap **ⓘ** on the right edge for the full catalog details, including long titles, authors, all series, genres, progress, filename and folder when available. Use the footer arrows, a swipe or the page buttons to read more. **Open** (Открыть) opens the selected book. Back keeps the sorting and selection.
+
+In **All books** (Все книги), use the magnifier to search or the refresh icon to [rescan](#persistent-library-metadata-cache). Tap a sorting tab to select it. Tap the active tab again to reverse the order. Each sort starts at the first card.
+
+| Tab | Initial order |
+| --- | --- |
+| Title (Название) | The default [title order](#canonical-library-search) |
+| Author (Автор) | Books grouped by the first listed author, with missing names last. The author heading repeats at the top of each new page. |
+| Recent (Недавние) | Most recently opened first, with unopened books last |
+| Volume (Том) | Reading order, starting with the lowest volume. Available while a series is selected. |
+
+In the **Author** view, a number like `+2` below the book icon means two other authors are credited. Tap **ⓘ** to see all their names. The separate **Recent books** list includes only books with reading history. The **Recent** sorting tab also includes unopened books.
+
+Tap **Series** (Серия) or **Genre** (Жанр) below the tabs to narrow the list. Each option shows the number of matching books. For example, choose a series and then open Genre to see only the genres in that series. A book can match any of its series and genres. Choose **No genre** (Без жанра) to find books missing genre metadata.
+
+Selecting a series switches to **Volume**. The column on the left shows the reading order for that series, even when a book belongs to several series. A dash marks a missing number. Long labels stay beside the series name. Filtering by genre preserves this order. Tap another tab for a different sort, or tap **Volume** again to reverse the order. Clearing the series returns to the last regular sort and direction.
+
+With both filters active, a book must match both choices. Sorting and searching from the list respect the filters. To search the whole library, start the search from Home or the Library menu. Tap **×** next to either filter to clear it, or select **All series** (Все серии) or **All genres** (Все жанры) in the corresponding list. Back cancels a choice and returns to the same book.
+
+With buttons, move up from the first card to reach Genre, Series, Volume (when a series is active), Author, Title, Recent and Search in that order, then press Select. The filter controls appear in portrait and at 800×480. The compact 480×320 layout skips them.
+
+### Authors, series and genres
+
+Each author, series and genre shows a book count. An anthology can appear under several authors, once per author. A book can also belong to multiple series or genres. Books without a particular tag remain available under All books. Within a series, the volume number appears beside the series name. Numeric labels sort in the order `2`, `2.5`, `10`, with either a comma or a point as the decimal separator. Roman numerals I through XCIX sort alongside Arabic numbers. If a volume number is missing, the menu can sort by a trailing label like `Том IV` or `Volume 3` without changing the metadata. Other labels follow in text order, then books without numbers. Ties retain title order.
+
+A series may alternate between a qualified name like `Мир: Полёт` and a short name like `Полет`. The series menu combines the two when there is just one matching qualified name and each book credits a single writer with the same first and last names. The original tags remain available for export.
+
+FB2 supplies authors, genres and numbered sequences from `title-info`. EPUB supplies creators and subjects, with Calibre and EPUB 3 series information when the package fits the extra 128 KiB metadata read. A filename like `01.15.Анна Орлова-Зимний лес-1992.fb2` can supply a missing title or author. Russian menus translate known genre codes such as `sf_space` to `Космическая фантастика` and preserve unknown tags. Both menu languages [search](#canonical-library-search) the original codes and Russian names.
+
+OPUB supplies title, creator and language. Some conversions use the filename as the title. For a path such as `02.Сказки/01.04.Анна Орлова-Зимний лес-1992.opub`, the reader can recover `Зимний лес` as the title, fill in a missing author and group the book under `Сказки` with volume `01.04`. This inference needs the numbered folder and the numbered author-title-year filename for the series. It leaves the files untouched.
+
+The **Author** tab and **Authors** list can group variant names for single-author OPUB books in the same numbered series folder. The filenames must give exactly the same first and last name. For example, if the filenames say `Роберт Сальваторе` and one book credits `Сальваторе Роберт`, Femto uses the latter heading for both name orders and a single longer form such as `Сальваторе Роберт Энтони`. Initials, conflicting middle names or a different writer among those credits prevent the merge. Book details and search still use the original credits.
+
+The menu builds one category at a time, stores indices into the library and formats only the visible rows. A book can retain up to 96 author names, eight series and 16 genres within a shared 3,072-byte tag budget. Each label is at most 256 UTF-8 bytes and each volume number at most 32 bytes.
+
+### Editing genres
+
+Open **Genres** (Жанры) on Home to see how many books have genre labels. **No genre** (Без жанра) collects books without a usable label. A book with several genres counts once in the total and once in each matching group.
+
+1. Find the book in any book list and tap **ⓘ**.
+2. Beside **Genres** (Жанры), tap **Edit** (Изменить).
+3. Enter up to 16 genres separated by commas and choose **Done** (Готово). Back cancels the edit. Clear the field and choose Done to restore the original and imported labels. If the cache is missing, refresh the library first.
+
+Your choices replace the displayed genre list and are saved in `custom-genres.tsv` under the library root. Identical copies share the same choices even when renamed or moved. The books themselves stay unchanged.
+
+### Restoring OPUB genres
+
+A Picco conversion can omit the original genre tags. If you have the original FB2 or EPUB files, run the [import tool](../scripts/picco-genres.py) from the checkout on a computer with Python 3.11 or later. Supply the OPUB directory, one or more source directories and a new output filename.
+
+```sh
+python3 scripts/picco-genres.py /path/to/opubs /path/to/originals -o picco-genres.tsv
+```
+
+Copy `picco-genres.tsv` into the library root (`/sdcard/femto` on Picco) and refresh the library. The tool matches the original file using the converter's source checksum. It keeps explicit FB2 genres and recognized EPUB genre labels. Unmatched books keep their existing metadata.
+
+The UTF-8 import has no header. Each row contains the lowercase SHA-256 of the OPUB file, a tab and comma-separated labels. Each content ID occurs once. Labels cannot contain colons, commas or control characters. Femto adds imported labels to embedded OPUB genres, then applies any manual choices. Each table is limited to 4,096 rows and 512 KiB. A malformed table appears under Scan errors and leaves the other sources available. Replacing or removing the import takes effect at the next refresh or cached launch. Page turns never read these files.
+
+## INPX export
+
+Refresh the library after changing files and check Scan errors for missing books. On the second page of Settings → Library, choose Export INPX (Настройки → Библиотека → Управление → Обновить INPX) to write the current catalog to `femto.inpx` in the library root. On Picco this is `/sdcard/femto/femto.inpx`. The export contains metadata and relative file locations. The books stay in their original folders. Repeat the command to update the snapshot.
+
+Folders inside the export are relative to the card root on Picco. For example, a book at `/sdcard/femto/Stories/book.fb2` has folder `femto/Stories`, and `/sdcard/Books/book.opub` has folder `Books`. The simulator uses paths relative to its configured library. Femto uses the [metadata cache](#persistent-library-metadata-cache) for browsing. It does not import INPX or automatically regenerate it on a rescan.
+
+Femto writes a ZIP with `collection.info`, `version.info`, `structure.info` and UTF-8 `femto.inp` records. Each record carries the current genre tags, including [imports and manual edits](#editing-genres), authors, title, first series, an optional unsigned integer volume number, filename stem, extension, file size, language and relative folder. Fractional or textual volume labels remain available in Femto while the exported number field stays empty. Compound extensions such as `fb2.zip` are preserved. An external reader must support this folder layout and extension to open these files.
+
+Export refuses a library marked incomplete, a missing book, an unsafe path or an existing `femto.inpx` without Femto's export marker. It writes a temporary file before replacing a previous Femto export.
+
 ## Persistent library metadata cache
 
-The simulator and Picco load `.femto-library-cache.json` from the configured library root without traversing folders or hashing books at startup. Cached paths, content IDs, titles, authors, and languages populate the library immediately. Rescan discovers additions and removals and verifies content hashes. The cache does not hold chapter layout or rendered pages.
+The simulator and Picco load `.femto-library-cache.json` from the configured library root. They apply [genre imports and manual edits](#editing-genres) to the cached entries without opening the books. The index itself retains the embedded metadata so changes to either genre file take effect even when every book is a cache hit. Cached paths, content IDs, titles, authors, series, genres and languages populate the library immediately. The index contains no chapter layout or rendered pages. A cached listing may still contain moved or removed books until the next scan.
 
-Warm opening compares the selected file handle's size and modification time with its cached stamp. A match reuses the cached content ID without reading the entire file. A missing or changed stamp triggers a full SHA-256 calculation and refreshes the entry after metadata parsing. The parser uses the same open handle. Cache write failures leave reading available. Ordinary `Document::open`, staged-download validation, and sync verification retain full hashing. A same-size edit with a restored or indistinguishable timestamp remains undetected on warm opening until Rescan. Cache stamps are a performance policy, not content authentication.
+| Operation | Reads and checks |
+| --- | --- |
+| Rescan folder (Обновить библиотеку), `LibraryScan::refresh` | Walks the tree, adds new books and drops missing ones. A matching path, file size and modification time allow reuse of current metadata without opening the book. New, changed or unstamped files are hashed in full. |
+| Verify all books (Полная проверка книг), `LibraryScan::cached` | Walks the tree and hashes every book, even when timestamps match. A matching content ID can reuse metadata from a full parse. Preview entries and changed books go through the normal document opener. |
 
-Cache version 2 adds file size and modification time. Version 1 metadata remains usable for browsing, but its first opening requires hashing before recording a stamp. The index is bound to the canonical library root. Loading and serialization limit encoded data to the smaller of `limit * 4096 + 1024` bytes and 4 MiB. Counts, metadata lengths, paths, duplicate paths, and content-ID syntax are checked. Canonical target checks reject opens outside the selected library.
+After hashing a new or changed FB2, refresh tries to read its description and the start of the body from the first 32 KiB of XML. An archive preview has a separate 128 KiB read budget including ZIP directory reads. When this succeeds, a large omnibus can appear in the catalog without extracting the whole book to temporary storage. Insufficient data triggers the normal opener. OPUB previews read the header and metadata. A preview is a browsing hint. Damage later in an FB2 can still cause an error during [background indexing](#fictionbook), even after the first page appears. Verification checks book identities and openability. The [library sweep](development.md#library-sweep) also lays out every chapter.
+
+Warm opening compares file size and modification time with the cached stamp. ESP-IDF FAT reports zero modification time on an open handle, so Picco uses the directory timestamp and checks the open handle’s size. A refresh batches unchanged entries within a five-millisecond budget. A match reuses the cached content ID. A missing or changed stamp triggers a full SHA-256 calculation. The parser uses the same open handle. Partial FB2 indexes are excluded from metadata cache updates. Cache write failures leave reading available. Ordinary `Document::open`, staged-download validation and sync verification retain full hashing. A same-size edit with an indistinguishable timestamp can escape both warm opening and Rescan folder. Use Verify all books after such edits.
+
+Cache version 2 stores file size and modification time. New records distinguish preview and full metadata. Earlier entries without that distinction still populate menus and are rebuilt on refresh. Version 1 entries lack a stamp and require hashing on first open. The index is bound to the canonical library root. Loading and serialization limit encoded data to the smaller of `limit * 4096 + 1024` bytes and 4 MiB. Counts, metadata lengths, paths, duplicate paths, and content-ID syntax are checked. Canonical target checks restrict cached opens to the selected library. Picco also permits [read-only books elsewhere on the card](picco-firmware.md#sd-card-and-reading-state).
 
 A completed, nontruncated scan with no traversal failure atomically replaces a changed index through a sibling temporary file. An unchanged valid index is not rewritten. Cancelled, failed, truncated, and traversal-incomplete scans do not publish partial indexes. The reserved index filename and its temporary files do not consume the book limit. Corrupt, oversized, unsupported, misplaced, or unreadable indexes produce a bounded scan diagnostic and fall back to normal parsing. A failed cache write leaves discovered books available. Read-only libraries remain readable.
 
-After the root directory opens, directory-entry errors, file-type lookup failures, and unreadable subdirectories produce diagnostics and allow traversal of accessible siblings to continue. Exceeding the directory-depth limit has the same cache-preservation behavior. Directory iterator errors count toward the traversal work limit. Diagnostics retain the existing limit of 64 messages and 512 characters per message. The completed library contains accessible books and exposes the diagnostics through Scan errors; it does not include stale entries from inaccessible folders. Delete a book in the Library menu lists the books; choosing one asks for confirmation, with Keep book selected first, then removes the file and its cached library entry. The file must be a regular file inside the library folder, and the open book cannot be deleted. Saved positions, bookmarks and clippings for a deleted book are kept. The entry is offered only when a library folder is configured. Root canonicalization and root opening failures still fail scan creation. These behaviors do not establish a filesystem snapshot or physical SD-card removal handling.
+After the root directory opens, directory-entry errors, file-type lookup failures, and unreadable subdirectories produce diagnostics and allow traversal of accessible siblings to continue. Exceeding the directory-depth limit has the same cache-preservation behavior. Directory iterator errors count toward the traversal work limit. Diagnostics retain the existing limit of 64 messages and 512 characters per message. The completed library contains accessible books and exposes the diagnostics through Scan errors; it does not include stale entries from inaccessible folders. Delete a book lists only entries inside the library directory. Books elsewhere on the card are excluded. Choosing a book asks for confirmation with Keep book selected first. Deleting removes the file and its cached library entry. The file must be a regular file inside the library folder, and the open book cannot be deleted. Saved positions, bookmarks and clippings for a deleted book are kept. The entry is offered only when a library folder is configured. Root canonicalization and root opening failures still fail scan creation. These behaviors do not establish a filesystem snapshot or physical SD-card removal handling.
 
 The [library traversal fault regression](../tests/evidence/library-traversal-2026-11-08.json) checks an unreadable child directory in cached and uncached scans, available sibling books, unchanged cache bytes, and metadata reuse after permissions are restored. The permission case requires Unix permission enforcement and reports a skip when the process can bypass directory permissions. A separate depth-limit test verifies that an incomplete scan retains newly discovered accessible books without replacing the previous complete cache, then publishes the updated cache after a complete traversal.
 
-Explicit scans traverse the current directory tree and hash every candidate book. Matching content IDs reuse cached metadata; changed IDs require parsing. This detects changes even when file size and modification time are preserved. Each step processes one directory entry or a five-millisecond batch of 8192-byte hash reads. Cache I/O, parsing, and individual filesystem calls remain synchronous and can exceed that budget. Full-scan cost scales with total book bytes, but startup no longer waits for it. Concurrent file changes remain outside snapshot guarantees.
-
+Refresh batches directory entries or 8,192-byte hash reads within a five-millisecond budget. Verification visits one directory entry at a time and uses the same hash batches. Cache I/O, parsing and individual filesystem calls remain synchronous and can exceed that budget. Verification time scales with total book bytes. Concurrent file changes can affect either scan.
 
 The internal `FileHash` state owns the open file throughout cooperative hashing. EOF produces the computed identity and parser-ready handle. The cached opening path can instead reuse a stamped identity on that same handle. Cancelling drops the handle. Picco selects the ESP-IDF mbedTLS SHA-256 backend with hardware SHA enabled; the SDK acquires and releases the shared accelerator within each update. Host builds use RustCrypto. Hardware throughput and SD-read latency remain unmeasured.
 
 Tests cover empty files, exact chunk boundaries, partial final chunks, EOF gating, repeated completion, computed IDs, and parsing through the same file handle after pathname replacement. The complete reader suite also checks ordinary document loading, staged EPUB validation, navigation, pagination, and typography through the shared opening path.
 
 
-Library selection uses the configured cache root for a cancellable opening job. A warm hit goes directly to metadata and destination-chapter parsing; a miss hashes first. Page indexing then advances one page per poll. The ordinary uncached and parsed-document APIs remain available. [Cancellable library opening](picco-firmware.md#cancellable-library-opening) records result publication and cancellation behavior.
+Library selection uses the configured cache root for a cancellable opening job. A matching file stamp skips hashing. [FictionBook](#fictionbook) can start from a prefix or cached section index. Page indexing then advances one page per poll. The ordinary uncached and parsed-document APIs remain available. [Cancellable library opening](picco-firmware.md#cancellable-library-opening) records result publication and cancellation behavior.
 
 EPUB access seeks through the ZIP central directory and decompresses the requested chapter and its resources independently. Opening reads package metadata and navigation, then the destination chapter. Whole-book progress uses directory size metadata rather than decompressing other chapters. The current chapter retains a page index and one rendered-page layout; navigation temporarily keeps the destination alongside the current chapter for rollback. A regression counts reads across an archive with 8 MiB of unrelated padding and verifies that corrupt compressed data in an unrequested chapter does not prevent opening the first chapter.
 
@@ -79,7 +255,7 @@ EPUB access seeks through the ZIP central directory and decompresses the request
 
 `ReaderStartup` owns the opening job, fonts, and saved state before a `Reader` exists. Its cached constructor opens the selected file and checks its stamp; archive parsing starts on the next poll. Cold opening hashes in five-millisecond batches before parsing. Metadata and chapter parsing remain synchronous. Indexing advances one page per poll. Dropping the job preserves reading state, although completed metadata validation can already have refreshed the disposable cache.
 
-The simulator opens the explicitly selected book and loads cached library entries without a startup scan. Picco tries the most recently read cached book on cold boot and wake, followed by the default filenames and embedded specimen. Escape or device input can cancel opening. Rescan remains available even when the cache is absent. Font, state, and cache loading remain synchronous. [Device startup](picco-firmware.md#cooperative-startup-opening) records the device flow.
+The simulator opens the selected book and loads cached library entries immediately. On each launch with a library directory, it refreshes the index in the background and keeps the selected book in focus in **All books** if it is still available. Picco tries the most recently read cached book on cold boot and wake, followed by the default filenames and embedded specimen. With a mounted card and no entries in the initial cache, Picco starts an incremental refresh after opening a book unless the previous startup left a failed-opening marker. Escape or device input can cancel opening. Font, state and cache loading remain synchronous. [Device startup](picco-firmware.md#cooperative-startup-opening) records the device flow.
 
 ## Link previews
 
@@ -107,11 +283,11 @@ The `note-context.epub` fixture places a multi-page English note after Hebrew te
 
 ## Canonical library search
 
-Library queries and candidate titles, authors, and displayed paths pass through NFC normalization, lowercase conversion, and NFC normalization again before substring matching. Final sigma (ς) is then matched as σ, because lowercase conversion writes a capital sigma either way depending on whether it ends a word, and a query may end inside a word of a title. Composed and decomposed accents and Hangul match across query and metadata representations. Matches retain the original entry and filesystem path. Metadata, content identifiers, stored positions, query text, and book bytes remain unchanged. Empty queries still return all entries in their existing order.
+Search matches substrings of the title, byline, individual author names, series names, genre codes, Russian genre labels and file path. The query and candidate fields pass through NFC normalization, lowercase conversion and NFC normalization again. Final sigma (ς) is then matched as σ, because lowercase conversion writes a capital sigma either way depending on whether it ends a word, and a query may end inside a word of a title. Russian `ё` and `е` also match, so `ежик` finds `Ёжик`. Composed and decomposed accents and Hangul match across query and metadata representations. Matches retain the original entry and filesystem path. Metadata, content identifiers, stored positions, query text, and book bytes remain unchanged. Empty queries still return all entries in their existing order.
 
-Completed scans order retained entries by the same canonical lowercase title key, in which ς and σ are therefore equal. Equal keys retain original-path order, independent of directory enumeration and cache hits. The implementation first sorts by path and then stably sorts by cached title keys; it does not clone paths into the title-key cache. Source metadata and filenames remain unchanged. This is Unicode string ordering, not language-specific collation. Accents remain significant, and truncated traversal can still retain a different subset if directory enumeration changes. The [canonical ordering regression](../tests/evidence/library-order-2026-11-08.json) checks uncached, cold-cache, and warm-cache scans, equal-title path ties, recreated files, original metadata/content, and canonical search results.
+Completed scans order retained entries by the same canonical title key. Equal keys retain original-path order, independent of directory enumeration and cache hits. The implementation first sorts by path and then stably sorts by cached title keys; it does not clone paths into the title-key cache. Source metadata and filenames remain unchanged. This is Unicode string ordering, not language-specific collation. Truncated traversal can still retain a different subset if directory enumeration changes. The [canonical ordering regression](../tests/evidence/library-order-2026-11-08.json) checks uncached, cold-cache, and warm-cache scans, equal-title path ties, recreated files, original metadata/content, and canonical search results.
 
-Accents remain significant. Compatibility characters, such as circled digits and presentation ligatures, remain distinct. Rust lowercase conversion does not supply full Unicode case folding or locale-specific casing; for example, STRASSE does not match Straße. Sigma is the only letter folded beyond lowercase. This behavior applies to shared local-library search, not OPDS queries sent to a server. The 64-byte UI query bound is applied to the original input. Normalization uses temporary strings during each scan of the indexed entries; it does not change the persistent cache format. Host tests cover title, author, path, case, accent, and compatibility behavior and selection of an original decomposed filename through the shared UI. Physical keyboard input and device memory/latency remain unqualified.
+Other accents remain significant. Compatibility characters, such as circled digits and presentation ligatures, remain distinct. Rust lowercase conversion does not supply full Unicode case folding or locale-specific casing; for example, STRASSE does not match Straße. Only `ς` and `ё` receive additional folding. OPDS sends the original query to the server. The 64-byte UI query bound is applied to the original input. Normalization uses temporary strings during each scan of the indexed entries; it does not change the persistent cache format. Host tests cover title, author, path, case, accent, and compatibility behavior and selection of an original decomposed filename through the shared UI. Physical keyboard input and device memory/latency remain unqualified.
 
 The [2026-11-08 search evidence](../tests/evidence/library-normalization-2026-11-08.json) records 59 targeted reader/UI tests, workspace Clippy, formatting, and an incremental monochrome Picco build. The firmware image grows from 4,999,808 to 5,121,104 bytes, an increase of 121,296 bytes including code, tables, and alignment. This is build evidence, not a physical memory or performance measurement.
 
@@ -133,9 +309,9 @@ Clippings use the existing host atomic state file and alternating device journal
 
 ### Clipping menu
 
-Clippings appears after the existing root-menu entries. Save page text captures the range from the first visible text line's source start through the last visible text line's source end. It excludes leading/trailing images and uses source extraction to omit intervening images, generated list markers, and layout-inserted hyphens. An image-only page or a range rejected by the selection limits reports an error without adding a record. Capture leaves the reading position and rendered book page unchanged. The timestamp uses the reader's logical recency counter rather than wall-clock time.
+Choose Bookmarks → Clippings or More → Clippings (Закладки → Цитаты or Ещё → Цитаты). Save page text captures the range from the first visible text line's source start through the last visible text line's source end. It excludes leading/trailing images and uses source extraction to omit intervening images, generated list markers, and layout-inserted hyphens. An image-only page or a range rejected by the selection limits reports an error without adding a record. Capture leaves the reading position and rendered book page unchanged. The timestamp records the reader's logical recency counter.
 
-The panel lists saved quotes in capture order. Selecting an entry opens paged text rows, split at grapheme boundaries; these rows are an excerpt view, not the book's original typography or pagination. Back returns to the clipping list, then the This book menu, the root menu and reading. Repeated capture of the same source range and text retains the existing record. Ordinary frontend state persistence saves the updated list when leaving the menu. Capture does not imply that the state has already reached disk.
+The panel lists saved quotes in capture order. Selecting an entry opens paged text rows split at grapheme boundaries. Back returns to the clipping list and then to the menu you came from. Repeated capture of the same source range and text retains the existing record. Ordinary frontend state persistence saves the updated list when leaving the menu. Capture does not imply that the state has already reached disk.
 
 The [clipping menu regression](../tests/evidence/clipping-menu-2026-11-08.json) operates the shared button UI, verifies the exact visible source range and text, repeats capture, renders list/detail panels, returns to the same reading page, and saves/reloads the resulting state. The Picco build checks integration, and the existing native X11 reader/catalog/sync/tailnet smoke workflows pass with the appended menu entry. Native window input for clipping itself, physical input/display behavior, arbitrary text selection, and on-device export require further work.
 
@@ -381,7 +557,7 @@ The [native chooser checkpoint](../tests/evidence/dictionary-choice-native-2026-
 
 ## Pending work
 
-Opening a book, moving to another chapter, reflowing, preparing a note preview, scanning the library and preparing a dictionary run in steps between input polls. The view that started the work stays on screen and no progress or cancel panel replaces it. Other input waits; Back abandons the work and leaves the view unchanged. While work is pending the shared renderer draws an hourglass in the top-right corner. The Picco presents that mark with a fast black-and-white update once work has lasted 700 ms, and the simulator redraws when work starts and ends. The mark's visibility and timing have not been observed on the device.
+Opening a book, moving to another chapter, reflowing, preparing a note preview, scanning the library and preparing a dictionary run in steps between input polls. The view that started the work stays on screen. Back abandons the pending action. Picco normally shows an hourglass after 700 ms with a fast black-and-white update. Large FB2 files and archives can show the opening indicator immediately. The simulator redraws when work starts and ends. Once a [FictionBook](#fictionbook) opens from a partial index, you can turn pages while the worker prepares the remaining sections.
 
 ## Chapter page indexes
 

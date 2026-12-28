@@ -60,7 +60,7 @@ Held state spans at most eight input report IDs and 32 unique usages. Duplicate 
 
 ## Binding editor
 
-The reader menu includes Remote buttons. Each key row cycles through previous, next, and off when selected. Page Up, Page Down, Left arrow, Right arrow, Volume up, and Volume down always have rows. Volume buttons start unbound and require explicit selection. Other saved mappings appear by hexadecimal HID usage; switching one off removes its row. Adding arbitrary usages or learning a button from live input remains unfinished.
+Choose Home → Settings → Remote buttons. Each key row cycles through previous, next, and off when selected. Page Up, Page Down, Left arrow, Right arrow, Volume up, and Volume down always have rows. Volume buttons start unbound and require explicit selection. Other saved mappings appear by hexadecimal HID usage; switching one off removes its row. Adding arbitrary usages or learning a button from live input remains unfinished.
 
 Restore defaults removes the custom map and restores the keyboard defaults. Disable all buttons stores an empty map. Editing one row preserves unrelated mappings. Adding a seventeenth mapping displays an error and leaves the map unchanged. Removing the last custom row keeps selection on a valid row. Remote notifications cannot operate this menu; physical buttons or touch edit it. Held-state tracking continues while the menu is open, so changing a mapping does not replay a held press.
 

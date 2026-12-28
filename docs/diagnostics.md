@@ -6,9 +6,12 @@ The USB Serial/JTAG console accepts newline-terminated commands from a physicall
 
 | Command | Effect |
 | --- | --- |
-| `femto status` | Reports page, page count, menu state and memory counters |
+| `femto status` | Reports page, page count, menu state, memory, library size or scan progress, last scan cache hits and milliseconds, plus FB2 indexing progress while active |
+| `femto card` | Counts supported books and reports OPUB headers for up to two samples outside `/sdcard/femto` without changing the card or library |
+| `femto storage` | Saves reading state, then restarts into [USB storage](picco-firmware.md#usb-storage) with read and write access to the entire SD card until ejected |
 | `femto next`, `prev`, `select`, `back` | Injects the event on the same path as physical controls |
 | `femto tap X Y` | Injects a tap at reader-view coordinates |
+| `femto drag X1 Y1 X2 Y2` | Classifies a swipe from its start and end points in the current view, including edge gestures |
 | `femto type TEXT` | Enters text into the on-screen keyboard field that is open |
 | `femto choose TEXT` | Activates the entry of the current menu whose label starts with the text, opening the root menu first when reading |
 | `femto frame` | Dumps the last presented framebuffer as hexadecimal lines |
@@ -28,15 +31,29 @@ The USB Serial/JTAG console accepts newline-terminated commands from a physicall
 | `femto reboot` | Restarts the application |
 | `femto update` | Installs the firmware package waiting on the card; see [Updates](picco-firmware.md#updates) |
 
-File commands accept only relative paths without empty, `.` or `..` components, control characters or backslashes, so they cannot leave `/sdcard/femto`. Anyone with USB access can therefore read the directory listing and replace books, fonts and configuration there, which is the same access as removing the card. Uploads are limited to 256 MiB, arrive in 2,048-byte chunks that the device acknowledges individually because the driver drops bytes when its receive ring overflows, and are published by rename only after the CRC-32 matches. A reader poll blocks while a file command runs.
+In the 480 × 800 portrait view, `python3 scripts/picco-console.py drag 240 791 244 621` goes Home and `drag 10 325 160 330` goes Back. Try `drag 10 430 10 334` to raise warmth by two steps or `drag 473 430 472 334` to raise brightness by two steps. While reading, `tap 475 20` toggles the bookmark in the top right corner. These commands exercise coordinate classification and navigation. Only a real contact tests the touch controller and continuous frontlight changes while the finger moves.
+
+Commands that take a file path accept only relative paths without empty, `.` or `..` components, control characters or backslashes, so they cannot leave `/sdcard/femto`. Anyone with USB access can therefore read the directory listing and replace books, fonts and configuration there, which is the same access as removing the card. Uploads are limited to 256 MiB, arrive in 2,048-byte chunks that the device acknowledges individually because the driver drops bytes when its receive ring overflows, and are published by rename only after the CRC-32 matches. A reader poll blocks while a file command runs.
 
 `python scripts/picco-console.py next` sends a page-turn command followed by a status query; `put SOURCE DESTINATION`, `ls`, `rm`, `tap`, `reboot` and `frame OUTPUT.png` wrap the other commands. The port is found automatically when exactly one Picco is connected. `--expect-page N` makes an unexpected page fail the command. The tool does not change modem control lines or reset the device. A status reply or framebuffer capture proves software processing; it does not prove that pixels appeared correctly on the panel. Menu navigation can change settings through the ordinary UI. A framebuffer capture taken while a catalog request is in flight stalls that request until its deadline: on a Picco, three of three requests with a capture in progress failed and five of five without one succeeded. The cause is not established. Capture after the request has finished.
 
 `scripts/picco-flash [IMAGE]` writes an application image to the app slot at `0xE0000` and restarts the device with a watchdog reset; it writes nothing outside that slot.
 
+If a status response stalls, the host repeats only the read-only status query at most twice, within the original timeout. Navigation and file writes are never resent by this retry.
+
+Send UTF-8 labels to `choose` and `type`, for example `python3 scripts/picco-console.py choose Библиотека` from the reading view. The last completed scan time includes directory traversal and the cache update. While `scanning` is true, `books` counts discovered books. Otherwise it reports the current library size, including cached entries loaded at startup. `hits` and `ms` reset at boot.
+
+Run `python3 scripts/picco-console.py --timeout 40 card` to inventory the [rest of the card](picco-firmware.md#sd-card-and-reading-state). The read-only command counts files with supported extensions in `books` and reports the OPUB subset in `opub` and by top-level directory in `folders`. These are candidate files. A library scan checks whether each book can be read.
+
+The command samples at most two OPUBs and reads up to 100 header bytes from each. It reports relative paths, header types and `size_bytes`. For a BFPE file, `version_bytes` contains the four bytes preceding the marker (normally `[0,1,0,3]`). The `size_matches` field compares the declared 32-bit length at byte 96 with the file size. A missing field value appears as `null`. A nonzero error count or a true `truncated` flag can mean a partial inventory. The host checks the length and CRC-32 before printing JSON.
+
+On ESP32-S3 an inherited USB interrupt mask can include BUS_RESET. The ESP-IDF 5.5.2 driver adds RX to that mask but only services RX and TX. Before first installation the firmware masks inherited enables, leaving the raw FIFO flags intact. Following an interrupt watchdog reset it skips installing the diagnostic driver for that session so reading can continue. The next normal restart enables the console again.
+
 The parser retains at most 192 bytes per line and discards overlong input through the next line ending. Each reader poll consumes at most 32 bytes and returns at most one command. Host requests have a timeout. ESP-IDF 5.5.2 nonblocking VFS reads require the installed driver's RX ring; the default polling console does not provide it.
 
 Each redraw logs input handling, rendering, panel update and state-save times in milliseconds.
+
+The firmware logs `Book visible` after presenting a book selected from the library. The elapsed milliseconds start at the selection input. The chapter and page indices start at zero. `background=true` means the FB2 section index was still pending at presentation. While indexing, `status` logs `FB2 background` with bytes processed, total bytes of work and elapsed milliseconds. For a compressed book, the byte count includes extraction and the XML scan, so the total is twice the uncompressed size. `FB2 indexed` reports the elapsed time from worker startup through handoff. The host status command echoes these log lines on standard error. The `Page` timing log uses one-based page numbers.
 
 Startup and ten-second runtime reports include free bytes, largest free block, and minimum free bytes for internal RAM and PSRAM separately. The stack low-water mark reports minimum unused bytes for the main reader task. Its allocation is 64 KiB, and ESP-IDF's end-of-stack watchpoint is enabled. Other tasks have separate stacks; these reports do not measure them. The first physical boot with the previous 16 KiB allocation overflowed during layout and reported an apparent allocation failure despite available PSRAM.
 
@@ -47,6 +64,12 @@ The Picco appends one line to `/sdcard/femto/crash.log` when it panics (thread, 
 ## Power record
 
 The Picco appends a line to `/sdcard/femto/power.log` at each start, every ten minutes while awake, and before each sleep: the battery voltage, the charge estimate and charger state, the share of the time since the previous line that the processor spent in light sleep, in how many sleeps over how many seconds, the share for which the radio was kept awake between beacons, the pages turned since that line, the frontlight brightness, and the Wi-Fi state. The line for a start says why it happened: power on, a wake by the power button or the timer, a requested restart, a reset over USB, or a fault. With the firmware version, seconds since start and Unix time that every record line carries, a day of ordinary reading gives the discharge per hour awake and per hour asleep without instruments. Rotation is as for the crash record. The reset that ends an installation over USB is reported as power on. On 2026-11-24 a Picco recorded a start, a sleep and a wake by the timer across a 20-second timed sleep; no discharge figures have been taken from the file yet.
+
+### Checking for an unexpected wake
+
+On battery, leave a reading page open for a minute so the processor can enter automatic light sleep. Press and release the power button. Leave the reader untouched for several minutes, then wake it with the same button. Reconnect USB and run `femto cat power.log`. The next start after `sleep` should say `wake by the power button`. Repeat with inactivity sleep and USB disconnected. A timer wake in either case is unexpected. A fault or restart points to a different problem, so check `crash.log` as well.
+
+As a separate USB test, `femto sleep 20` explicitly arms the timer. Expect a disconnect followed by `wake by the timer` after about 20 seconds. Before deep sleep the firmware stops automatic light sleep, clears its wake sources, and enables the power button plus any explicitly requested timer.
 
 ## Network diagnostics
 

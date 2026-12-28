@@ -1,4 +1,29 @@
-# Prototype implementation status
+# Implementation status
+
+## Fork status
+
+This fork starts at [eikopf/femto revision `0abd775`](https://github.com/eikopf/femto/commit/0abd775b998f77c45ace6011b973cb72dee8e83a). The [changelog](../CHANGELOG.md) tracks the changes since that revision. See [screenshots](screenshots/README.md) for the current interfaces and [Build and run](development.md) to reproduce the checks.
+
+| Area | What works in this tree | What to check on Picco |
+| --- | --- | --- |
+| [Reading](development.md#book-formats-and-limits) | Reflowable EPUB, FB2, single-book FB2 archives, TXT and BFPE v3 OPUB. Large FB2 files can start from an indexed prefix. | Compare cold and cached opens on the same card. Turn pages during indexing, follow a note and reopen at the saved position. |
+| [Library](navigation.md#browsing-the-library) | Cached metadata, volume order, combined series and genre filters, genre overrides and INPX export. The firmware limits the library to 512 books. | Verify the scan after USB eject and after replacing a file with the same size and timestamp. Check the full-library warning. |
+| [Reader interface](navigation.md#language) | English and Russian settings, independent hyphenation, portrait Home and reading controls, edge gestures, focus mode and named bookmarks. | Inspect contrast, touch targets and the first gesture after waking. Check light and language restoration with USB disconnected. |
+| [Catalogs](catalogs.md#on-the-reader) and [transfers](picco-firmware.md#usb-storage) | OPDS 1.x and 2.0 source management, multiple acquisition formats, a browser upload page and USB mass storage. | Check a real access point, interrupted writes, ejection and the return to the previous Wi-Fi mode. |
+| [Games](adventures.md) | Rust engine, FQST 1–3 modules, per-game language, saves, turn-based encounters and the bilingual Viy campaign. | Measure memory and page latency in a long campaign. Resume from the card during combat and after sleep. |
+| [World Builder](world-builder.md) | FQST 3 editing, translation review and publication of separate copies. The desktop web editor also supports ZIP projects, artwork import and simulated playthroughs. | Test the hotspot from a phone, including the ten-minute idle timeout, then check the new and original games after closing it. |
+
+### Verification scope
+
+The desktop checks for this snapshot included the Rust workspace tests, game packer and editor tests, and [replays of all 20 Viy endings](development.md#campaign-checks). The replay runner reloads the final save for each route. Host tests also exercise editing a shared phrase, changing language mid-game, and publishing twice while preserving all 863 translation entries, six illustrations and the original save files.
+
+The [hotspot test server](development.md#test-the-picco-workshop-in-a-browser) runs the firmware's HTTP handler on loopback with a temporary library. Browser checks covered opening a campaign, editing a translation, saving JSON with the connection offline and reloading it after reconnecting. This exercises the HTTP handler and card file layout. The radio, SD hardware and available memory still need a device test.
+
+The four-level grayscale firmware with Russian defaults was cross-compiled for ESP32-S3. Its manifest was checked against the application image. This combined firmware and workshop build still needs physical qualification. Review the [installation and backup guide](install.md) before writing to a reader. Online updates currently come from upstream.
+
+## Upstream history
+
+The remaining sections are the original project's engineering record. Their test totals, feature tables, open items, build hashes and hardware observations describe the revisions named there. For example, the historical OPDS table lists Atom support as pending, while the [current catalog guide](catalogs.md) describes both feed formats. Use the [fork status](#fork-status) above for this tree.
 
 The custom progress-sync system has been removed. Its replacement uses KOReader authentication, document hashes and EPUB XPointers across the CLI, simulator and Picco menus. [KOReader sync](koreader-sync.md) records the current interoperability checks and position-mapping limits. Historical checkpoint descriptions below refer to their original source revisions; their custom-sync results do not describe current functionality.
 
@@ -151,4 +176,4 @@ The [native HTTPS qualification](../tests/evidence/simulator-https-2026-11-08.js
 
 The [host runtime restart qualification](../tests/evidence/host-runtime-independent-2026-11-08.json) exercises the registration-to-runtime constructor used by the simulator. It verifies authorization withdrawal after coordinator shutdown, re-registration after restart, identity/address continuity, explicit closure, and eventual identity-lock release. It does not establish every failure mode or device cancellation timing.
 
-The [enrolled CLI service qualification](tailscale-data-plane.md#independent-enrolled-cli-services) now verifies actual command enrollment, reconnect, node-key renewal, HTTPS EPUB acquisition, application certificate rejection, and progress creation/download against the private coordinator and official peer. Normal and DERP-only modes pass. This covers one-shot commands and scripted browser controls; broader terminal navigation/search, upload/storage fault scenarios, and physical device workflows remain unqualified. Scripted enrolled browser details, download, destination guards, refresh, and quit also pass. The fixture also checks repeated conflicts, convergence without upload, held-response SIGINT cancellation, and a fresh retry.
+The [enrolled CLI service qualification](tailscale-data-plane.md#independent-native-enrollment-and-services) now verifies actual command enrollment, reconnect, node-key renewal, HTTPS EPUB acquisition, application certificate rejection, and progress creation/download against the private coordinator and official peer. Normal and DERP-only modes pass. This covers one-shot commands and scripted browser controls; broader terminal navigation/search, upload/storage fault scenarios, and physical device workflows remain unqualified. Scripted enrolled browser details, download, destination guards, refresh, and quit also pass. The fixture also checks repeated conflicts, convergence without upload, held-response SIGINT cancellation, and a fresh retry.
