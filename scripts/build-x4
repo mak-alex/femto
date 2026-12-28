@@ -6,6 +6,12 @@ root=$(pwd -P)
 src="$root/firmware/x4"
 build="$root/target/x4-idf"
 output="$root/output/x4"
+debug=${FOLIOINK_X4_DEBUG:-0}
+case "$debug" in
+    0) ;;
+    1) build="$root/target/x4-idf-debug"; output="$root/output/x4-debug" ;;
+    *) printf '%s\n' 'FOLIOINK_X4_DEBUG must be 0 or 1' >&2; exit 2 ;;
+esac
 target=riscv32imc-unknown-none-elf
 image=${FOLIOINK_X4_IDF_IMAGE:-docker.io/espressif/idf:v5.5.2}
 
@@ -21,13 +27,15 @@ if ! cmp -s "$src/sdkconfig.defaults" "$build/defaults.used"; then
     cp "$src/sdkconfig.defaults" "$build/defaults.used"
 fi
 podman run --rm --pull=never --network none --security-opt label=disable \
+    --env "FOLIOINK_X4_DEBUG=$debug" \
     --volume "$src:/project:ro" --volume "$build:/build:rw" \
     --workdir /project "$image" bash -ec '
-        idf.py -B /build -D SDKCONFIG=/build/sdkconfig -D IDF_TARGET=esp32c3 reconfigure
+        idf.py -B /build -D SDKCONFIG=/build/sdkconfig -D IDF_TARGET=esp32c3 \
+            -D FOLIOINK_X4_DEBUG="$FOLIOINK_X4_DEBUG" reconfigure
         cmake --build /build --target app --parallel 6
         cmake --build /build --target size
     '
-python3 - "$build/folioink-x4.bin" <<'PY'
+python3 - "$build/folioink-x4.bin" "$debug" <<'PY'
 import hashlib
 from pathlib import Path
 import sys
@@ -37,6 +45,8 @@ if (len(data) < 288 or data[0] != 0xe9 or data[12:14] != b'\x05\x00'
         or data[80:112].split(b'\0')[0] != b'folioink-x4'
         or data[23] != 1 or hashlib.sha256(data[:-32]).digest() != data[-32:]):
     raise SystemExit("Expected an ESP32-C3 FolioInk X4 application with a valid image digest")
+if (b'FI4 BEGIN 480 800\n' in data) != (sys.argv[2] == '1'):
+    raise SystemExit("X4 USB debug channel does not match the requested build")
 print(f"ESP32-C3, {len(data)} bytes, SHA-256 {hashlib.sha256(data).hexdigest()}")
 PY
 mkdir -p "$output"

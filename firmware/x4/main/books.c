@@ -16,7 +16,7 @@
 // Keep the initial totals until the panel is ready and USB has reconnected.
 // Later scans report immediately. No paths or file contents enter this log.
 typedef struct {
-    uint32_t txt, fb2, epub, fb2zip, zip, xtc, other, hidden, cut;
+    uint32_t txt, fb2, epub, opub, fb2zip, zip, xtc, other, hidden, cut, listed;
 } scan_stats_t;
 #ifdef ESP_PLATFORM
 static scan_stats_t latest;
@@ -24,8 +24,9 @@ static bool panel_ready, have_stats;
 
 static void report_scan(void)
 {
-    ESP_LOGI("x4-books", "TXT=%u FB2=%u EPUB=%u FB2.ZIP=%u ZIP=%u XTC=%u other=%u hidden=%u cut=%u",
-             (unsigned)latest.txt, (unsigned)latest.fb2, (unsigned)latest.epub,
+    ESP_LOGI("x4-books", "listed=%u TXT=%u FB2=%u EPUB=%u OPUB=%u FB2.ZIP=%u ZIP=%u XTC=%u other=%u hidden=%u cut=%u",
+             (unsigned)latest.listed, (unsigned)latest.txt, (unsigned)latest.fb2, (unsigned)latest.epub,
+             (unsigned)latest.opub,
              (unsigned)latest.fb2zip, (unsigned)latest.zip, (unsigned)latest.xtc,
              (unsigned)latest.other,
              (unsigned)latest.hidden, (unsigned)latest.cut);
@@ -112,6 +113,37 @@ int folioink_books_open(const char *path, bool create)
     flags |= O_NOFOLLOW;
 #endif
     return open(path, flags, 0666);
+}
+
+// No book paths, titles, offsets or text ever go to the monitor.
+void folioink_books_event(unsigned event, unsigned kind)
+{
+#ifdef ESP_PLATFORM
+    static const char *const formats[] = { "TXT", "FB2", "EPUB", "OPUB", "FB2.ZIP" };
+    static const char *const actions[] = { "opening", "opened", "failed", "page", "cache hit", "decoding" };
+    if (kind < sizeof formats / sizeof *formats && event < sizeof actions / sizeof *actions)
+        ESP_LOGI("x4-books", "%s %s", formats[kind], actions[event]);
+#else
+    (void)event;
+    (void)kind;
+#endif
+}
+
+uint64_t folioink_books_stamp(const char *path)
+{
+    struct stat st;
+    return allowed(path) && stat(path, &st) == 0 ? (uint64_t)st.st_mtime : 0;
+}
+
+int folioink_books_cache(const char *path, bool reset)
+{
+    if (!allowed(path)) return -1;
+    int flags = O_RDWR | O_CREAT;
+    if (reset) flags |= O_TRUNC;
+#if !defined(ESP_PLATFORM) && defined(O_NOFOLLOW)
+    flags |= O_NOFOLLOW;
+#endif
+    return open(path, flags, 0600);
 }
 
 int folioink_books_seek(int fd, int offset, bool end)

@@ -68,12 +68,7 @@ enum Action {
     Shelf,
 }
 
-const EMPTY_ACTIONS: &[Action] = &[
-    Action::Games,
-    Action::Settings,
-    Action::Refresh,
-    Action::Language,
-];
+const EMPTY_ACTIONS: &[Action] = &[Action::Refresh, Action::Settings, Action::Language];
 const SECTIONS: &[Action] = &[
     Action::Games,
     Action::Library,
@@ -206,6 +201,12 @@ impl Reader {
     #[cfg(not(target_os = "none"))]
     pub fn set_root(&mut self, root: &str) {
         self.books.set_root(root);
+    }
+
+    /// The simulator must supply its own disposable copy of the SD card.
+    #[cfg(not(target_os = "none"))]
+    pub fn set_card(&mut self, path: &str) {
+        self.books.set_card(path);
     }
 
     pub fn init(&mut self, frame: &mut Frame, sd_ready: bool) {
@@ -533,8 +534,10 @@ impl Reader {
                         .turn(&mut self.books, forward, self.size)
                         .is_some()
                     {
+                        self.books.event(3);
                         self.persist(self.books.bookmark());
                     } else {
+                        self.books.event(2);
                         self.screen = Screen::Invalid;
                     }
                 }

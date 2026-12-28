@@ -2,6 +2,7 @@
 //! “Author — Title” convention supply book metadata. A sidecar can replace the ornament.
 use crate::graphics::{BODY, CAPTION, Canvas, Font, TITLE, UI};
 use crate::pages::line;
+use crate::view::Arrows;
 use crate::{PER_SCREEN, Reader, Screen};
 
 impl Reader {
@@ -147,8 +148,7 @@ impl Reader {
                 continue;
             };
             let (name, writer) = self.details(book);
-            d.clipped(36, y + 42, UI, name, 335, false);
-            d.clipped(36, y + 69, CAPTION, writer, 335, false);
+            d.recent_title(y, name, writer, self.books.format(book), self.long_titles);
             self.percentage(d, 444, y + 52, recent.percent);
             d.rule(y + 92);
         }
@@ -226,7 +226,7 @@ impl Reader {
             let focused = selected == row;
             if focused {
                 d.focus(y + 2, h - 4);
-            } else if row + 1 != selected {
+            } else if row + 1 != selected && row + 1 != first + PER_SCREEN {
                 d.rule(y + h - 1);
             }
             d.number(51, y + h / 2 + 6, row + 1, false);
@@ -253,46 +253,29 @@ impl Reader {
     }
 
     fn home_hints(&self, d: &mut Canvas<'_>, all: bool) {
-        d.rule(739);
         let back = if self.screen == Screen::Home {
             self.t("Sections", "Разделы", "Бөлімдер")
         } else {
-            self.t("Return", "Вернуться", "Оралу")
+            self.t("Back", "Назад", "Артқа")
         };
         let ok = if all {
             self.t("Open", "Открыть", "Ашу")
         } else {
             self.t("Read", "Читать", "Оқу")
         };
-        d.hint(20, self.back(), back);
-        d.hint(195, self.ok(), ok);
-        if self.bindings & 1 == 0 {
-            d.rect(334, 758, 57, 29, false);
-            d.rect(335, 759, 55, 27, true);
-            for (x, dir) in [(341, 1), (384, -1)] {
-                for i in 0..7isize {
-                    let left = (x + i * dir) as usize;
-                    d.rect(left, 772 - i as usize, 2, 2, false);
-                    d.rect(left, 772 + i as usize, 2, 2, false);
-                }
-                d.rect(if dir == 1 { 341 } else { 367 }, 772, 18, 2, false);
+        let recent = self.screen == Screen::Home && self.theme == crate::Theme::Reading;
+        let arrows = if self.bindings & 1 != 0 {
+            if !recent && self.count() > PER_SCREEN {
+                Arrows::Pages
+            } else {
+                Arrows::Inactive
             }
-            d.text(
-                397,
-                779,
-                CAPTION,
-                self.t("Select", "Выбор", "Таңдау"),
-                false,
-            );
+        } else if recent || self.count() > 1 {
+            Arrows::Rows
         } else {
-            d.right(
-                461,
-                779,
-                CAPTION,
-                self.t("Side: row", "Сбоку: ряд", "Бүйір: жол"),
-                false,
-            );
-        }
+            Arrows::Inactive
+        };
+        d.footer(self.language, self.bindings, ok, back, arrows);
     }
 }
 
@@ -351,5 +334,71 @@ impl Canvas<'_> {
                 self.rect(x + 20 + i / 4, y + 2 + i, 4, 1, true);
             }
         }
+    }
+}
+
+impl Canvas<'_> {
+    fn recent_title(&mut self, y: usize, name: &str, writer: &str, format: &str, long: bool) {
+        const WIDTH: usize = 335;
+        let (first, used) = line(name, UI, WIDTH);
+        let rest = name[used..].trim_start();
+        if !long || rest.is_empty() {
+            self.clipped(36, y + 42, UI, name, WIDTH, false);
+            self.clipped(36, y + 69, CAPTION, writer, WIDTH, false);
+            return;
+        }
+        // Keep a volume label with its number when a wrap falls between them.
+        let (first, rest) = if rest.starts_with(|c: char| c.is_ascii_digit())
+            && let Some((before, label)) = first.rsplit_once(' ')
+            && matches!(label, "Том" | "том" | "Vol." | "Vol" | "Т." | "Т")
+        {
+            (before, &name[before.len() + 1..])
+        } else {
+            (first, rest)
+        };
+        self.clipped(36, y + 42, UI, first, WIDTH, false);
+        self.clipped(36, y + 69, CAPTION, rest, WIDTH, false);
+        let used = CAPTION.width(rest);
+        let separator = "  •  ";
+        if writer != format && used + CAPTION.width(separator) + CAPTION.width(writer) <= WIDTH {
+            self.text(36 + used, y + 69, CAPTION, separator, false);
+            self.text(
+                36 + used + CAPTION.width(separator),
+                y + 69,
+                CAPTION,
+                writer,
+                false,
+            );
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{FRAME_SIZE, Frame};
+
+    #[test]
+    fn recent_volumes_differ_on_the_second_line_and_leave_progress_clear() {
+        fn row(name: &str, writer: &str, long: bool) -> Frame {
+            let mut frame = [0xff; FRAME_SIZE];
+            Canvas(&mut frame).recent_title(0, name, writer, "EPUB", long);
+            frame
+        }
+        let one = "Северный ветер. Собрание рассказов. Том 1";
+        let two = "Северный ветер. Собрание рассказов. Том 2";
+        let first = row(one, "EPUB", true);
+        let second = row(two, "EPUB", true);
+        assert_eq!(&first[..46 * 60], &second[..46 * 60]);
+        assert_ne!(&first[46 * 60..70 * 60], &second[46 * 60..70 * 60]);
+        assert_ne!(row(one, "А. Лес", true), first);
+        assert_eq!(row(one, "EPUB", false), row(two, "EPUB", false));
+        assert!(
+            first
+                .as_chunks::<60>()
+                .0
+                .iter()
+                .all(|line| line[47..].iter().all(|&b| b == 255))
+        );
     }
 }

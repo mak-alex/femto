@@ -177,3 +177,35 @@ fn all_locales_and_bindings_fit_the_real_bitmap_fonts() {
         }
     }
 }
+
+#[test]
+fn front_switches_stay_in_place_when_actions_are_remapped() {
+    let mut normal = [0xff; FRAME_SIZE];
+    let mut remapped = [0xff; FRAME_SIZE];
+    let game = start();
+    game.draw(&mut Canvas(&mut normal), 1, 0);
+    for bindings in 1..16 {
+        game.draw(&mut Canvas(&mut remapped), 1, bindings);
+        assert_eq!(&normal[754 * 60..764 * 60], &remapped[754 * 60..764 * 60]);
+        assert_eq!(
+            normal[766 * 60..] != remapped[766 * 60..],
+            bindings & 0b1011 != 0
+        );
+    }
+    let mut guide = Game::new();
+    guide.panel(Panel::Guide);
+    for lang in 0..3 {
+        for binding in 0..16 {
+            guide.draw(&mut Canvas(&mut remapped), lang, binding);
+            // Close and Back are both active. No arrows navigate a single item.
+            for cx in [60, 170] {
+                assert_eq!(remapped[754 * 60 + cx / 8], 0);
+            }
+            for cx in [308, 418] {
+                assert_eq!(remapped[754 * 60 + cx / 8], 0xff);
+                assert_eq!(remapped[788 * 60 + cx / 8], 0);
+            }
+            assert!(remapped[700 * 60..750 * 60].iter().all(|&b| b == 0xff));
+        }
+    }
+}

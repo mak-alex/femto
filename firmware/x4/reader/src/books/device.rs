@@ -11,6 +11,9 @@ unsafe extern "C" {
         size: usize,
         folder: *mut bool,
     ) -> c_int;
+    fn folioink_books_event(event: u32, kind: u32);
+    fn folioink_books_stamp(path: *const c_char) -> u64;
+    fn folioink_books_cache(path: *const c_char, reset: bool) -> c_int;
     fn folioink_books_report(counts: *const Stats);
     fn folioink_books_close_dir(dir: *mut c_void);
     fn folioink_books_open(path: *const c_char, create: bool) -> c_int;
@@ -33,6 +36,12 @@ pub fn report(counts: &Stats) {
     unsafe { folioink_books_report(counts) };
 }
 
+pub fn event(event: u32, kind: u32) {
+    unsafe { folioink_books_event(event, kind) }
+}
+pub fn stamp(path: &Path) -> u64 {
+    unsafe { folioink_books_stamp(path.c_str()) }
+}
 pub fn pause() {
     unsafe { vTaskDelay(1) };
 }
@@ -84,6 +93,16 @@ impl File {
         }
     }
 
+    pub fn cache(path: &Path, reset: bool) -> Option<Self> {
+        let fd = unsafe { folioink_books_cache(path.c_str(), reset) };
+        (fd >= 0).then_some(Self {
+            fd,
+            bytes_since_yield: 0,
+        })
+    }
+    pub fn sync(&mut self) -> bool {
+        unsafe { fsync(self.fd) == 0 }
+    }
     pub fn size(&mut self) -> Option<u32> {
         let n = unsafe { folioink_books_seek(self.fd, 0, true) };
         u32::try_from(n).ok()
@@ -106,13 +125,19 @@ impl File {
         n
     }
 
-    pub fn store(mut self, mut bytes: &[u8]) -> bool {
+    pub fn write_all(&mut self, mut bytes: &[u8]) -> bool {
         while !bytes.is_empty() {
             let n = unsafe { write(self.fd, bytes.as_ptr().cast(), bytes.len()) };
             if n <= 0 {
                 return false;
             }
             bytes = &bytes[n as usize..];
+        }
+        true
+    }
+    pub fn store(mut self, bytes: &[u8]) -> bool {
+        if !self.write_all(bytes) {
+            return false;
         }
         let fd = core::mem::replace(&mut self.fd, -1);
         let synced = unsafe { fsync(fd) } == 0;

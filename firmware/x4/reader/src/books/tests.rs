@@ -23,8 +23,7 @@ impl Card {
 
     fn scan(&self) -> Books {
         let mut books = Books::new();
-        books.set_root(self.0.to_str().unwrap());
-        books.root.push("/folioink").unwrap();
+        books.set_card(self.0.to_str().unwrap());
         assert!(books.scan());
         books
     }
@@ -53,7 +52,7 @@ fn card_includes_root_but_never_follows_links_and_bounds_the_shelf() {
     assert!(!books.save(0, None));
     card.add("Жұлдыз.TxT", "Үлгі");
     card.add("Another.FB2", "");
-    card.add("sample.epub", "");
+    card.add("sample.xtc", "");
     card.add(".temporary.txt", "");
     fs::create_dir(card.path("books/folder.txt")).unwrap();
     #[cfg(unix)]
@@ -82,7 +81,7 @@ fn card_includes_root_but_never_follows_links_and_bounds_the_shelf() {
     assert!(books.truncated());
     assert_eq!(books.size(), 0);
     assert_eq!(fs::read(card.0.join("outside.txt")).unwrap(), b"outside");
-    assert!(size_of::<Books>() < 10 * 1024);
+    assert!(size_of::<Books>() < 15 * 1024);
 }
 
 #[test]
@@ -200,6 +199,8 @@ fn long_fb2_can_seek_backwards_across_compacted_index_entries() {
     let mut books = card.scan();
     assert!(books.open(0));
     let expected = expected.trim_end().as_bytes();
+    assert!(books.size() < 16384);
+    assert!(books.following(expected.len() as u32 - 1).unwrap());
     assert_eq!(books.size() as usize, expected.len());
     let mut out = [0; 4096];
     for offset in [1_000_000, 32_767, 0, expected.len() - 9, 8193, 524_285, 1] {
@@ -383,19 +384,19 @@ fn unsupported_formats_and_hidden_and_deep_paths_do_not_impersonate_empty_cards(
         fs::write(card.0.join(name), b"test").unwrap();
     }
     let mut books = card.scan();
-    assert_eq!(books.len(), 0);
+    assert_eq!(books.len(), 4);
     assert!(!books.truncated());
-    assert_eq!(books.unsupported(), 7);
+    assert_eq!(books.unsupported(), 3);
     let d8 = card.0.join("a/b/c/d/e/f/g/h");
     fs::create_dir_all(d8.join("i")).unwrap();
     fs::write(d8.join("i/outside.txt"), "ignored").unwrap();
     fs::write(d8.join("valid.FB2"), "<body>text</body>").unwrap();
     assert!(books.scan());
-    assert_eq!(books.len(), 1);
-    assert_eq!(books.title(0), "valid");
-    assert!(books.open(0));
+    assert_eq!(books.len(), 5);
+    assert_eq!(books.title(4), "valid");
+    assert!(books.open(4));
     assert!(books.truncated());
-    assert_eq!(books.unsupported(), 7);
+    assert_eq!(books.unsupported(), 3);
 }
 
 #[cfg(unix)]
@@ -428,4 +429,195 @@ fn scan_uses_only_the_explicit_host_root() {
     shelf.set_root("");
     assert!(!shelf.scan());
     assert_eq!(shelf.len(), 0);
+}
+
+fn epub(chapter: &[u8]) -> Vec<u8> {
+    archive::fixture(&[
+        ("META-INF/container.xml",br#"<container><rootfiles><rootfile full-path="index.opf"/></rootfiles></container>"#),
+        ("index.opf",br#"<package><manifest>
+        <item id="cover" href="cover.xhtml" media-type="application/xhtml+xml"/>
+        <item id="first" href="first.xhtml" media-type="application/xhtml+xml"/>
+        <item id="last" href="last.xhtml" media-type="application/xhtml+xml"/>
+        </manifest><spine><itemref idref="cover"/><itemref idref="first"/><itemref idref="cover"/><itemref idref="last"/></spine></package>"#),
+        ("cover.xhtml", br#"<body><img src="cover.jpg"/></body>"#),
+        ("first.xhtml", chapter),
+        ("last.xhtml", b"<body><p>Last</p></body>"),
+    ])
+}
+
+#[test]
+fn chapter_progress_skips_images_restores_marks_and_never_touches_originals() {
+    let card = Card::new();
+    let bytes = epub(b"<body><p>First</p></body>");
+    card.add("Native.EpUb", &bytes);
+    let mut books = card.scan();
+    assert!(!card.path(".x4-cache").exists());
+    assert_eq!((books.format(0), books.title(0)), ("EPUB", "Native"));
+    assert!(books.open(0));
+    assert_eq!(books.source.chapter, 1);
+    assert!(!books.adjacent(false).unwrap());
+    let first = books.base();
+    assert_eq!(books.saved_position(), first);
+    let mut out = [0; 5];
+    assert_eq!(books.read(first, &mut out), 5);
+    assert_eq!(&out, b"First");
+    assert_eq!(books.percent(first, books.size()), 50);
+    assert!(books.adjacent(true).unwrap());
+    let second = books.base();
+    assert_eq!(books.source.chapter, 3);
+    assert!(books.save(second, Some(first)));
+    assert!(!books.adjacent(true).unwrap());
+    assert_eq!(books.percent(second, books.size()), 100);
+    assert!(books.scan());
+    assert_eq!(books.len(), 1);
+    assert!(books.open(0));
+    assert_eq!(
+        (books.saved_position(), books.bookmark()),
+        (second, Some(first))
+    );
+    assert_eq!(books.read(second, &mut out), 4);
+    assert_eq!(&out[..4], b"Last");
+    assert!(books.adjacent(false).unwrap());
+    assert_eq!(books.base(), first);
+    assert_eq!(fs::read(card.path("books/Native.EpUb")).unwrap(), bytes);
+}
+
+#[test]
+fn cold_and_warm_long_chapter_are_lazy_and_damaged_cache_is_disposable() {
+    let card = Card::new();
+    let text = "Алматы ".repeat(20000);
+    card.add(
+        "B.epub",
+        epub(format!("<body><p>{text}</p></body>").as_bytes()),
+    );
+    let mut books = card.scan();
+    assert!(books.open(0));
+    assert!(books.length >= 8192 && books.length < 16384);
+    let at = books.base();
+    let initial = books.length;
+    books.close();
+    let cache = fs::read_dir(card.path(".x4-cache"))
+        .unwrap()
+        .filter_map(Result::ok)
+        .find(|e| e.metadata().unwrap().len() > 32)
+        .unwrap()
+        .path();
+    assert!(books.open(0));
+    assert_eq!(books.length, initial);
+    let mut out = [0; 113];
+    for offset in [initial - 48, 24576, 3] {
+        assert!(books.following(at + offset).unwrap());
+        assert_eq!(books.read(at + offset, &mut out), 113);
+        assert_eq!(&out, &text.as_bytes()[offset as usize..][..113]);
+    }
+    books.close();
+    let mut bytes = fs::read(&cache).unwrap();
+    bytes[49] ^= 0x32;
+    fs::write(&cache, &bytes).unwrap();
+    assert!(books.open(0));
+    assert_eq!(books.read(at, &mut out), 113);
+    assert_eq!(&out, &text.as_bytes()[..113]);
+    books.close();
+    fs::write(&cache, [0xff; 32768]).unwrap();
+    assert!(books.open(0));
+    assert_eq!(books.read(at, &mut out), 113);
+    assert_eq!(&out, &text.as_bytes()[..113]);
+    assert!(fs::metadata(&cache).unwrap().len() < 16384);
+}
+
+#[test]
+fn zip_and_plain_fb2_stream_declared_windows_1251_and_reject_ambiguous_zip() {
+    let card = Card::new();
+    let xml=b"<?xml version='1.0' encoding='Windows-1251'?><body><p>\xcf\xf0\xe8\xe2\xe5\xf2 \xa8\xe6</p></body>";
+    let bytes = archive::fixture(&[("folder/Story.FB2", xml)]);
+    card.add("A.fb2", xml);
+    card.add("B.FBZ", &bytes);
+    card.add("C.fb2.ZIP", &bytes);
+    card.add("D.zip", &bytes);
+    card.add("E.zip", archive::fixture(&[("a.fb2", xml), ("b.fb2", xml)]));
+    card.add("F.zip", archive::fixture(&[("not.xml", xml)]));
+    let mut books = card.scan();
+    for i in 0..4 {
+        assert!(books.open(i));
+        let mut out = [0; 24];
+        let n = books.read(0, &mut out);
+        assert_eq!(&out[..n], "Привет Ёж".as_bytes());
+        assert_eq!(books.format(i), if i == 0 { "FB2" } else { "FB2.ZIP" });
+        assert_eq!(books.title(i).len(), 1);
+    }
+    assert!(!books.open(4));
+    assert!(!books.open(5));
+}
+#[test]
+fn zipped_fb2_does_not_inflate_all_bodies_on_open() {
+    let card = Card::new();
+    let xml = format!("<body><p>{}</p></body>", "Ж".repeat(300_000));
+    card.add("A.fb2.zip", archive::fixture(&[("A.fb2", xml.as_bytes())]));
+    let mut books = card.scan();
+    assert!(books.open(0));
+    assert!(books.source.len() < 32768 && !books.source.done());
+    assert!(books.save(4000, Some(128)));
+    assert!(books.open(0));
+    assert!(books.following(64000).unwrap());
+    let mut out = [0; 8];
+    assert_eq!(books.read(64000, &mut out), 8);
+    assert_eq!(&out, "ЖЖЖЖ".as_bytes());
+}
+
+#[test]
+fn optional_fb2_cursor_survives_reopen_and_is_ignored_when_torn() {
+    let card = Card::new();
+    let text = "abcde".repeat(50_000);
+    let xml = format!("<body><p>{text}</p></body>");
+    card.add("A.fb2", &xml);
+    card.add("B.fbz", archive::fixture(&[("entry.fb2", xml.as_bytes())]));
+    let mut books = card.scan();
+    let position = 190_001;
+    for i in 0..2 {
+        assert!(books.open(i));
+        assert!(books.following(position).unwrap());
+        assert!(books.save(position, Some(20)));
+        let path = books.slot(1).unwrap();
+        let record = fs::read(path.as_str()).unwrap();
+        assert_eq!(record.len(), 40);
+        let mark = word(&record[28..]);
+        assert!(mark <= position - 8192 && position - mark < 10_240);
+        assert_eq!(word(&record[24..]), mark + "<body><p>".len() as u32);
+        books.close();
+        for len in [40, 36, 24] {
+            fs::write(path.as_str(), &record[..len]).unwrap();
+            assert!(books.open(i));
+            assert_eq!(
+                (books.saved_position(), books.bookmark()),
+                (position, Some(20))
+            );
+            let mut out = [0; 5];
+            for off in [position, position - 4060, 1, position] {
+                assert_eq!(books.read(off, &mut out), 5);
+                assert_eq!(&out, b"bcdea");
+            }
+            books.close();
+        }
+    }
+}
+
+#[test]
+fn corrupt_archive_never_truncates_a_source_or_follows_a_linked_cache() {
+    let card = Card::new();
+    let mut broken = archive::fixture(&[("A.fb2", b"<body>Text</body>")]);
+    broken[40] ^= 1;
+    card.add("A.fb2.zip", &broken);
+    let mut books = card.scan();
+    assert!(!books.open(0));
+    assert_eq!(fs::read(card.path("books/A.fb2.zip")).unwrap(), broken);
+    #[cfg(unix)]
+    {
+        let outside = Card::new();
+        let safe = Card::new();
+        safe.add("A.epub", epub(b"<body>Title</body>"));
+        std::os::unix::fs::symlink(&outside.0, safe.path(".x4-cache")).unwrap();
+        let mut books = safe.scan();
+        assert!(!books.open(0));
+        assert_eq!(fs::read_dir(&outside.0).unwrap().count(), 0);
+    }
 }
