@@ -1,6 +1,6 @@
 # Femto for BOOX Picco
 
-**English** · [Русский](README.ru.md) · **[Explore Femto](https://mak-alex.github.io/femto/)** · [Download](https://github.com/mak-alex/femto/releases/latest) · [Screenshots](docs/screenshots/README.md) · [Changelog](CHANGELOG.md) · [Build guide](docs/development.md)
+**English** · [Русский](README.ru.md) · [Қазақша](README.kk.md) · [Wiki](https://github.com/mak-alex/femto/wiki/EN-Home) · **[Explore Femto](https://mak-alex.github.io/femto/)** · [Download](https://github.com/mak-alex/femto/releases/latest) · [Screenshots](docs/screenshots/README.md) · [Changelog](CHANGELOG.md) · [Build guide](docs/development.md)
 
 Read your own books, play a turn-based adventure and write the next one. Femto runs on the pocket-sized BOOX Picco and in a desktop simulator. Your library and game saves work offline without an account.
 
@@ -10,11 +10,13 @@ Read your own books, play a turn-based adventure and write the next one. Femto r
 >
 > **Versions.** Femto 0.2.0 supports standard OPDS catalogs. The native FolioWake source and pop-up notes are in the development build. FolioWake 0.3.7 supports guest reading. Pairing and online notes require the updated server.
 
-This fork builds on [eikopf/femto](https://github.com/eikopf/femto), an open-source reader written in Rust. It expands the library with FictionBook and Picco OPUB, adds Russian and English controls, and brings a game engine and a campaign editor to the reader.
+This fork builds on [eikopf/femto](https://github.com/eikopf/femto), an open-source reader written in Rust. It expands the library with FictionBook and Picco OPUB, adds English, Russian and Kazakh controls, and brings a game engine and a campaign editor to the reader.
+
+**The screenshots show the development build.** It adds Kazakh to the reader, the keyboard, *Viy* and both editions of World Builder. The 0.2.0 firmware and game release include English and Russian.
 
 | Resume reading | Browse by author | Play *Viy* | Translate a scene |
 | :---: | :---: | :---: | :---: |
-| [![Home with reading progress and shortcuts](docs/screenshots/home.png)](docs/navigation.md#home-screen) | [![Books on the SD card](docs/screenshots/library.png)](docs/navigation.md#browsing-the-library) | [![The captain’s yard in Viy](docs/screenshots/viy.png)](docs/navigation.md#games) | [![Original passage and English translation](docs/screenshots/translations.png)](docs/game-languages.md) |
+| [![Home with reading progress and shortcuts](site/screens/en/home.png)](docs/navigation.md#home-screen) | [![Books on the SD card](site/screens/en/library.png)](docs/navigation.md#browsing-the-library) | [![The captain’s yard in Viy](site/screens/en/viy.png)](docs/navigation.md#games) | [![Original passage and English translation](site/screens/en/translations.png)](docs/game-languages.md) |
 
 > [!WARNING]
 > **Experimental firmware.** Try the desktop simulator first. Installing Femto replaces the stock reading application. Check the partition layout and verify a full backup of your own Picco before writing anything. The [restore procedure](docs/install.md#returning-to-the-stock-firmware) remains unverified.
@@ -29,7 +31,7 @@ cargo +stable fetch --locked
 ./scripts/run-simulator tests/fixtures/sample.epub --home --language en
 ```
 
-Click to tap, drag to swipe, or use the arrow keys, Enter and Esc. Press **Q** outside a text field to save and quit. The launchers default to Russian on a fresh profile. Change **Settings → Language** (**Настройки → Язык**) to set a persistent preference.
+Click to tap, drag to swipe, or use the arrow keys, Enter and Esc. Press **Q** outside a text field to save and quit. The launchers default to Russian on a fresh profile. Change **Settings → Language** (**Настройки → Язык**) to save your choice. In development builds, select **Қазақша** for Kazakh or use `--language kk` for one launch. The book’s language stays unchanged.
 
 | Try next | Command |
 | --- | --- |
@@ -54,9 +56,9 @@ See [simulator setup](docs/development.md#reader-and-simulator) for the Nix envi
 
 *Viy. The Black Book* is a single-player mystery inspired by Nikolai Gogol. Choose one of three roles, question witnesses, trade and fight by initiative. Clues and witnesses vary between runs. Time advances with your actions, so you can study the map or your notes without spending a turn. There are 20 endings.
 
-Open **Games → Workshop** to create a campaign or edit a copy of an FQST 3 game. Use **Hero → Game language** to change a game's language independently of the reader. You can return to the same turn in either language when the module has a translation.
+Open **Games → Workshop** to create a campaign or edit a copy of an FQST 3 game. Use **Hero → Game language** to change a game's language independently of the reader. Switch languages on the same turn when the module includes a translation. [Try the three-language version of Viy](https://github.com/mak-alex/femto/wiki/EN-Games) with `./scripts/run-viy --language kk`.
 
-[![World Builder with the original scene, its translation and the game preview](docs/screenshots/workshop.png)](docs/world-builder.md)
+[![World Builder with the original scene, its translation and the game preview](site/screens/en/workshop.png)](docs/world-builder.md)
 
 | Where to edit | How it works |
 | --- | --- |
@@ -95,6 +97,8 @@ The [first release of this fork](https://github.com/mak-alex/femto/releases/tag/
 | Touch and hold | Frontlight controls |
 | Side switch | Light on or off |
 | Power button | Sleep or wake |
+
+The [on-screen keyboard](docs/navigation.md#on-screen-keyboard) cycles through EN, KK and RU in development builds. In the Kazakh layout, the top row contains **Ә І Ғ Қ Ң Ү Ұ Ө Һ**. Tap **?123** for digits and punctuation. OPDS addresses and passwords start in Latin.
 
 In menus, the page buttons move the selection, the power button selects, and holding a page button goes back. You can configure gestures, page buttons and screen orientation.
 

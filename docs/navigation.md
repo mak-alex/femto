@@ -2,7 +2,7 @@
 
 ## Language
 
-Open **Home → Settings → Language** (**Главная → Настройки → Язык**) and select **English** or **Русский**. The change applies immediately to the reader, the default keyboard layout, the games shelf and the on-device workshop. The reader stores the choice in the SD card state journal. The simulator stores it in its active state file. For a temporary override, launch the simulator with `--language en` or `--language ru`.
+Open **Home → Settings → Language** (**Главная → Настройки → Язык**, **Басты бет → Баптаулар → Тіл**). Release 0.2.0 offers **English** and **Русский**. Development builds add **Қазақша**. The change applies immediately to the reader, the default keyboard layout, the games shelf and the on-device workshop. The reader stores the choice in the SD card state journal. The simulator stores it in its active state file. For a temporary override, launch the simulator with `--language en`, `--language ru` or `--language kk`.
 
 The book language and hyphenation are independent of this setting. To practise another language in a game, choose **Language** on the adventure page or **Hero → Game language** (**Герой → Язык игры**) while playing a world such as Viy. **Use device language** follows the reader. An explicit language applies only to that module and persists across sessions. Untranslated passages retain the author's original wording. See [World Builder](world-builder.md) for editing a module's translations.
 
@@ -50,9 +50,9 @@ Tap the book in the top right to return to the reading page. Swipe up from the b
 
 ## On-screen keyboard
 
-Choose **RU** or **EN** to switch between ЙЦУКЕН and QWERTY. The up arrow capitalizes the next letter. **?123** opens punctuation, with **АБВ** or **ABC** to return. **Search** submits a query and **Done** saves other fields. Back cancels the edit.
+Tap the language key to cycle through **EN** (QWERTY), **KK** (Kazakh) and **RU** (ЙЦУКЕН). The key shows the next layout. On the KK layout the top row has **Ә І Ғ Қ Ң Ү Ұ Ө Һ**, with digits on the symbol layer. Firmware 0.2.0 switches between RU and EN. The up arrow capitalizes the next letter. **?123** opens punctuation, with **АБВ**, **АӘБ** or **ABC** to return. **Search** submits a query and **Done** saves other fields. Back cancels the edit.
 
-Russian search and bookmark names start in Cyrillic. Device fields and OPDS addresses start in Latin. Passwords start empty and hidden. Tap **Show** to check the current entry and **Hide** to mask it again. Long input shows the lines ending at the cursor. The limit counts UTF-8 bytes, so a Cyrillic letter typically occupies two.
+Russian and Kazakh searches and bookmark names start in the corresponding Cyrillic layout. Device fields and OPDS addresses start in Latin. Passwords start empty and hidden. Tap **Show** to check the current entry and **Hide** to mask it again. Long input shows the lines ending at the cursor. The limit counts UTF-8 bytes, so a Cyrillic letter typically occupies two.
 
 ## Focus reading
 
@@ -151,12 +151,14 @@ Host tests cover all three. On the Picco the status line and Go to were checked 
 
 Tap **All books** (Все книги) on [Home](#home-screen) to open the book cards directly. Back returns to Home. For verification, INPX export and other library tools, choose **Settings → Library** (Настройки → Библиотека). Layouts with a list menu still offer Library directly. In portrait the library menu has six actions per page. With a library directory configured, the two pages are as follows.
 
-| Page | English | Russian |
-| --- | --- | --- |
-| 1 | All books, Recent books, Folders, Search, Rescan folder, Scan errors | Все книги, Недавние книги, Авторы, Серии, Жанры, Поиск |
-| 2 | Authors, Series, Genres, Verify all books, Export INPX, Delete a book | Обновить библиотеку, Папки, Ошибки сканирования, Полная проверка книг, Обновить INPX, Удалить книгу |
+| Page | English | Russian | Kazakh (development) |
+| --- | --- | --- | --- |
+| 1 | All books, Recent books, Folders, Search, Rescan folder, Scan errors | Все книги, Недавние книги, Авторы, Серии, Жанры, Поиск | Барлық кітап, Соңғы кітаптар, Авторлар, Сериялар, Жанрлар, Іздеу |
+| 2 | Authors, Series, Genres, Verify all books, Export INPX, Delete a book | Обновить библиотеку, Папки, Ошибки сканирования, Полная проверка книг, Обновить INPX, Удалить книгу | Кітапхананы жаңарту, Қалталар, Іздеу қателері, Барлық кітапты тексеру, INPX экспорттау, Кітапты жою |
 
-Tap the back arrow in the header to go up one level or the book icon on the right to return straight to reading. Use the footer arrows to change pages. In Russian portrait mode, Управление leads to the second page of library actions and Разделы returns to the first. On lists of four pages or more, tap along the bar between the arrows to jump across the list. The page buttons still move the selection one row at a time.
+Tap the back arrow in the header to go up one level or the book icon on the right to return straight to reading. Use the footer arrows to change pages. In the Russian and Kazakh portrait layouts, Управление or Басқару leads to the second page of library actions and Разделы or Бөлімдер returns to the first. On lists of four pages or more, tap along the bar between the arrows to jump across the list. The page buttons still move the selection one row at a time.
+
+The development build also matches recognized FB2 genre names in Kazakh. For example, `үрей` finds books tagged `sf_horror` regardless of the current menu language.
 
 ### Book cards, sorting and filters
 

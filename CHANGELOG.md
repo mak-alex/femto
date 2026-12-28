@@ -6,7 +6,10 @@ Earlier work and test reports are in the [upstream history](docs/status.md#upstr
 
 ## Unreleased
 
-- Explore the reader, games and [FolioWake](https://mak-alex.github.io/foliowake/#picco) on the [Femto website](https://mak-alex.github.io/femto/) in English, Russian and Kazakh.
+- Select **Қазақша** in [Settings → Language](docs/navigation.md#language). The reader remembers the choice across restarts. Search by Kazakh genre names and enter Kazakh letters with the KK keyboard. Catalogs, network settings and the hotspot upload page follow the device language.
+- Follow the illustrated Wiki in [English](https://github.com/mak-alex/femto/wiki/EN-Home), [Russian](https://github.com/mak-alex/femto/wiki/Home) or [Kazakh](https://github.com/mak-alex/femto/wiki/KK-Home).
+- Explore the reader, games and [FolioWake](https://mak-alex.github.io/foliowake/#picco) on the [Femto website](https://mak-alex.github.io/femto/) in English, Russian and Kazakh, with localized screens and social previews.
+- Play the development edition of *Viy. The Black Book* in Kazakh, Russian or English. [Change the game language](docs/game-languages.md) without losing a roll or saved progress. Both [workshops](docs/world-builder.md) can edit two translations of the same original, with independent review queues. The v0.2.0 download remains bilingual.
 - Tap a [footnote](docs/navigation.md#quick-footnotes) in FB2, FB2.ZIP, EPUB or OPUB and page through its text without leaving the reading page. Compatible FolioWake servers also supply notes for online chapters.
 - Add a [FolioWake home server](docs/foliowake.md#english) alongside OPDS sources. Browse, search, filter and read text online chapter by chapter as a guest.
 - Pair once with a compatible FolioWake server by checking its certificate fingerprint. The reader remembers the device profile and offers author and series indexes, favorites and offline downloads of EPUB, FB2 and TXT books.

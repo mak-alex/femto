@@ -38,7 +38,7 @@
     ],
     [
       "Your type of page",
-      "Preview fonts, spacing and margins. Switch between English and Russian menus, turn on hyphenation and look up words in a StarDict dictionary offline."
+      "Preview fonts, spacing and margins. Turn on hyphenation and look up words offline in a StarDict dictionary."
     ],
     [
       "A place to return to",
@@ -55,7 +55,7 @@
   "folio": "Explore FolioWake",
   "setup": "Connection guide",
   "catalogAlt": "A paired FolioWake catalog in the Femto simulator",
-  "noteAlt": "A footnote opens above its marker on the page",
+  "noteAlt": "A definition opens beside the footnote marker on the page",
   "gameLabel": "Games and World Builder",
   "gameTitle": "Your turn to tell the story",
   "game": "In Viy. The Black Book, a mystery inspired by Nikolai Gogol, every move advances the clock. Choose a role, question witnesses and follow the clues to one of 20 endings.",
@@ -87,5 +87,7 @@
   "credits": "Based on",
   "log": "Changelog",
   "top": "Back to top",
-  "downloadAlt": "Download the Viy game module"
+  "downloadAlt": "Download the Viy game module",
+  "versions": "The screenshots show the development build. It adds Kazakh to the reader, Viy and World Builder. The v0.2.0 downloads include English and Russian.",
+  "wiki": "User guide · Wiki"
 }

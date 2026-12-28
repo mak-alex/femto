@@ -32,7 +32,8 @@ const escape = (value) => value.replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&
 function render(locale, raw) {
   const {path, og} = languages[locale];
   const root = path ? "../" : "./";
-  const asset = (file) => root + "assets/" + file;
+  const asset = (file) => root + "assets/" + (file.endsWith(".png") ? locale + "/" : "") + file;
+  const wiki = repo + "/wiki/" + (locale === "ru" ? "Home" : locale.toUpperCase() + "-Home");
   const lang = Object.entries(languages);
   const canonical = site + path;
   const folio = "https://mak-alex.github.io/foliowake/" + path + "#picco";
@@ -67,13 +68,13 @@ function render(locale, raw) {
   <meta property="og:url" content="${canonical}">
   <meta property="og:title" content="${t.title}">
   <meta property="og:description" content="${t.description}">
-  <meta property="og:image" content="${site}assets/social.png">
+  <meta property="og:image" content="${site}assets/${locale}/social.png">
   <meta property="og:image:type" content="image/png">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
   <meta property="og:image:alt" content="${t.socialAlt}">
   <meta name="twitter:card" content="summary_large_image">
-  <meta name="twitter:image" content="${site}assets/social.png">
+  <meta name="twitter:image" content="${site}assets/${locale}/social.png">
   <meta name="twitter:image:alt" content="${t.socialAlt}">
   <link rel="icon" type="image/svg+xml" href="${asset("logo.svg")}">
   <link rel="stylesheet" href="${asset("styles.css")}">
@@ -157,6 +158,7 @@ function render(locale, raw) {
         <h2>${t.gameTitle}</h2>
         <p>${t.game}</p>
         <p>${t.editor}</p>
+        <p class="limits">${t.versions}</p>
         <div class="actions">
           <a class="button" href="${repo}/releases/download/v${version}/viy-black-book.fquest" title="${t.downloadAlt}">${icon("down")}${t.play}</a>
           ${a(docs+"world-builder.md",t.build)}
@@ -185,6 +187,7 @@ function render(locale, raw) {
   <div class="container">
     ${brand}
     <p>${t.credits} <a href="https://github.com/eikopf/femto">eikopf/femto</a></p>
+    <a href="${wiki}">${t.wiki}</a>
     <a href="${repo}/blob/main/CHANGELOG.md">${t.log}</a>
     <a href="${repo}">Femto · GitHub</a>
     <a href="https://github.com/mak-alex/foliowake">FolioWake · GitHub</a>
@@ -197,14 +200,16 @@ function render(locale, raw) {
 }
 
 await mkdir(out("assets"), { recursive: true });
-for (const file of ["styles.css", "interactions.js", "logo.svg", "landscape.svg", "social.png"]) {
+for (const file of ["styles.css", "interactions.js", "logo.svg", "landscape.svg"]) {
   await copyFile(local(file), out("assets/" + file));
 }
 await cp(local("fonts"), out("assets/fonts"), { recursive: true });
-for (const screen of [...screens, "workshop", "footnote", "foliowake"]) {
-  await copyFile(local("../docs/screenshots/" + screen + ".png"), out("assets/" + screen + ".png"));
-}
 for (const [locale, {path}] of Object.entries(languages)) {
+  const folder = "assets/" + locale + "/";
+  await mkdir(out(folder), { recursive: true });
+  for (const screen of [...screens, "workshop", "footnote", "foliowake", "social"]) {
+    await copyFile(local("screens/" + locale + "/" + screen + ".png"), out(folder + screen + ".png"));
+  }
   await mkdir(out(path), { recursive: true });
   const text = JSON.parse(await readFile(local("locales/" + locale + ".json"), "utf8"));
   await writeFile(out(path + "index.html"), render(locale, text));
