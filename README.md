@@ -33,7 +33,7 @@
 
 **[X4 development build](firmware/x4/README.md#english) · Unreleased.** Moving through a list now sends smaller updates to the display. In **Settings → Display → Full refresh → Auto**, repeated changes in one area trigger a full refresh. The default stays at 10 changed frames.
 
-Choose **Normal** (default) or **Fast** under **Settings → Display → Speed**, independently of Auto. Fast updates may leave faint traces of the previous page.
+Under **Settings → Display → Speed**, choose **Normal** (default) or **Fast** independently of Auto. **Fast** speeds up repeated arrow presses in menus. Single page turns take about the same time in both modes. If faint traces remain, choose **Refresh now**.
 
 ## Connect Picco to your home library
 

@@ -7,7 +7,7 @@
 #include <string.h>
 
 typedef uint8_t command_t[6];
-enum mode { SKIP, FULL, FAST, REUSE, WARM };
+enum mode { SKIP, FULL, FAST, WARM };
 enum failure { NONE, PIXELS, REFERENCE, REFRESH, POWER_DOWN };
 static const command_t startup[] = {
     {0x18, 1, 0x80},
@@ -26,7 +26,6 @@ static const command_t shutdown[] = {
 static uint8_t pixels[FRAME_BYTES], bw[FRAME_BYTES], red[FRAME_BYTES], previous[FRAME_BYTES];
 static bool reset_expected, busy, swap_planes, powered;
 static unsigned down, stops;
-static int64_t clock_us;
 static unsigned init, update, writes, step, remaining, payload;
 static unsigned gate, source, s0, s1, g0, g1, plane;
 static enum mode mode;
@@ -63,8 +62,8 @@ static void accept_command(uint8_t id, const uint8_t *args, size_t size)
         assert(!remaining && !step && writes && update < 4 && mode != SKIP);
         assert(powered == (mode == WARM));
         expected = (mode == FULL ? clean : differential)[update++];
-        if (id == 0x22 && (mode == REUSE || mode == WARM)) {
-            assert(update == 3 && size == 1 && args[0] == (mode == WARM ? 0x1c : 0xdc));
+        if (id == 0x22 && mode == WARM) {
+            assert(update == 3 && size == 1 && args[0] == 0x1c);
             return;
         }
         if (id == 0x20) busy = true;
@@ -171,13 +170,12 @@ typedef int esp_err_t;
 #define COMMAND(id, ...) do { const uint8_t a[] = {__VA_ARGS__}; accept_command(id, a, sizeof a); } while (0)
 #define ESP_RETURN_ON_ERROR(op, ...) do { if ((op) != 0) return -1; } while (0)
 #define ESP_LOGI(tag, ...) do { if (0) printf(__VA_ARGS__); } while (0)
-static int64_t esp_timer_get_time(void) { return clock_us; }
+static int64_t esp_timer_get_time(void) { return 0; }
 #include "../main/panel.c"
 
 typedef struct {
     enum mode mode;
     enum failure fault;
-    int64_t elapsed;
     bool called;
 } Move;
 
@@ -188,7 +186,6 @@ static bool next_focus(void *context)
     move->called = true;
     memcpy(previous, pixels, sizeof previous);
     if (move->mode == SKIP) return true; // no pixel changed
-    clock_us += move->elapsed;
     pixels[123] ^= 0x80;
     mode = move->mode;
     failure = move->fault;
@@ -214,7 +211,7 @@ static void exercise(uint8_t interval, enum mode expected, enum failure fault, b
         assert(payload <= 2 * FRAME_BYTES);
         if (mode == SKIP) assert(!writes && !update && !payload);
         if (mode == FULL) assert(writes == 2 && update == 4 && payload == 2 * FRAME_BYTES);
-        if (mode == FAST || mode == REUSE || mode == WARM) assert(writes && update == 4);
+        if (mode == FAST || mode == WARM) assert(writes && update == 4);
         memcpy(previous, pixels, sizeof previous);
     }
 }
@@ -315,31 +312,20 @@ static void test_speed(void)
     exercise(10, FAST, NONE, false, &move);
     assert(!move.called && stops == 1);
 
-    // A differential using a cached temperature never extends its life.
-    clock_us += 59999999;
+    // Both preferences issue the same temperature-reading sequence on
+    // every power-up. Only a warm second frame can skip that step.
     pixels[2] ^= 4;
-    exercise(10, REUSE, NONE, true, NULL);
+    exercise(10, FAST, NONE, true, NULL);
     assert(stops == 1);
-    ++clock_us;
     pixels[2] ^= 4;
     exercise(10, FAST, NONE, true, &move);
     assert(move.called && stops == 1);
-    pixels[2] ^= 4;
-    move = (Move){.mode = WARM};
-    exercise(10, REUSE, NONE, true, &move);
-    assert(move.called && stops == 1);
 
-    // Never strand power on an unchanged second frame or use stale data
-    // if the measurement window expires in the middle of a burst.
+    // Never strand power on an unchanged second frame.
     pixels[2] ^= 4;
     move = (Move){.mode = SKIP};
-    exercise(10, REUSE, NONE, true, &move);
+    exercise(10, FAST, NONE, true, &move);
     assert(move.called && stops == 1);
-    pixels[2] ^= 4;
-    clock_us += 59999999;
-    move = (Move){.mode = FAST, .elapsed = 1};
-    exercise(10, REUSE, NONE, true, &move);
-    assert(move.called && stops == 2);
 
     // The second frame still counts toward a manual clean and Auto.
     for (unsigned a = 0; a <= 1; ++a) {
@@ -347,18 +333,18 @@ static void test_speed(void)
         draw(0, FULL, NONE);
         for (unsigned i = 0; i < 8; ++i) {
             pixels[123] ^= 1;
-            exercise(interval, REUSE, NONE, true, NULL);
+            exercise(interval, FAST, NONE, true, NULL);
         }
         pixels[123] ^= 1;
         move = (Move){.mode = FULL};
-        exercise(interval, REUSE, NONE, true, &move);
+        exercise(interval, FAST, NONE, true, &move);
         assert(move.called && stops == 1);
     }
 
     for (enum failure f = PIXELS; f <= POWER_DOWN; ++f) {
         pixels[3] ^= 0x55;
         move = (Move){.mode = WARM, .fault = f};
-        exercise(10, REUSE, NONE, true, &move);
+        exercise(10, FAST, NONE, true, &move);
         assert(move.called && stops == (f == REFRESH ? 0u : 1u));
         move = (Move){.mode = WARM};
         exercise(10, FULL, NONE, true, &move);

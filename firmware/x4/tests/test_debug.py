@@ -10,7 +10,7 @@ import tempfile
 import threading
 import time
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, call, patch
 import zlib
 
 DEBUG = runpy.run_path(str(Path(__file__).resolve().parents[3] / "scripts/x4-debug"))
@@ -98,6 +98,37 @@ class Debug(unittest.TestCase):
             _, out, err = self.session(["left"], [b"FI4 OK PONG\n", messages], timings=timings)
             self.assertEqual(out, "OK PONG\nOK KEY 1\n")
             self.assertEqual(err, line.decode("ascii") + "\n" if timings else "")
+
+    def test_direction_pairs_report_both_separate_and_combined_timings(self):
+        first = b"x4-perf: reader_ms=2 eink_ms=802 stack_min_bytes=5000 heap_free_bytes=54000\n"
+        second = b"x4-perf: reader_ms=3 eink_ms=810 stack_min_bytes=4980 heap_free_bytes=54000\n"
+        combined = (b"x4-panel: bytes=32768 transfer_us=30281 refresh_us=750170 powerdown_us=117426\n"
+                    b"x4-perf: reader_ms=3 eink_ms=900 stack_min_bytes=4980 heap_free_bytes=54000\n")
+        for timings in (False, True):
+            received, out, err = self.session(["pair=down", "pair=down", "pair=UP"], [
+                b"FI4 OK PONG\n", first + second + b"FI4 OK PAIR 4\r\n",
+                combined + b"FI4 OK PAIR 4\n", combined + b"FI4 OK PAIR 3\n"], timings=timings)
+            self.assertEqual(received, [b"FI4 PING\n", b"FI4 PAIR 4\n", b"FI4 PAIR 4\n", b"FI4 PAIR 3\n"])
+            self.assertEqual(out, "OK PONG\nOK PAIR 4\nOK PAIR 4\nOK PAIR 3\n")
+            self.assertEqual(err, (first + second + combined * 2).decode() if timings else "")
+
+    def test_pair_only_accepts_directions_and_never_replays(self):
+        self.assertEqual(DEBUG["steps"](["pair=left", "pair=right", "pair=3", "pair=4"]),
+                         [b"PAIR 1", b"PAIR 2", b"PAIR 3", b"PAIR 4"])
+        for value in ("", "ok", "back", "power", "0", "5", "6", "7", "8", "04", "4\nKEY 5"):
+            with self.assertRaises(ValueError):
+                DEBUG["steps"](["pair=" + value])
+            with self.assertRaises(ValueError):
+                Port.__new__(Port).command(b"PAIR " + value.encode())
+        for reply, error in [(b"ERR PAIR", "navigation menu"), (b"ERR DISPLAY", "display"),
+                             (b"OK KEY 2", "unexpected"), (b"OK PAIR 3", "unexpected"),
+                             (TimeoutError("timeout"), "timeout")]:
+            port = Mock(spec=Port)
+            port.reply.side_effect = [b"OK PONG", reply]
+            with contextlib.redirect_stdout(io.StringIO()), \
+                    self.assertRaisesRegex((ValueError, TimeoutError), error):
+                DEBUG["run"](port, DEBUG["steps"](["pair=right", "ok"]), True)
+            self.assertEqual(port.command.call_args_list, [call(b"PING"), call(b"PAIR 2")])
 
     def test_reject_bad_input_and_responses_before_save(self):
         for action in ("0", "8", "ping\nKEY 5", "ok 5", "frame=photo.jpg"):

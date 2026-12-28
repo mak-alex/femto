@@ -575,17 +575,21 @@ fn fast_mode_is_opt_in_independent_of_interval_and_saved_in_fix2() {
     r.fast_mode = true;
     r.init(&mut f, false);
     assert!(!r.fast_mode);
-    // With no card, the speed still takes effect for this session. Both
-    // warning lines must remain visible above the separate persistence error.
+    // With no card, the speed still takes effect for this session. The menu
+    // hint and ghosting advice must fit above the separate persistence error.
     for language in 0..LANGUAGE.len() {
         r.language = language;
         r.fast_mode = false;
         r.show(Screen::Display, 3);
         r.key(&mut f, 5);
         assert!(r.settings_failed && r.fast_mode);
-        for baseline in [552, 586, 675] {
+        for baseline in [454, 552, 586, 620, 675] {
             let line = &f[(baseline - 16) * WIDTH / 8..baseline * WIDTH / 8];
             assert!(line.iter().any(|&b| b != 0xff));
+            for row in line.as_chunks::<{ WIDTH / 8 }>().0 {
+                assert_eq!(&row[..2], &[0xff; 2]);
+                assert_eq!(&row[row.len() - 2..], &[0xff; 2]);
+            }
         }
     }
 }

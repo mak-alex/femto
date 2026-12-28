@@ -147,8 +147,13 @@ void app_main(void)
         // USB input is handled on app_main. Physical keys have priority.
         if (xQueueReceive(queue, &key, debug ? pdMS_TO_TICKS(20) : portMAX_DELAY) != pdTRUE) {
             if (!debug) continue;
-            key = x4_debug_poll(page);
+            bool pair;
+            key = x4_debug_poll(page, &pair);
             if (key == KEY_NONE) continue;
+            if (pair) {
+                display_ready = x4_debug_pair(key, display_ready, show_page);
+                continue;
+            }
             remote = true;
         }
 #else

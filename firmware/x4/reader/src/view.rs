@@ -554,9 +554,9 @@ impl Reader {
                     488,
                     CAPTION,
                     self.t(
-                        "or after 15 quick refreshes.",
-                        "или после 15 быстрых обновлений.",
-                        "15 жылдам жаңартудан кейін тазартады.",
+                        "or after 15 partial updates.",
+                        "или после 15 частичных обновлений.",
+                        "15 ішінара жаңартудан кейін тазаланады.",
                     ),
                 );
             } else {
@@ -574,13 +574,22 @@ impl Reader {
                 552,
                 CAPTION,
                 self.t(
-                    "Fast updates may leave faint traces.",
-                    "В быстром режиме могут остаться следы.",
-                    "Жылдам режимде мәтін іздері қалуы мүмкін.",
+                    "Fast is for repeated presses in menus.",
+                    "Быстрый режим для серии нажатий в меню.",
+                    "«Жылдам» мәзірде қатар басуға арналған.",
                 ),
             );
             d.center(
                 586,
+                CAPTION,
+                self.t(
+                    "Faint traces of text may remain.",
+                    "Могут остаться следы текста.",
+                    "Мәтін іздері қалуы мүмкін.",
+                ),
+            );
+            d.center(
+                620,
                 CAPTION,
                 self.t(
                     "Choose “Refresh now” to clear them.",

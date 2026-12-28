@@ -253,14 +253,13 @@ static esp_err_t power_down(Update *u)
     return ESP_OK;
 }
 
-static esp_err_t draw_one(Update *u, const uint8_t *page, uint8_t interval, bool fast)
+static esp_err_t draw_one(Update *u, const uint8_t *page, uint8_t interval)
 {
     // Only a completed update can serve as the reference for the next one.
     // Compare every byte, including the very first and last portrait columns.
     static uint8_t shown[FRAME_BYTES];
     static Window last;
     static unsigned fast_count;
-    static int64_t sample_time;
 #ifdef FOLIOINK_X4_DEBUG
     int64_t started = esp_timer_get_time();
 #endif
@@ -285,24 +284,22 @@ static esp_err_t draw_one(Update *u, const uint8_t *page, uint8_t interval, bool
 #ifdef FOLIOINK_X4_DEBUG
     u->transfer_us += (unsigned)(esp_timer_get_time() - started);
 #endif
-    // SSD1677 R22h. Always load the panel's OTP waveform. Only the Fast
-    // preference may reuse a recent real internal-sensor measurement. A
-    // clean, recovery or expired sample runs the original absolute sequence.
+    // SSD1677 R22h. Read the actual temperature on every power-up. Only
+    // an immediate second differential frame can share the active supply
+    // and sensor reading. Both frames load their own panel OTP waveform.
+    if (full) ESP_RETURN_ON_ERROR(power_down(u), TAG, "end burst");
+#ifdef FOLIOINK_X4_DEBUG
     int64_t activate = esp_timer_get_time();
-    bool reuse = fast && !full && activate - sample_time < 60000000;
-    if (!reuse) ESP_RETURN_ON_ERROR(power_down(u), TAG, "end burst");
-    uint8_t sequence = full ? 0xf7 : !reuse ? 0xfc : u->powered ? 0x1c : 0xdc;
-    activate = esp_timer_get_time();
+#endif
     COMMAND(0x21, full ? 0x40 : 0x00); // Only full updates bypass RED.
     COMMAND(0x3c, 0xc0);
-    COMMAND(0x22, sequence);
+    COMMAND(0x22, full ? 0xf7 : u->powered ? 0x1c : 0xfc);
     COMMAND(0x20);
     // On a BUSY timeout do not interrupt the waveform with SPI commands.
     // The caller will reset the controller before the mandatory full retry.
     u->powered = false;
     ESP_RETURN_ON_ERROR(wait_idle(15000), TAG, "refresh");
     u->powered = !full;
-    if (!reuse) sample_time = activate;
 #ifdef FOLIOINK_X4_DEBUG
     u->refresh_us += (unsigned)(esp_timer_get_time() - activate);
 #endif
@@ -320,9 +317,9 @@ esp_err_t x4_panel_draw(const uint8_t *page, uint8_t interval, bool fast,
 {
     int64_t started = esp_timer_get_time();
     Update u = {0};
-    esp_err_t err = draw_one(&u, page, interval, fast);
+    esp_err_t err = draw_one(&u, page, interval);
     if (err == ESP_OK && fast && u.powered && next && next(context)) {
-        err = draw_one(&u, page, interval, true);
+        err = draw_one(&u, page, interval);
     }
     // Includes a no-op second move and failures during its RAM transfer.
     esp_err_t off = power_down(&u);

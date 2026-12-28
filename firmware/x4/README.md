@@ -164,11 +164,19 @@ FOLIOINK_X4_DEBUG=1 ./scripts/build-x4
 ./scripts/x4-debug --port /dev/ttyACM0 --timings key back ok
 ./scripts/x4-debug --port /dev/ttyACM0 frame /tmp/x4-game.png
 ./scripts/x4-debug --port /dev/ttyACM0 scenario back frame=/tmp/x4-menu.pbm
+# Start at the top of Settings. Repeat at each speed with the same refresh interval.
+./scripts/x4-debug --port /dev/ttyACM0 --timings scenario pair=down pair=up
 ```
 
 In the development build, `--timings` also prints pixel bytes sent, transfer time, panel refresh time and panel power-down time in microseconds. Frame comparison and rotation count toward the transfer time. The `fast` tag in the log means a partial refresh at either speed. When one physical input triggers a second queued move before panel power-down, the log combines both frames.
 
-The CLI accepts only `ping`, key presses and explicit frame requests. Sequences wait for each key acknowledgement. New 480 × 800 PNG/PBM files are written only after the row count and CRC-32 match. A timeout does not repeat a key. The physical key numbers 1–7 are `left right up down ok back power` before remapping.
+**Pair test.** In a menu or All Books, `pair=down` sends one command simulating a second Down press during the first update. Use `left`, `right`, `up` or `down`. Compare the sum of `reader_ms + eink_ms` across both `x4-perf` lines in Normal with the single combined line in Fast. If the first update is a full refresh, Fast also reports two lines.
+
+**Проверка двойного нажатия.** В меню или разделе «Все книги» команда `pair=down` имитирует второе нажатие во время первого обновления. Начните с верхней строки настроек. Сложите `reader_ms + eink_ms` по двум строкам `x4-perf` в обычном режиме и сравните с одной общей строкой в быстром. При полной очистке на первом шаге в обоих режимах будет две строки.
+
+**Қос басуды тексеру.** Мәзірде немесе «Барлық кітаптар» бөлімінде `pair=down` пәрмені алғашқы жаңарту кезінде түймені екінші рет басуды имитациялайды. Баптаулардың бірінші жолынан бастаңыз. Қалыпты режимдегі екі `x4-perf` жолының `reader_ms + eink_ms` мәндерін қосып, жылдам режимдегі бір жолдың мәнімен салыстырыңыз. Бірінші қадамда экран толық тазарса, екі режимде де екі жол шығады.
+
+The CLI accepts only `ping`, key presses, direction pairs and explicit frame requests. Each step waits for its own acknowledgement. New 480 × 800 PNG/PBM files are written only after the row count and CRC-32 match. A timeout never repeats a command. The physical key numbers 1–7 are `left right up down ok back power` before remapping.
 
 ### PBM
 
@@ -204,7 +212,7 @@ Buttons are enabled after the first display attempt and require a clean release 
 
 After the first successful frame and on each manual library scan, the serial log shows only extension counts (TXT, FB2, EPUB, FB2.ZIP including FBZ, other ZIP, XTC including XTCH and XTH), other files, hidden or reserved entries and skipped items or incomplete scans (`cut`). No card paths or book titles are logged. If the scan is limited, the counts describe only the entries examined. A ZIP extension by itself cannot confirm that an archive contains a book.
 
-In the optional **Fast** mode, the controller uses its built-in waveform and can reuse a temperature reading for up to 60 seconds. A full refresh always takes a fresh reading. After a partial update in a menu or library list, the panel can stay powered for one more queued physical direction press. The driver never waits for a future press. Home, reading, gameplay, error states and USB commands are excluded from this extra step.
+Single presses work the same in **Normal** and **Fast**. Every standalone or first partial update uses `0xFC` and reads the panel temperature. In **Fast** mode, if a second direction press arrives during a partial update in a menu or All Books, the panel can stay powered for that second partial update only (`0x1C`). The driver never waits for another press. Home, reading, gameplay, error states and ordinary USB key commands are excluded. The debug-only `PAIR` command simulates this timing.
 
 ### X4 measurements · Development builds
 
