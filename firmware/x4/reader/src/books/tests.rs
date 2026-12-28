@@ -61,6 +61,12 @@ fn card_stays_inside_its_own_directory_and_bounds_the_shelf() {
     assert_eq!(books.title(0), "Another");
     assert_eq!(books.title(1), "Жұлдыз");
     assert_eq!(books.title(2), "");
+    assert_eq!(
+        [books.format(0), books.format(1), books.format(2)],
+        ["FB2", "TXT", ""]
+    );
+    assert_ne!(books.file_key(0), books.file_key(1));
+    assert_eq!(books.file_key(2), 0);
     assert!(!books.open(0));
     assert!(books.open(1));
     for n in 0..100 {
@@ -212,4 +218,48 @@ fn rejects_unsupported_xml_and_truncated_text() {
         let mut books = card.scan();
         assert!(!books.open(0));
     }
+}
+
+#[test]
+fn game_saves_recover_from_torn_writes_without_touching_other_progress() {
+    let card = Card::new();
+    let books = card.scan();
+    assert!(books.load_game().is_none());
+    fs::create_dir(card.path(".saves")).unwrap();
+    let other = card.path(".saves/viy-black-book.sav");
+    fs::write(&other, b"another campaign").unwrap();
+    assert!(books.save_game(&[1; 48]));
+    assert!(books.save_game(&[1; 48]));
+    let second = card.path("progress/x4-viy-1.a");
+    assert!(!second.exists());
+    assert!(books.save_game(&[2; 48]));
+    assert_eq!(card.scan().load_game(), Some([2; 48]));
+    fs::write(second, b"partial write").unwrap();
+    assert_eq!(card.scan().load_game(), Some([1; 48]));
+    assert_eq!(fs::read(other).unwrap(), b"another campaign");
+    assert!(!Books::new().save_game(&[3; 48]));
+}
+
+#[test]
+fn sidecar_cover_has_exact_binary_dimensions_and_size() {
+    let card = Card::new();
+    card.add("Бір.txt", "Үлгі");
+    let mut pixels = [0; 768];
+    let mut data = b"P4\n64 96\n".to_vec();
+    data.extend([0x5a; 768]);
+    card.add("Бір.pbm", &data);
+    let shelf = card.scan();
+    assert_eq!(shelf.len(), 1);
+    assert_eq!(shelf.cover(0, &mut pixels), Some(()));
+    assert_eq!(pixels, [0x5a; 768]);
+    assert!(shelf.cover(1, &mut pixels).is_none());
+    card.add("Бір.pbm", &data[..data.len() - 1]);
+    assert!(shelf.cover(0, &mut pixels).is_none());
+    data[3] = b'9';
+    card.add("Бір.pbm", &data);
+    assert!(shelf.cover(0, &mut pixels).is_none());
+    data[3] = b'6';
+    data.push(0);
+    card.add("Бір.pbm", &data);
+    assert!(shelf.cover(0, &mut pixels).is_none());
 }

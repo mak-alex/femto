@@ -78,6 +78,7 @@ static void sleep_reader(bool reader_ready, bool display_ready)
 void app_main(void)
 {
     ESP_ERROR_CHECK(pins_start());
+    ESP_LOGI(TAG, "FolioInk X4 starting");
     spi_bus_config_t bus = {
         .sclk_io_num = PIN_SCK, .mosi_io_num = PIN_MOSI, .miso_io_num = PIN_MISO,
         .quadwp_io_num = -1, .quadhd_io_num = -1, .max_transfer_sz = 4096,
@@ -90,6 +91,7 @@ void app_main(void)
         gpio_set_direction(PIN_SD_CS, GPIO_MODE_OUTPUT);
         gpio_set_level(PIN_SD_CS, 1);
     }
+    if (card) ESP_LOGI(TAG, "SD mounted");
     QueueHandle_t queue = xQueueCreate(2, sizeof(x4_key_t));
     ESP_ERROR_CHECK(queue ? ESP_OK : ESP_ERR_NO_MEM);
     ESP_ERROR_CHECK(x4_start_input(queue));
@@ -98,6 +100,7 @@ void app_main(void)
     if (reader_ready) {
         folioink_x4_init(page, card != NULL);
         display = x4_panel_draw(page);
+        if (display == ESP_OK) ESP_LOGI(TAG, "first frame ready");
     }
     if (display != ESP_OK) {
         ESP_LOGE(TAG, "display startup stopped: %s", esp_err_to_name(display));
@@ -105,6 +108,7 @@ void app_main(void)
     for (;;) {
         x4_key_t key;
         if (xQueueReceive(queue, &key, portMAX_DELAY) != pdTRUE) continue;
+        ESP_LOGI(TAG, "key %u", (unsigned)key);
         if (key == KEY_SLEEP) {
             sleep_reader(reader_ready, display == ESP_OK);
         } else if (display == ESP_OK) {

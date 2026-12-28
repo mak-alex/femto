@@ -21,6 +21,7 @@
 #define X4_SPI SPI2_HOST
 #define X4_MOUNT "/sdcard"
 
+uint16_t x4_battery_mv(void);
 esp_err_t x4_start_input(QueueHandle_t queue);
 esp_err_t x4_panel_start(void);
 esp_err_t x4_panel_draw(const uint8_t *page);

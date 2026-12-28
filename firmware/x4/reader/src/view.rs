@@ -1,9 +1,8 @@
 use crate::graphics::{BODY, CAPTION, Canvas, Frame, TITLE, UI};
-use crate::pages::line;
-use crate::{Action, LANGUAGE, PER_SCREEN, Reader, Screen};
+use crate::{Action, LANGUAGE, Reader, SECTIONS, Screen, Theme};
 
 impl Reader {
-    fn t(&self, en: &'static str, ru: &'static str, kk: &'static str) -> &'static str {
+    pub(super) fn t(&self, en: &'static str, ru: &'static str, kk: &'static str) -> &'static str {
         [en, ru, kk][self.language]
     }
     fn library(&self) -> &'static str {
@@ -12,11 +11,19 @@ impl Reader {
     fn menu_title(&self) -> &'static str {
         self.t("Menu", "Меню", "Мәзір")
     }
-    fn ok(&self) -> &'static str {
-        self.t("OK", "ОК", "ОК")
+    pub(super) fn ok(&self) -> &'static str {
+        if self.bindings & 8 == 0 {
+            "OK"
+        } else {
+            self.t("Back", "Назад", "Артқа")
+        }
     }
-    fn back(&self) -> &'static str {
-        self.t("Back", "Назад", "Артқа")
+    pub(super) fn back(&self) -> &'static str {
+        if self.bindings & 8 == 0 {
+            self.t("Back", "Назад", "Артқа")
+        } else {
+            "OK"
+        }
     }
     fn failed(&self) -> &'static str {
         self.t(
@@ -26,13 +33,23 @@ impl Reader {
         )
     }
 
-    pub(super) fn render(&self, frame: &mut Frame) {
+    pub(super) fn render(&mut self, frame: &mut Frame) {
+        self.cache_cover();
         let mut d = Canvas(frame);
         d.clear();
         match self.screen {
             Screen::Reading => self.reading(&mut d),
-            Screen::Shelf => self.shelf(&mut d),
-            Screen::ShelfMenu | Screen::BookMenu => self.options(&mut d),
+            Screen::Home | Screen::Shelf => self.shelf(&mut d),
+            Screen::ShelfMenu | Screen::BookMenu | Screen::Sections | Screen::Controls => {
+                self.options(&mut d)
+            }
+            Screen::Game => {
+                self.game.draw(&mut d, self.language, self.bindings);
+                if self.settings_failed {
+                    d.rect(0, 725, 480, 40, true);
+                    d.center(753, CAPTION, self.failed());
+                }
+            }
             Screen::Invalid => {
                 d.brand(LANGUAGE[self.language]);
                 d.center(
@@ -56,15 +73,44 @@ impl Reader {
         }
     }
 
-    fn render_count(&self, d: &mut Canvas<'_>) {
-        let slash = if self.count() < 10 { 432 } else { 421 };
-        d.number(slash - 8, 104, self.selected + 1, false);
-        d.text(slash, 104, CAPTION, "/", false);
-        d.number(458, 104, self.count(), false);
-    }
-
     fn shelf(&self, d: &mut Canvas<'_>) {
-        d.brand(LANGUAGE[self.language]);
+        d.brand(if self.battery == 0 {
+            LANGUAGE[self.language]
+        } else {
+            ""
+        });
+        if self.battery > 0 {
+            let mv = self.battery as usize;
+            let digits = [
+                b'0' + (mv / 1000) as u8,
+                b'.',
+                b'0' + ((mv / 100) % 10) as u8,
+                b'0' + ((mv / 10) % 10) as u8,
+                b' ',
+                b'V',
+            ];
+            d.right(
+                402,
+                45,
+                UI,
+                core::str::from_utf8(&digits).unwrap_or(""),
+                false,
+            );
+            d.rect(414, 25, 39, 23, false);
+            d.rect(416, 27, 35, 19, true);
+            d.rect(453, 31, 4, 11, false);
+            d.rect(
+                419,
+                30,
+                29 * mv.saturating_sub(3300).min(900) / 900,
+                13,
+                false,
+            );
+        }
+        if self.screen == Screen::Home && self.theme == Theme::Reading && self.count() > 0 {
+            self.reading_home(d);
+            return;
+        }
         d.text(20, 108, TITLE, self.library(), false);
         if self.count() == 0 {
             if self.scanned {
@@ -116,33 +162,31 @@ impl Reader {
                 d.rule(736);
             }
         } else {
-            self.render_count(d);
-            let first = self.selected / PER_SCREEN * PER_SCREEN;
-            for i in first..(first + PER_SCREEN).min(self.count()) {
-                let y = 127 + 86 * (i - first);
-                let selected = self.selected == i;
-                if selected {
-                    d.focus(y + 2, 82);
-                } else if i + 1 != self.selected {
-                    d.rule(y + 85);
-                }
-                d.number(50, y + 49, i + 1, false);
-                let title = self.books.title(i);
-                let (first_line, used) = line(title, UI, 366);
-                let rest = title[used..].trim_start();
-                if rest.is_empty() {
-                    d.text(68, y + 51, UI, first_line, false);
-                } else {
-                    d.text(68, y + 36, UI, first_line, false);
-                    d.clipped(68, y + 65, UI, rest, 366, false);
-                }
-                if selected {
-                    d.text(441, y + 50, UI, "›", false);
-                }
-            }
-            d.hint(20, self.ok(), self.t("Read", "Читать", "Оқу"));
+            self.list(d);
+            return;
         }
-        d.hint(258, self.back(), self.menu_title());
+        if self.screen == Screen::Home {
+            d.rule(503);
+            d.text(31, 557, UI, self.back(), false);
+            d.right(
+                448,
+                557,
+                UI,
+                self.t("Sections › Games", "Разделы › Игры", "Бөлімдер › Ойындар"),
+                false,
+            );
+            d.text(31, 614, UI, self.t("Power", "Питание", "Қуат"), false);
+            d.right(
+                448,
+                614,
+                UI,
+                self.t("Settings", "Настройки", "Баптаулар"),
+                false,
+            );
+            d.hint(245, self.back(), self.t("Sections", "Разделы", "Бөлімдер"));
+        } else {
+            d.hint(245, self.back(), self.t("Return", "Вернуться", "Оралу"));
+        }
     }
 
     fn reading(&self, d: &mut Canvas<'_>) {
@@ -183,10 +227,83 @@ impl Reader {
 
     fn options(&self, d: &mut Canvas<'_>) {
         d.brand(LANGUAGE[self.language]);
-        d.text(20, 112, TITLE, self.menu_title(), false);
-        for (i, &action) in self.menu().iter().enumerate() {
+        let heading = match self.screen {
+            Screen::Sections => self.t("Sections", "Разделы", "Бөлімдер"),
+            Screen::ShelfMenu => self.t("Settings", "Настройки", "Баптаулар"),
+            Screen::Controls => self.t("Buttons", "Кнопки", "Түймелер"),
+            _ => self.menu_title(),
+        };
+        d.text(20, 112, TITLE, heading, false);
+        let section = |action| match action {
+            Action::Games => self.t("Games", "Игры", "Ойындар"),
+            Action::Library => self.t("All books", "Все книги", "Барлық кітап"),
+            Action::Settings => self.t("Settings", "Настройки", "Баптаулар"),
+            _ => self.t("Refresh", "Обновить", "Жаңарту"),
+        };
+        let direction = |mask| {
+            if self.bindings & mask == 0 {
+                self.t("Normal", "Обычно", "Қалыпты")
+            } else {
+                self.t("Reversed", "Наоборот", "Кері")
+            }
+        };
+        for i in 0..self.menu().len() {
+            let action = self.action(i);
             let focused = i == self.option;
             let (label, value) = match action {
+                Action::Games | Action::Library | Action::Settings => (section(action), "›"),
+                Action::Theme => (
+                    self.t("Home", "Главная", "Басты бет"),
+                    match self.theme {
+                        Theme::Reading => self.t("Now reading", "Сейчас читаю", "Оқып жатырмын"),
+                        Theme::Shelf => self.t("Shelf", "Полка", "Сөре"),
+                        Theme::Classic => self.t("Classic", "Классика", "Классика"),
+                    },
+                ),
+                Action::Cover => (
+                    self.t("Cover", "Обложка", "Мұқаба"),
+                    if self.cover {
+                        self.t("On", "Вкл.", "Қосулы")
+                    } else {
+                        self.t("Off", "Выкл.", "Өшірулі")
+                    },
+                ),
+                Action::TitleLength => (
+                    self.t("Titles", "Названия", "Атаулар"),
+                    if self.long_titles {
+                        self.t("Detailed", "Подробно", "Толық")
+                    } else {
+                        self.t("Compact", "Кратко", "Қысқа")
+                    },
+                ),
+                Action::Controls => (self.t("Buttons", "Кнопки", "Түймелер"), "›"),
+                Action::Priority => (
+                    self.t("First section", "Первый пункт", "Бірінші бөлім"),
+                    section(SECTIONS[self.priority]),
+                ),
+                Action::SwapGroups => (
+                    self.t("Select row", "Выбор строки", "Жол таңдау"),
+                    if self.bindings & 1 == 0 {
+                        self.t("Arrows", "Стрелки", "Көрсеткілер")
+                    } else {
+                        self.t("Side keys", "Боковые", "Бүйірдегі")
+                    },
+                ),
+                Action::FrontDirection => {
+                    (self.t("Arrows", "Стрелки", "Көрсеткілер"), direction(2))
+                }
+                Action::SideDirection => {
+                    (self.t("Side keys", "Боковые", "Бүйірдегі"), direction(4))
+                }
+                Action::ConfirmKey => (self.t("Confirm", "Подтвердить", "Растау"), self.ok()),
+                Action::ResetKeys => (
+                    self.t(
+                        "Reset buttons",
+                        "Сбросить кнопки",
+                        "Түймелерді қалпына келтіру",
+                    ),
+                    "",
+                ),
                 Action::Size => (
                     self.t("Text size", "Размер текста", "Мәтін өлшемі"),
                     ["20 px", "24 px", "30 px"][self.size],
@@ -230,12 +347,29 @@ impl Reader {
             } else if i + 1 != self.option {
                 d.rule(y + 71);
             }
-            d.text(34, y + 44, UI, label, false);
+            d.clipped(
+                34,
+                y + 44,
+                UI,
+                label,
+                399usize.saturating_sub(UI.width(value)),
+                false,
+            );
             d.right(447, y + 44, UI, value, false);
         }
         if self.settings_failed {
-            d.center(637, CAPTION, self.failed());
-        } else {
+            d.center(730, CAPTION, self.failed());
+        } else if self.screen == Screen::Controls {
+            d.center(
+                572,
+                CAPTION,
+                self.t(
+                    "Power resets all buttons.",
+                    "Кнопка питания сбросит раскладку.",
+                    "Қуат түймесі баптауды қалпына келтіреді.",
+                ),
+            );
+        } else if self.screen == Screen::BookMenu {
             d.center(
                 615,
                 CAPTION,
@@ -248,7 +382,19 @@ impl Reader {
             );
         }
         d.rule(736);
-        let ok = if matches!(self.menu()[self.option], Action::Size | Action::Language) {
+        let ok = if matches!(
+            self.action(self.option),
+            Action::Size
+                | Action::Language
+                | Action::Theme
+                | Action::Cover
+                | Action::TitleLength
+                | Action::SwapGroups
+                | Action::FrontDirection
+                | Action::SideDirection
+                | Action::ConfirmKey
+                | Action::Priority
+        ) {
             self.t("Change", "Изменить", "Өзгерту")
         } else {
             self.t("Select", "Выбрать", "Таңдау")
@@ -259,7 +405,7 @@ impl Reader {
 }
 
 impl Canvas<'_> {
-    fn hint(&mut self, x: usize, key: &str, action: &str) {
+    pub(super) fn hint(&mut self, x: usize, key: &str, action: &str) {
         let width = CAPTION.width(key) + 16;
         self.rect(x, 758, width, 29, false);
         self.rect(x + 1, 759, width - 2, 27, true);

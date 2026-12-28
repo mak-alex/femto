@@ -214,6 +214,44 @@ impl Books {
         &name[..name.len() - 4]
     }
 
+    // Shelf order can change when the card is refreshed. These lightweight
+    // references are only for presentation. Reading positions still use the
+    // stronger identity (name + size + header) checked when a book is opened.
+    pub fn file_key(&self, index: usize) -> u64 {
+        self.entries[..self.count]
+            .get(index)
+            .map_or(0, |entry| hash(FNV_OFFSET, self.name(*entry).as_bytes()))
+    }
+
+    pub fn format(&self, index: usize) -> &'static str {
+        match self.entries[..self.count].get(index) {
+            Some(entry) if extension(self.name(*entry), ".fb2") => "FB2",
+            Some(_) => "TXT",
+            None => "",
+        }
+    }
+
+    /// Optional fixed-size PBM sidecar. Reject comments, dynamic dimensions,
+    /// trailing bytes and short reads. No allocation and no FB2 image decoding.
+    pub fn cover(&self, index: usize, pixels: &mut [u8; 768]) -> Option<()> {
+        const HEADER: &[u8; 9] = b"P4\n64 96\n";
+        if index >= self.count {
+            return None;
+        }
+        let mut path = self.root.with("/books/")?;
+        path.push(self.title(index))?;
+        path.push(".pbm")?;
+        let mut file = File::open(&path, false)?;
+        if file.size()? as usize != HEADER.len() + pixels.len() || !file.seek(0) {
+            return None;
+        }
+        let mut header = [0; 9];
+        (file.fill(&mut header) == header.len()
+            && &header == HEADER
+            && file.fill(pixels) == pixels.len())
+        .then_some(())
+    }
+
     pub fn open(&mut self, index: usize) -> bool {
         self.close();
         let Some(entry) = self.entries[..self.count].get(index) else {
@@ -395,7 +433,65 @@ impl Books {
                 .and_then(|p| File::open(&p, true))
                 .is_some_and(|file| file.store(bytes))
     }
+    // The built-in X4 campaign owns two fixed records, separate from book
+    // progress, imported modules and FolioInk's .saves directory.
+    fn game_record(&self) -> (u32, [u8; 48]) {
+        let mut latest = (0, [0; 48]);
+        for (slot, name) in GAME_SLOTS.iter().enumerate() {
+            let Some(mut file) = self.root.with(name).and_then(|p| File::open(&p, false)) else {
+                continue;
+            };
+            let mut raw = [0; 64];
+            if file.size() != Some(64)
+                || !file.seek(0)
+                || file.fill(&mut raw) != 64
+                || &raw[..4] != b"X4G1"
+                || raw[56..] != hash(FNV_OFFSET, &raw[..56]).to_le_bytes()
+            {
+                continue;
+            }
+            let generation = word(&raw[4..]);
+            if generation > latest.0 && generation as usize & 1 == slot {
+                latest.0 = generation;
+                latest.1.copy_from_slice(&raw[8..56]);
+            }
+        }
+        latest
+    }
+
+    pub(crate) fn load_game(&self) -> Option<[u8; 48]> {
+        if !self.ready {
+            return None;
+        }
+        let (generation, state) = self.game_record();
+        (generation != 0).then_some(state)
+    }
+
+    pub(crate) fn save_game(&self, state: &[u8; 48]) -> bool {
+        if !self.ready {
+            return false;
+        }
+        let (old, current) = self.game_record();
+        if old != 0 && &current == state {
+            return true;
+        }
+        let Some(generation) = old.checked_add(1) else {
+            return false;
+        };
+        let mut raw = [0; 64];
+        raw[..4].copy_from_slice(b"X4G1");
+        raw[4..8].copy_from_slice(&generation.to_le_bytes());
+        raw[8..56].copy_from_slice(state);
+        let checksum = hash(FNV_OFFSET, &raw[..56]);
+        raw[56..].copy_from_slice(&checksum.to_le_bytes());
+        self.root
+            .with(GAME_SLOTS[generation as usize & 1])
+            .and_then(|p| File::open(&p, true))
+            .is_some_and(|file| file.store(&raw))
+    }
 }
+
+const GAME_SLOTS: [&str; 2] = ["/progress/x4-viy-1.a", "/progress/x4-viy-1.b"];
 
 fn word(data: &[u8]) -> u32 {
     u32::from_le_bytes([data[0], data[1], data[2], data[3]])
@@ -408,7 +504,7 @@ fn extension(name: &str, suffix: &str) -> bool {
 }
 
 // Non-cryptographic file fingerprint and torn-write detector.
-fn hash(start: u64, data: &[u8]) -> u64 {
+pub(super) fn hash(start: u64, data: &[u8]) -> u64 {
     data.iter()
         .fold(start, |h, &b| (h ^ b as u64).wrapping_mul(0x100000001b3))
 }

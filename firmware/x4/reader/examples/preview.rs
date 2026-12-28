@@ -77,18 +77,71 @@ fn main() -> io::Result<()> {
             capture(&out, "en", "missing-card", &f)?;
         }
         r.init(&mut f, true);
-        r.key(&mut f, 6);
+        r.key(&mut f, 7);
         r.key(&mut f, 2);
         for _ in 0..locale {
             r.key(&mut f, 5);
         }
         r.key(&mut f, 6);
         capture(&out, sample.lang, "empty", &f)?;
-        for title in sample.books {
-            fs::write(books.join(format!("{title}.txt")), sample.chapter.repeat(8))?;
+        // Fictional demo metadata belongs to these temporary files only.
+        let names = [
+            [
+                "A. Lake",
+                "E. Parker",
+                "J. West",
+                "L. Woods",
+                "N. Martin",
+                "R. Moore",
+                "S. Dawn",
+            ],
+            [
+                "Анна Озёрная",
+                "Вера Северина",
+                "Данил Ветров",
+                "Елена Весна",
+                "Иван Речкин",
+                "Мира Зимняя",
+                "Юрий Соснов",
+            ],
+            [
+                "А. Таң",
+                "Б. Жаз",
+                "Д. Жол",
+                "Е. Көл",
+                "Ж. Тау",
+                "К. Дала",
+                "М. Аспан",
+            ],
+        ];
+        for (name, title) in names[locale].iter().zip(sample.books) {
+            fs::write(
+                books.join(format!("{name} — {title}.txt")),
+                sample.chapter.repeat(8),
+            )?;
         }
         r.key(&mut f, 5);
-        capture(&out, sample.lang, "library", &f)?;
+        // Show genuine, different reading positions from this synthetic card.
+        for key in [
+            2, 5, 2, 2, 5, 4, 4, 6, 1, 5, 4, 6, 1, 5, 4, 4, 4, 6, 6, 1, 1, 1,
+        ] {
+            r.key(&mut f, key);
+        }
+        capture(&out, sample.lang, "home", &f)?;
+        for (name, keys) in [
+            ("sections", &[6][..]),
+            ("game", &[5]),
+            ("settings", &[6, 6, 7]),
+            ("buttons", &[2, 2, 2, 2, 2, 5]),
+            ("cover", &[6, 1, 1, 5, 6]),
+            ("shelf", &[7, 2, 2, 5, 6]),
+            ("library", &[7, 2, 2, 5, 6]),
+        ] {
+            for &key in keys {
+                r.key(&mut f, key);
+            }
+            capture(&out, sample.lang, name, &f)?;
+        }
         for key in [5, 5, 2, 2, 5] {
             r.key(&mut f, key);
         }

@@ -2,12 +2,17 @@
 //! The ESP-IDF board task owns the framebuffer and calls the ABI serially.
 #![cfg_attr(target_os = "none", no_std)]
 mod books;
+mod dashboard;
+mod games;
 mod graphics;
+mod home;
 mod pages;
 mod view;
 
 use books::Books;
+use games::Game;
 pub use graphics::{FRAME_SIZE, Frame, HEIGHT, WIDTH};
+use home::{Recent, Theme, step};
 use pages::Page;
 
 const PER_SCREEN: usize = 7;
@@ -15,7 +20,11 @@ const LANGUAGE: [&str; 3] = ["English", "Русский", "Қазақша"];
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Screen {
+    Home,
     Shelf,
+    Sections,
+    Controls,
+    Game,
     Reading,
     ShelfMenu,
     BookMenu,
@@ -23,6 +32,19 @@ enum Screen {
 }
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Action {
+    Games,
+    Library,
+    Settings,
+    Theme,
+    Cover,
+    TitleLength,
+    Controls,
+    SwapGroups,
+    FrontDirection,
+    SideDirection,
+    ConfirmKey,
+    ResetKeys,
+    Priority,
     Size,
     Language,
     Refresh,
@@ -32,7 +54,29 @@ enum Action {
     Shelf,
 }
 
-const SHELF_MENU: &[Action] = &[Action::Size, Action::Language, Action::Refresh];
+const SECTIONS: &[Action] = &[
+    Action::Games,
+    Action::Library,
+    Action::Settings,
+    Action::Refresh,
+];
+const SHELF_MENU: &[Action] = &[
+    Action::Size,
+    Action::Language,
+    Action::Theme,
+    Action::Cover,
+    Action::TitleLength,
+    Action::Controls,
+    Action::Priority,
+    Action::Refresh,
+];
+const CONTROLS: &[Action] = &[
+    Action::SwapGroups,
+    Action::FrontDirection,
+    Action::SideDirection,
+    Action::ConfirmKey,
+    Action::ResetKeys,
+];
 const BOOK_MENU: &[Action] = &[
     Action::Size,
     Action::Language,
@@ -53,6 +97,22 @@ pub struct Reader {
     books: Books,
     page: Page,
     screen: Screen,
+    reading_parent: Screen,
+    shelf_parent: Screen,
+    settings_parent: Screen,
+    home_row: usize,
+    preferred: Option<usize>,
+    theme: Theme,
+    cover: bool,
+    cover_id: Option<u64>,
+    cover_present: bool,
+    cover_data: [u8; 768],
+    long_titles: bool,
+    bindings: u8,
+    priority: usize,
+    battery: u16,
+    recent: [Recent; 3],
+    game: Game,
     selected: usize,
     option: usize,
     size: usize,
@@ -74,7 +134,23 @@ impl Reader {
         Self {
             books: Books::new(),
             page: Page::new(),
-            screen: Screen::Shelf,
+            screen: Screen::Home,
+            reading_parent: Screen::Home,
+            shelf_parent: Screen::Home,
+            settings_parent: Screen::Home,
+            home_row: 0,
+            preferred: None,
+            theme: Theme::Reading,
+            cover: false,
+            cover_id: None,
+            cover_present: false,
+            cover_data: [0; 768],
+            long_titles: true,
+            bindings: 0,
+            priority: 0,
+            battery: 0,
+            recent: [Recent { id: 0, percent: 0 }; 3],
+            game: Game::new(),
             selected: 0,
             option: 0,
             size: 1,
@@ -94,54 +170,85 @@ impl Reader {
 
     pub fn init(&mut self, frame: &mut Frame, sd_ready: bool) {
         self.mounted = sd_ready;
-        self.screen = Screen::Shelf;
+        self.screen = Screen::Home;
         self.selected = 0;
+        self.home_row = 0;
+        self.preferred = None;
         self.settings_failed = false;
         self.progress_failed = false;
-        self.language = 0;
-        self.size = 1;
-        self.scan();
-        let mut settings = [0; 8];
+        self.game = Game::new();
+        self.scanned = sd_ready && self.books.scan();
+        self.cover_id = None;
+        self.load_settings();
         if self.scanned
-            && self.books.read_settings(&mut settings) == settings.len()
-            && &settings[..4] == b"FIX1"
-            && settings[4] < 3
-            && settings[5] < 3
-            && settings[6] == !settings[4]
-            && settings[7] == !settings[5]
+            && let Some(data) = self.books.load_game()
         {
-            self.size = settings[4] as usize;
-            self.language = settings[5] as usize;
+            self.game.restore(&data);
         }
         self.render(frame);
     }
 
     fn scan(&mut self) {
+        let selected = self.books.file_key(self.selected);
         self.scanned = self.mounted && self.books.scan();
-        self.selected = self.selected.min(self.count().saturating_sub(1));
+        self.selected = self.find(selected).unwrap_or(0);
+        self.preferred = None;
+        self.cover_id = None;
+        self.prune();
     }
 
     fn count(&self) -> usize {
         if self.scanned { self.books.len() } else { 0 }
     }
 
-    fn settings(&mut self) {
-        let size = self.size as u8;
-        let lang = self.language as u8;
-        self.settings_failed = !self.scanned
-            || !self
-                .books
-                .save_settings(&[b'F', b'I', b'X', b'1', size, lang, !size, !lang]);
+    fn action(&self, option: usize) -> Action {
+        let index = if self.screen == Screen::Sections {
+            match option {
+                0 => self.priority,
+                n if n <= self.priority => n - 1,
+                n => n,
+            }
+        } else {
+            option
+        };
+        self.menu()[index]
+    }
+
+    fn return_to(&mut self, target: Screen, item: Action) {
+        self.screen = target;
+        self.option = if target == Screen::Sections {
+            (0..SECTIONS.len())
+                .find(|&i| self.action(i) == item)
+                .unwrap_or(0)
+        } else {
+            0
+        };
     }
 
     fn menu(&self) -> &'static [Action] {
-        if self.screen == Screen::ShelfMenu {
-            SHELF_MENU
-        } else if self.books.bookmark().is_none() {
-            NO_MARK
-        } else {
-            BOOK_MENU
+        match self.screen {
+            Screen::Sections => SECTIONS,
+            Screen::ShelfMenu => SHELF_MENU,
+            Screen::Controls => CONTROLS,
+            _ if self.books.bookmark().is_none() => NO_MARK,
+            _ => BOOK_MENU,
         }
+    }
+
+    fn show(&mut self, target: Screen, option: usize) {
+        self.screen = target;
+        self.option = option;
+    }
+
+    fn show_settings(&mut self) {
+        self.settings_parent = self.screen;
+        self.show(Screen::ShelfMenu, 0);
+    }
+
+    fn show_library(&mut self) {
+        self.shelf_parent = self.screen;
+        self.preferred = None;
+        self.show(Screen::Shelf, 0);
     }
 
     fn open(&mut self) {
@@ -149,6 +256,14 @@ impl Reader {
             self.scan();
             return;
         }
+        if self.screen == Screen::Home && self.theme == Theme::Reading {
+            if self.home_row == self.home_books() {
+                self.show_library();
+                return;
+            }
+            self.selected = self.find(self.recent[self.home_row].id).unwrap_or(0);
+        }
+        self.reading_parent = self.screen;
         if !self.books.open(self.selected) {
             self.screen = Screen::Invalid;
             return;
@@ -156,6 +271,15 @@ impl Reader {
         let pos = self.books.saved_position();
         self.progress_failed = false;
         self.jump(pos);
+        if self.screen == Screen::Reading {
+            self.remember();
+            self.settings();
+            if self.reading_parent == Screen::Home && self.theme == Theme::Reading {
+                self.home_row = 0;
+            } else if self.reading_parent == Screen::Shelf && self.shelf_parent == Screen::Home {
+                self.home_row = self.home_books();
+            }
+        }
     }
 
     fn jump(&mut self, pos: u32) {
@@ -168,23 +292,70 @@ impl Reader {
 
     fn leave_book(&mut self) {
         self.books.close();
-        self.screen = Screen::Shelf;
+        self.screen = self.reading_parent;
+        self.settings();
     }
 
     /// Release the SD file before the ESP-IDF task unmounts its filesystem.
     /// Page turns and bookmarks have already completed their synchronous writes.
     pub fn suspend(&mut self) {
-        self.leave_book();
+        self.books.close();
+        if self.scanned {
+            self.settings();
+        }
+        self.screen = Screen::Home;
         self.mounted = false;
         self.scanned = false;
     }
 
     fn persist(&mut self, mark: Option<u32>) {
         self.progress_failed = !self.books.save(self.page.start, mark);
+        if !self.progress_failed {
+            self.remember();
+        }
     }
 
     fn choose(&mut self) {
-        match self.menu()[self.option] {
+        match self.action(self.option) {
+            Action::Priority => {
+                self.priority = (self.priority + 1) % SECTIONS.len();
+                self.settings();
+            }
+            Action::Games => self.show(Screen::Game, 0),
+            Action::Library => self.show_library(),
+            Action::Settings => self.show_settings(),
+            Action::Theme => {
+                self.theme = match self.theme {
+                    Theme::Reading => Theme::Shelf,
+                    Theme::Shelf => Theme::Classic,
+                    Theme::Classic => Theme::Reading,
+                };
+                self.home_row = 0;
+                self.preferred = None;
+                self.selected = self.current();
+                self.settings();
+            }
+            Action::Cover => {
+                self.cover = !self.cover;
+                self.cover_id = None;
+                self.settings();
+            }
+            Action::TitleLength => {
+                self.long_titles = !self.long_titles;
+                self.settings();
+            }
+            Action::Controls => self.show(Screen::Controls, 0),
+            Action::SwapGroups
+            | Action::FrontDirection
+            | Action::SideDirection
+            | Action::ConfirmKey => {
+                self.bindings ^= 1 << self.option;
+                self.settings();
+            }
+            Action::ResetKeys => {
+                self.bindings = 0;
+                self.settings();
+            }
             Action::Size => {
                 self.size = (self.size + 1) % 3;
                 self.settings();
@@ -203,7 +374,7 @@ impl Reader {
             }
             Action::Refresh => {
                 self.scan();
-                self.screen = Screen::Shelf;
+                self.screen = Screen::Home;
             }
             Action::Bookmark => {
                 let mark =
@@ -232,24 +403,28 @@ impl Reader {
         if !(1..=7).contains(&key) {
             return;
         }
+        let key = self.mapped(key);
         let forward = key == 2 || key == 4;
         match self.screen {
-            Screen::Shelf => match key {
-                1..=4 => {
-                    let delta = if key <= 2 { 1 } else { PER_SCREEN };
-                    let last = self.count().saturating_sub(1);
-                    self.selected = if forward {
-                        (self.selected + delta).min(last)
-                    } else {
-                        self.selected.saturating_sub(delta)
-                    };
-                }
+            Screen::Home | Screen::Shelf => match key {
+                1..=4 if self.count() > 0 => self.move_focus(key),
                 5 => self.open(),
-                _ => {
-                    self.screen = Screen::ShelfMenu;
-                    self.option = 0;
-                }
+                6 if self.screen == Screen::Home => self.show(Screen::Sections, 0),
+                6 => self.return_to(self.shelf_parent, Action::Library),
+                7 => self.show_settings(),
+                _ => {}
             },
+            Screen::Game => {
+                let previous = self.game.encode();
+                let exit = key == 7 || self.game.input(key);
+                let state = self.game.encode();
+                if previous != state {
+                    self.settings_failed = !self.scanned || !self.books.save_game(&state);
+                }
+                if exit {
+                    self.return_to(Screen::Sections, Action::Games);
+                }
+            }
             Screen::Reading => match key {
                 1..=4 => {
                     if self
@@ -268,19 +443,22 @@ impl Reader {
                     self.option = 0;
                 }
             },
-            Screen::BookMenu | Screen::ShelfMenu => match key {
-                1..=4 => {
-                    let n = self.menu().len();
-                    self.option = (self.option + if forward { 1 } else { n - 1 }) % n;
-                }
+            Screen::BookMenu | Screen::ShelfMenu | Screen::Sections | Screen::Controls => match key
+            {
+                1..=4 => self.option = step(self.option, self.menu().len(), forward),
                 5 => self.choose(),
-                _ => {
-                    self.screen = if self.screen == Screen::BookMenu {
-                        Screen::Reading
-                    } else {
-                        Screen::Shelf
+                _ => match self.screen {
+                    Screen::BookMenu => self.show(Screen::Reading, 0),
+                    Screen::ShelfMenu => self.return_to(self.settings_parent, Action::Settings),
+                    Screen::Controls => {
+                        if key == 7 {
+                            self.bindings = 0;
+                            self.settings();
+                        }
+                        self.show(Screen::ShelfMenu, 5);
                     }
-                }
+                    _ => self.show(Screen::Home, 0),
+                },
             },
             Screen::Invalid => self.leave_book(),
         }
@@ -292,6 +470,9 @@ impl Reader {
 mod board {
     use super::*;
     use core::ptr;
+    unsafe extern "C" {
+        fn x4_battery_mv() -> u16;
+    }
     static mut READER: Reader = Reader::new();
     static mut DISPLAY: *mut Frame = ptr::null_mut();
 
@@ -304,7 +485,9 @@ mod board {
         unsafe {
             DISPLAY = frame.cast();
             if let Some(display) = DISPLAY.as_mut() {
-                (&mut *ptr::addr_of_mut!(READER)).init(display, sd_ready);
+                let reader = &mut *ptr::addr_of_mut!(READER);
+                reader.battery = x4_battery_mv();
+                reader.init(display, sd_ready);
             }
         }
     }
@@ -316,7 +499,9 @@ mod board {
         // SAFETY: The display is never retained by safe Rust between calls.
         unsafe {
             if let Some(display) = DISPLAY.as_mut() {
-                (&mut *ptr::addr_of_mut!(READER)).key(display, key);
+                let reader = &mut *ptr::addr_of_mut!(READER);
+                reader.battery = x4_battery_mv();
+                reader.key(display, key);
             }
         }
     }

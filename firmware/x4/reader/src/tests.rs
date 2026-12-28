@@ -60,7 +60,8 @@ fn focus_and_render_survive_all_exit_keys_with_long_titles() {
     }
     let (mut r, mut f) = card.init();
     assert_eq!(r.count(), 11);
-    keys(&mut r, &mut f, &[4, 2, 2]);
+    // Power > Home > Shelf > Classic.
+    keys(&mut r, &mut f, &[7, 2, 2, 5, 5, 6, 4, 2, 2]);
     assert_eq!(r.selected, 9);
     let shelf = f;
     let middle = (127 + 2 * 86 + 42) * 60;
@@ -73,10 +74,10 @@ fn focus_and_render_survive_all_exit_keys_with_long_titles() {
         &[7, 7],
         &[5, 6],
         &[5, 5, 2, 6, 6],
-        &[5, 7, 3, 5],
+        &[5, 7, 4, 4, 4, 4, 5],
     ] {
         keys(&mut r, &mut f, route);
-        assert_eq!(r.screen, Screen::Shelf);
+        assert_eq!(r.screen, Screen::Home);
         assert_eq!(r.selected, 9);
         assert_eq!(f, shelf);
     }
@@ -86,9 +87,9 @@ fn focus_and_render_survive_all_exit_keys_with_long_titles() {
     keys(&mut r, &mut f, &[0, 8, 255]);
     assert_eq!(f, capture);
     keys(&mut r, &mut f, &[4, 4, 4]);
-    assert_eq!(r.selected, 10);
+    assert_eq!(r.selected, 8);
     keys(&mut r, &mut f, &[3, 3]);
-    assert_eq!(r.selected, 0);
+    assert_eq!(r.selected, 1);
 }
 
 #[test]
@@ -117,7 +118,7 @@ fn reading_bookmark_and_preferences_resume_after_restart() {
     assert_eq!(r.page.start, saved);
     keys(&mut r, &mut f, &[5, 2, 2, 5]);
     assert_eq!(r.books.bookmark(), None);
-    keys(&mut r, &mut f, &[5, 1, 1, 5]);
+    keys(&mut r, &mut f, &[5, 2, 2, 2, 5]);
     assert_eq!(r.page.start, 0);
     keys(&mut r, &mut f, &[6, 5]);
     assert_eq!(r.books.bookmark(), None);
@@ -174,9 +175,9 @@ fn errors_card_absence_rescan_and_invalid_settings() {
     assert_eq!(r.count(), 2);
     r.key(&mut f, 5);
     assert_eq!(r.screen, Screen::Invalid);
-    keys(&mut r, &mut f, &[6, 2, 5]);
+    keys(&mut r, &mut f, &[6, 2, 5, 2, 5]);
     assert_eq!(r.screen, Screen::Reading);
-    keys(&mut r, &mut f, &[6, 6, 3, 5]);
+    keys(&mut r, &mut f, &[6, 6, 6, 2, 2, 2, 5]);
     assert_eq!(r.selected, 1);
     fs::write(card.0.join("settings.bin"), b"FIX1\xff\xff\x00\x00").unwrap();
     r.init(&mut f, true);
@@ -227,5 +228,147 @@ fn all_menu_focus_rows_have_white_interiors() {
         assert_eq!(f[base + 1] & 0x0f, 0);
         r.key(&mut f, 4);
     }
-    assert_eq!(r.option, 0);
+    assert_eq!(r.option, BOOK_MENU.len() - 1);
+}
+
+#[test]
+fn home_library_and_sections_restore_focus_in_each_theme() {
+    let card = Card::new();
+    for i in 0..16 {
+        card.put(&format!("Author — Book {i:02}.txt"), novel());
+    }
+    let (mut r, mut f) = card.init();
+    assert_eq!(r.theme, Theme::Reading);
+    keys(&mut r, &mut f, &[1, 3, 4]);
+    assert_eq!(r.home_row, 0);
+    keys(&mut r, &mut f, &[2, 2, 2]);
+    assert_eq!(r.home_row, 1);
+    let home = f;
+    keys(&mut r, &mut f, &[6, 5]);
+    assert_eq!(r.screen, Screen::Game);
+    keys(&mut r, &mut f, &[6, 6]);
+    assert_eq!(f, home);
+    r.key(&mut f, 5);
+    assert_eq!(r.screen, Screen::Shelf);
+    keys(&mut r, &mut f, &[2, 2, 2, 2, 2, 4, 4]);
+    assert_eq!(r.selected, 15);
+    keys(&mut r, &mut f, &[4, 3]);
+    assert_eq!(r.selected, 12);
+    keys(&mut r, &mut f, &[3, 3]);
+    assert_eq!(r.selected, 5);
+    keys(&mut r, &mut f, &[5, 2, 6, 2, 5, 2, 6, 2, 5, 2, 6, 6]);
+    assert_eq!(r.home_row, 3);
+    assert_eq!(r.current(), 7);
+    assert_eq!(r.find(r.recent[1].id), Some(6));
+    assert_eq!(r.find(r.recent[2].id), Some(5));
+    for theme in [Theme::Shelf, Theme::Classic, Theme::Reading] {
+        keys(&mut r, &mut f, &[7, 2, 2, 5, 6, 2]);
+        assert_eq!(r.theme, theme);
+        let before = f;
+        keys(&mut r, &mut f, &[6, 2, 6]);
+        assert_eq!(r.screen, Screen::Home);
+        assert_eq!(f, before);
+    }
+    let (mut r, mut f) = card.init();
+    assert_eq!(r.current(), 7);
+    assert_eq!(r.home_books(), 3);
+    r.key(&mut f, 5);
+    assert!(r.page.start > 0);
+    keys(&mut r, &mut f, &[6, 2, 5]);
+    assert_eq!(r.selected, 6);
+    assert!(r.page.start > 0);
+}
+
+#[test]
+fn remapping_is_bijective_and_priority_and_preferences_survive_reboot() {
+    let card = Card::new();
+    card.put("Тұман.txt", novel());
+    let (mut r, mut f) = card.init();
+    for mask in 0..16 {
+        r.bindings = mask;
+        let mut keys = [1, 2, 3, 4, 5, 6, 7].map(|k| r.mapped(k));
+        assert_eq!(keys[6], 7);
+        keys.sort();
+        assert_eq!(keys, [1, 2, 3, 4, 5, 6, 7]);
+    }
+    r.bindings = 0;
+    keys(&mut r, &mut f, &[7, 2, 2, 5, 2, 5, 2, 5, 2, 2, 5, 1, 5]);
+    assert_eq!(r.screen, Screen::Controls);
+    keys(&mut r, &mut f, &[5, 4, 5, 4, 5, 3, 5, 5, 5]);
+    assert_eq!(r.bindings, 15);
+    drop(r);
+    let (mut r, mut f) = card.init();
+    assert_eq!(
+        (r.theme, r.cover, r.long_titles, r.bindings, r.priority),
+        (Theme::Shelf, true, false, 15, 1)
+    );
+    assert_eq!(r.mapped(1), 4);
+    assert_eq!(r.mapped(3), 2);
+    keys(&mut r, &mut f, &[5, 6]);
+    assert_eq!(r.screen, Screen::Shelf);
+    keys(&mut r, &mut f, &[5, 3, 6]);
+    assert_eq!(r.screen, Screen::Game);
+    keys(&mut r, &mut f, &[5, 5, 7, 3, 3, 3, 3, 3, 6, 7]);
+    assert_eq!(r.screen, Screen::ShelfMenu);
+    assert_eq!(r.bindings, 0);
+    drop(r);
+    assert_eq!(card.init().0.bindings, 0);
+}
+
+#[test]
+fn truncated_settings_and_removed_books_never_select_an_invalid_file() {
+    let card = Card::new();
+    card.put("A.txt", novel());
+    card.put("B.txt", novel());
+    let (mut r, mut f) = card.init();
+    keys(&mut r, &mut f, &[5, 6, 2, 5, 2, 5, 6]);
+    assert_eq!(r.current(), 1);
+    fs::remove_file(card.0.join("books/B.txt")).unwrap();
+    r.init(&mut f, true);
+    assert_eq!(r.current(), 0);
+    assert_eq!(r.home_books(), 1);
+    let file = card.0.join("settings.bin");
+    let bytes = fs::read(&file).unwrap();
+    for len in [0, 8, 47, 55] {
+        fs::write(&file, &bytes[..len]).unwrap();
+        r.init(&mut f, true);
+        assert_eq!(r.recent[0].id, 0);
+        assert_eq!(r.bindings, 0);
+    }
+}
+
+#[test]
+fn sidecar_cache_is_optional_and_reloaded_on_refresh() {
+    let card = Card::new();
+    card.put("Кітап.txt", novel());
+    let mut pbm = b"P4\n64 96\n".to_vec();
+    pbm.extend([0x80; 768]);
+    card.put("Кітап.pbm", pbm);
+    let (mut r, mut f) = card.init();
+    assert!(r.cover_id.is_none());
+    keys(&mut r, &mut f, &[7, 2, 2, 2, 5, 6]);
+    assert!(r.cover_present);
+    assert_eq!(f[119 * 60 + 4] & 0x60, 0);
+    fs::remove_file(card.0.join("books/Кітап.pbm")).unwrap();
+    keys(&mut r, &mut f, &[5, 4, 6]);
+    assert!(r.cover_present);
+    keys(&mut r, &mut f, &[6, 2, 2, 2, 5]);
+    assert!(!r.cover_present);
+}
+
+#[test]
+fn game_accessible_from_empty_card_and_without_card() {
+    let card = Card::new();
+    let (mut r, mut f) = card.init();
+    for mounted in [true, false] {
+        r.init(&mut f, mounted);
+        keys(&mut r, &mut f, &[6, 5]);
+        assert_eq!(r.screen, Screen::Game);
+        let cover = f;
+        r.key(&mut f, 5);
+        assert_ne!(f, cover);
+        assert_eq!(r.settings_failed, !mounted);
+        keys(&mut r, &mut f, &[6, 6, 6]);
+        assert_eq!(r.screen, Screen::Home);
+    }
 }
