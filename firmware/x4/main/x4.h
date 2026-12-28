@@ -25,8 +25,12 @@ uint16_t x4_battery_mv(void);
 esp_err_t x4_start_input(QueueHandle_t queue);
 void x4_enable_input(void);
 // First draw and recovery initialize the controller. Zero forces a clean
-// refresh even if the page is unchanged, N cleans on changed frame N.
-esp_err_t x4_panel_draw(const uint8_t *page, uint8_t interval);
+// refresh even if the page is unchanged. 1/5/10/15 clean on changed frame N.
+// Auto (255) cleans on a region's tenth change or after 15 fast frames.
+// next may render at most one extra in-memory frame without waiting for
+// input. The panel is shut down before returning to the main loop.
+esp_err_t x4_panel_draw(const uint8_t *page, uint8_t interval, bool fast,
+                        bool (*next)(void *), void *context);
 esp_err_t x4_panel_sleep(void);
 void folioink_books_first_frame(void);
 
@@ -34,5 +38,9 @@ void folioink_books_first_frame(void);
 // synchronous, serialized on app_main, with no input during a Rust call.
 extern void folioink_x4_init(uint8_t *frame, bool sd_ready);
 extern void folioink_x4_key(uint8_t key);
+extern bool folioink_x4_can_coalesce(void);
+extern bool folioink_x4_can_burst(void);
+extern bool folioink_x4_fast_mode(void);
+extern void folioink_x4_move_pair(uint8_t first, uint8_t second);
 extern uint8_t folioink_x4_refresh_interval(void);
 extern void folioink_x4_suspend(void);

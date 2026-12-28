@@ -17,7 +17,8 @@ unsafe extern "C" {
     fn folioink_books_report(counts: *const Stats);
     fn folioink_books_close_dir(dir: *mut c_void);
     fn folioink_books_open(path: *const c_char, create: bool) -> c_int;
-    fn folioink_books_seek(fd: c_int, offset: c_int, end: bool) -> c_int;
+    fn folioink_books_size(fd: c_int) -> c_int;
+    fn folioink_books_seek(fd: c_int, offset: c_int) -> bool;
     fn folioink_books_mkdir(path: *const c_char);
     fn read(fd: c_int, data: *mut c_void, size: usize) -> isize;
     fn write(fd: c_int, data: *const c_void, size: usize) -> isize;
@@ -104,13 +105,12 @@ impl File {
         unsafe { fsync(self.fd) == 0 }
     }
     pub fn size(&mut self) -> Option<u32> {
-        let n = unsafe { folioink_books_seek(self.fd, 0, true) };
+        let n = unsafe { folioink_books_size(self.fd) };
         u32::try_from(n).ok()
     }
 
     pub fn seek(&mut self, offset: u32) -> bool {
-        offset <= i32::MAX as u32
-            && unsafe { folioink_books_seek(self.fd, offset as i32, false) } == offset as i32
+        offset <= i32::MAX as u32 && unsafe { folioink_books_seek(self.fd, offset as i32) }
     }
 
     pub fn read(&mut self, out: &mut [u8]) -> usize {

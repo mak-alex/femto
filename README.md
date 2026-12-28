@@ -1,35 +1,53 @@
-# FolioInk for BOOX Picco and Xteink X4
+<div align="center">
+  <img src="site/logo.svg" width="116" height="116" alt="FolioInk logo">
+  <h1>FolioInk</h1>
+  <p><strong>English</strong> · <a href="README.ru.md">Русский</a> · <a href="README.kk.md">Қазақша</a></p>
+  <p><strong>Open-source firmware for BOOX Picco and Xteink X4</strong></p>
+  <p>Read EPUB and FB2 books from microSD or step into a turn-based mystery. On Picco, find the next book in a series on your home server and save it for the road.</p>
+  <p><a href="https://mak-alex.github.io/folioink/install/">Install&nbsp;over&nbsp;USB</a> · <a href="https://github.com/mak-alex/folioink/releases">Downloads</a> · <a href="#try-it-on-a-computer">Simulator</a> · <a href="CHANGELOG.md">What's&nbsp;new</a></p>
+  <p><a href="https://mak-alex.github.io/folioink/">Website</a> · <a href="https://github.com/mak-alex/folioink/wiki/EN-Home">Wiki</a> · <a href="docs/screenshots/README.md">Screenshots</a> · <a href="docs/development.md">Build&nbsp;guide</a></p>
+  <p><strong><a href="https://mak-alex.github.io/foliowake/">FolioWake&nbsp;for&nbsp;Picco</a></strong> · <a href="docs/foliowake.md#english">Connect&nbsp;your&nbsp;reader</a> · <a href="https://mak-alex.github.io/foliowake/#picco">Catalog&nbsp;and&nbsp;footnotes</a></p>
+</div>
 
-**English** · [Русский](README.ru.md) · [Қазақша](README.kk.md) · [Wiki](https://github.com/mak-alex/folioink/wiki/EN-Home) · **[Explore FolioInk](https://mak-alex.github.io/folioink/)** · [Download](https://github.com/mak-alex/folioink/releases/latest) · [Screenshots](docs/screenshots/README.md) · [Changelog](CHANGELOG.md) · [Build guide](docs/development.md)
+<p align="center">
+  <a href="docs/navigation.md#home-screen"><img src="site/screens/en/home.png" width="31%" alt="Resume a book on BOOX Picco"></a>
+  <a href="docs/navigation.md#browsing-the-library"><img src="site/screens/en/library.png" width="31%" alt="Browse by author on BOOX Picco"></a>
+  <a href="docs/usb-install.md#using-x4-preview"><img src="site/screens/en/x4.png" width="31%" alt="Recent books and button controls on Xteink X4"></a>
+</p>
 
-**[Install over USB](https://mak-alex.github.io/folioink/install/)** · [Backup and compatibility](docs/usb-install.md#english)
+<p align="center"><em>From the simulators · Picco Home and library · X4 Home</em></p>
 
-Choose **BOOX Picco** for stable 0.3.1. **X4 Preview** is an experimental build for the original seven-button ESP32-C3 reader with an SSD1677 display controller, a matching 16 MiB layout and two confirmed boot entries.
+## Choose your reader
 
-[Set up X4](docs/usb-install.md#using-x4-preview) to read EPUB, FB2, FB2.ZIP, FBZ, TXT and Picco OPUB (BFPE v3) directly from microSD. ZIP archives can contain one FB2. Adjust the refresh interval, choose a Home layout and remap buttons. Press **Back** on Home and select **Sections → Games** to play *Viy. The Third Toll*. The catalog, workshop and update instructions below apply to Picco.
-
-Read your own books, play a turn-based adventure and write the next one. FolioInk runs on the pocket-sized BOOX Picco and in a desktop simulator. Your library and game saves work offline without an account.
-
-> **[FolioInk 0.3.1](https://github.com/mak-alex/folioink/releases/tag/v0.3.1) + [FolioWake 0.3.10](https://github.com/mak-alex/foliowake/releases/tag/v0.3.10)** · [Explore the home server](https://mak-alex.github.io/foliowake/#picco) · [Connection guide](docs/foliowake.md#english)
->
-> Add folders or ZIP + INPX archives to [FolioWake](https://github.com/mak-alex/foliowake). On your home Wi-Fi, choose **OPDS catalogs → Add FolioWake** on Picco. Enter the server address, read as a guest without a password and tap a footnote to open it in place. [Pair over HTTPS](https://github.com/mak-alex/folioink/wiki/EN-FolioWake) to save EPUB, FB2 or TXT books for a trip.
->
-> **Already have an OPDS password?** Set up [My catalog](docs/foliowake.md#my-catalog) with the feed URL ending in `/opds/v2` or `/opds`, username `foliowake` and the catalog password. Use `admin` only in the NAS web interface.
->
-> HTTP sends books and passwords unencrypted. Use it only on a trusted network. Picco does not send positions, bookmarks or notes back to FolioWake.
-
-**Upgrading from 0.2.0 or earlier?** [Start with the SD card](#on-a-picco). FolioInk uses a new update address and a new folder for your data.
-
-The reader, keyboard, *Viy* and World Builder support English, Russian and Kazakh. The screenshots below are from the desktop simulator.
-
-| Resume reading | Browse by author | Play *Viy* | Translate a scene |
-| :---: | :---: | :---: | :---: |
-| [![Home with reading progress and shortcuts](site/screens/en/home.png)](docs/navigation.md#home-screen) | [![Books on the SD card](site/screens/en/library.png)](docs/navigation.md#browsing-the-library) | [![The captain’s yard in Viy](site/screens/en/viy.png)](docs/navigation.md#games) | [![Original passage and English translation](site/screens/en/translations.png)](docs/game-languages.md) |
+- **BOOX Picco · [Stable 0.3.1](https://github.com/mak-alex/folioink/releases/latest).** Browse by author, series or genre. Tap a footnote to read it in place. Play *Viy. The Black Book* or write your own adventure in World Builder.
+- **Xteink X4 · [Preview 1](https://github.com/mak-alex/folioink/releases/tag/x4-preview-1).** Read offline with physical buttons and play *Viy. The Third Toll*. This experimental build requires the original seven-button ESP32-C3 model with an SSD1677 display controller, a matching 16 MiB layout and two confirmed boot records.
 
 > [!WARNING]
-> **Experimental firmware.** Try the desktop simulator first. Installing FolioInk replaces the stock reading application. Check the partition layout and verify a full backup of your own Picco before writing anything. The [restore procedure](docs/install.md#returning-to-the-stock-firmware) remains unverified.
+> Installing FolioInk replaces the stock reading application. Try the [simulator](#try-it-on-a-computer) first. Check [compatibility and backups](docs/usb-install.md#english), verify two matching full reads of your device and back up the card separately. [Stock restoration](docs/install.md#returning-to-the-stock-firmware) remains unverified.
+
+**Upgrading Picco from 0.2.0 or earlier?** [Start with the SD card](#on-a-picco). FolioInk uses a new update address and a new folder for your data.
+
+### X4 Preview
+
+[Set up X4](docs/usb-install.md#using-x4-preview) to read EPUB, FB2, FB2.ZIP, FBZ, TXT and Picco OPUB (BFPE v3) directly from microSD. ZIP archives must contain one FB2. Adjust the refresh interval, choose a Home layout and remap buttons. Press **Back** on Home and select **Sections → Games** to play. The catalog, workshop and Wi-Fi update instructions below apply to Picco.
+
+**[X4 development build](firmware/x4/README.md#english) · Unreleased.** Moving through a list now sends smaller updates to the display. In **Settings → Display → Full refresh → Auto**, repeated changes in one area trigger a full refresh. The default stays at 10 changed frames.
+
+Under **Settings → Display → Speed**, choose **Normal** (default) or **Fast** independently of Auto. **Fast** speeds up repeated arrow presses in menus. Single page turns take about the same time in both modes. If faint traces remain, choose **Refresh now**.
+
+## Connect Picco to your home library
+
+[FolioInk 0.3.1](https://github.com/mak-alex/folioink/releases/tag/v0.3.1) + [FolioWake 0.3.10](https://github.com/mak-alex/foliowake/releases/tag/v0.3.10)
+
+Add folders or ZIP + INPX archives to [FolioWake](https://github.com/mak-alex/foliowake). On your home Wi-Fi, choose **OPDS catalogs → Add FolioWake** on Picco. Enter the server address to read as a guest without a password. [Pair over HTTPS](https://github.com/mak-alex/folioink/wiki/EN-FolioWake) to save EPUB, FB2 or TXT books for a trip.
+
+**Already have an OPDS password?** Set up [My catalog](docs/foliowake.md#my-catalog) with the feed URL ending in `/opds/v2` or `/opds`, username `foliowake` and the catalog password. Use `admin` only in the NAS web interface.
+
+HTTP sends books and passwords unencrypted. Use it only on a trusted network. Picco does not send positions, bookmarks or notes back to FolioWake.
 
 ## Try it on a computer
+
+The Picco simulator lets you read, play and write adventures offline without an account. The reader, keyboard, *Viy* and World Builder support English, Russian and Kazakh.
 
 From the repository root in a graphical session, use Rust stable via rustup, Bash and Python 3. The desktop editor uses `cargo +stable` in offline mode, so fetch the dependencies once while online.
 
@@ -66,6 +84,15 @@ See [simulator setup](docs/development.md#reader-and-simulator) for the Nix envi
 *Viy. The Black Book* is a single-player mystery inspired by Nikolai Gogol. Choose one of three roles, question witnesses, trade and fight by initiative. Clues and witnesses vary between runs. Time advances with your actions, so you can study the map or your notes without spending a turn. There are 20 endings.
 
 Open **Games → Workshop** to create a campaign or edit a copy of an FQST 3 game. Use **Hero → Game language** to change a game's language independently of the reader. Switch languages on the same turn when the module includes a translation. [Try the three-language version of Viy](https://github.com/mak-alex/folioink/wiki/EN-Games) with `./scripts/run-viy --language kk`.
+
+<details>
+<summary>Play Viy on Picco and translate a scene</summary>
+
+| Play *Viy* | Translate a scene |
+| :---: | :---: |
+| [![The captain’s yard in Viy](site/screens/en/viy.png)](docs/navigation.md#games) | [![Original passage and English translation](site/screens/en/translations.png)](docs/game-languages.md) |
+
+</details>
 
 [![World Builder with the original scene, its translation and the game preview](site/screens/en/workshop.png)](docs/world-builder.md)
 

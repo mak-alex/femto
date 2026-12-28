@@ -7,6 +7,7 @@
 #include "esp_timer.h"
 #include "esp_vfs_fat.h"
 #include "freertos/task.h"
+#include "navigation.h"
 #include "sdmmc_cmd.h"
 #ifdef FOLIOINK_X4_DEBUG
 #include "debug.h"
@@ -54,16 +55,17 @@ static esp_err_t mount_card(void)
     return err;
 }
 
-static bool show_page(int64_t action_start)
+static bool show_page(int64_t action_start, QueueHandle_t burst)
 {
     // Time the reader separately from the display. Neither the input queue
     // wait nor sleep time is part of an open/page turn.
     const int64_t draw_start = esp_timer_get_time();
     static bool first = true;
-    esp_err_t err = x4_panel_draw(page, folioink_x4_refresh_interval());
+    esp_err_t err = x4_panel_draw(page, folioink_x4_refresh_interval(), folioink_x4_fast_mode(),
+                                  burst ? x4_next_focus : NULL, burst);
     if (err != ESP_OK) {
         ESP_LOGW(TAG, "display: %s, retrying full frame", esp_err_to_name(err));
-        err = x4_panel_draw(page, 0);
+        err = x4_panel_draw(page, 0, false, NULL, NULL);
     }
     const int64_t draw_end = esp_timer_get_time();
     ESP_LOGI("x4-perf", "reader_ms=%u eink_ms=%u stack_min_bytes=%u heap_free_bytes=%u",
@@ -130,7 +132,7 @@ void app_main(void)
     ESP_ERROR_CHECK(x4_start_input(queue));
     int64_t action_start = esp_timer_get_time();
     folioink_x4_init(page, card != NULL);
-    bool display_ready = show_page(action_start);
+    bool display_ready = show_page(action_start, NULL);
     // Arm only after the initial frame. Even after a failed retry allow
     // Power and the recovery path below, without replaying startup presses.
     x4_enable_input();
@@ -140,18 +142,24 @@ void app_main(void)
 #endif
     for (;;) {
         x4_key_t key;
+        bool remote = false;
 #ifdef FOLIOINK_X4_DEBUG
         // USB input is handled on app_main. Physical keys have priority.
-        bool remote = false;
         if (xQueueReceive(queue, &key, debug ? pdMS_TO_TICKS(20) : portMAX_DELAY) != pdTRUE) {
             if (!debug) continue;
-            key = x4_debug_poll(page);
+            bool pair;
+            key = x4_debug_poll(page, &pair);
             if (key == KEY_NONE) continue;
+            if (pair) {
+                display_ready = x4_debug_pair(key, display_ready, show_page);
+                continue;
+            }
             remote = true;
         }
 #else
         if (xQueueReceive(queue, &key, portMAX_DELAY) != pdTRUE) continue;
 #endif
+        x4_key_t next = x4_take_move(queue, &key, display_ready, remote);
         ESP_LOGI(TAG, "key %u", (unsigned)key);
         if (key == KEY_SLEEP) {
             sleep_reader(display_ready);
@@ -160,8 +168,14 @@ void app_main(void)
             // frame instead of advancing the UI while the screen is stale.
             action_start = esp_timer_get_time();
             const bool applied = display_ready;
-            if (applied) folioink_x4_key((uint8_t)key);
-            display_ready = show_page(action_start);
+            if (next != KEY_NONE) {
+                ESP_LOGI(TAG, "queued move %u", (unsigned)next);
+                folioink_x4_move_pair((uint8_t)key, (uint8_t)next);
+            } else if (applied) {
+                folioink_x4_key((uint8_t)key);
+            }
+            bool burst = applied && !remote && x4_direction(key) && next == KEY_NONE;
+            display_ready = show_page(action_start, burst ? queue : NULL);
 #ifdef FOLIOINK_X4_DEBUG
             if (remote) x4_debug_ack(key, applied && display_ready);
 #endif

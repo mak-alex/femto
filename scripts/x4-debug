@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Opt-in FolioInk X4 USB diagnostics. Only PING, KEY 1..7 and FRAME."""
+"""Opt-in FolioInk X4 USB diagnostics. Only PING, KEY 1..7, PAIR 1..4 and FRAME."""
 import argparse
 import fcntl
 import os
@@ -19,6 +19,7 @@ KEYS = {"left": 1, "prev": 1, "right": 2, "next": 2, "up": 3, "down": 4,
 KEYS.update((str(i), i) for i in range(1, 8))
 TIMINGS = re.compile(
     rb"(?:I \([0-9]{1,12}\) )?(x4-(?:display: (?:full|fast|skipped) [0-9]{1,9} ms|"
+    rb"panel: bytes=[0-9]{1,9} transfer_us=[0-9]{1,9} refresh_us=[0-9]{1,9} powerdown_us=[0-9]{1,9}|"
     rb"perf: reader_ms=[0-9]{1,9} eink_ms=[0-9]{1,9} stack_min_bytes=[0-9]{1,9} "
     rb"heap_free_bytes=[0-9]{1,9}))"
 )
@@ -73,7 +74,7 @@ class Port:
             raise TimeoutError("no complete X4 reply before timeout")
 
     def command(self, request):
-        if not re.fullmatch(rb"PING|KEY [1-7]|FRAME", request):
+        if not re.fullmatch(rb"PING|KEY [1-7]|PAIR [1-4]|FRAME", request):
             raise ValueError("unsupported diagnostic command")
         self.deadline = time.monotonic() + self.timeout
         data = b"FI4 " + request + b"\n"
@@ -154,6 +155,11 @@ def steps(tokens):
             result.append(b"PING")
         elif token.lower() in KEYS:
             result.append(f"KEY {KEYS[token.lower()]}".encode("ascii"))
+        elif token.startswith("pair="):
+            key = KEYS.get(token[5:].lower())
+            if key not in (1, 2, 3, 4):
+                raise ValueError("pair needs left, right, up or down (1–4)")
+            result.append(f"PAIR {key}".encode("ascii"))
         elif token.startswith("frame="):
             path = Path(token[6:])
             if path.suffix.lower() not in (".pbm", ".png"):
@@ -163,7 +169,7 @@ def steps(tokens):
             files.add(path)
             result.append(path)
         else:
-            raise ValueError("expected ping, a button or frame=PATH")
+            raise ValueError("expected ping, a button, pair=DIRECTION or frame=PATH")
     return result
 
 
@@ -178,7 +184,12 @@ def run(port, actions, timings):
             continue
         port.command(action)
         expected = b"OK PONG" if action == b"PING" else b"OK " + action
-        if port.reply(timings and action != b"PING") != expected:
+        reply = port.reply(timings and action != b"PING")
+        if reply == b"ERR PAIR" and action.startswith(b"PAIR "):
+            raise ValueError("pair unavailable here, open a navigation menu first")
+        if reply == b"ERR DISPLAY":
+            raise ValueError("display update failed")
+        if reply != expected:
             raise ValueError("unexpected X4 acknowledgement")
         print(expected.decode("ascii"), flush=True)
 
@@ -187,12 +198,13 @@ def main():
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument("--port", required=True, help="explicit X4 serial port")
     cli.add_argument("--timeout", type=float, default=20, help="seconds per command (1–120)")
-    cli.add_argument("--timings", action="store_true", help="show only validated display/reader timings on stderr")
+    cli.add_argument("--timings", action="store_true", help="show validated reader, transfer, refresh and power-down timings on stderr")
     commands = cli.add_subparsers(required=True, dest="command")
     commands.add_parser("ping")
     commands.add_parser("key").add_argument("keys", nargs="+", type=str.lower, choices=KEYS)
     commands.add_parser("frame").add_argument("path")
-    commands.add_parser("scenario").add_argument("actions", nargs="+", help="ping, button or frame=PATH")
+    commands.add_parser("scenario").add_argument(
+        "actions", nargs="+", help="ping, button, pair=left/right/up/down or frame=PATH")
     args = cli.parse_args()
     if not 1 <= args.timeout <= 120:
         cli.error("timeout must be between 1 and 120 seconds")

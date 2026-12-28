@@ -46,6 +46,39 @@ fn spine_orders_and_repeats_paths_without_flattening_the_archive() {
 }
 
 #[test]
+fn long_spine_with_shared_targets_and_unrelated_archive_order() {
+    // Every id except the first is inserted ahead of existing entries.
+    // Targets repeat in the manifest. Duplicating them in the ZIP is invalid.
+    let mut opf = String::from("<package><manifest>");
+    for i in (0..LIMIT).rev() {
+        let href = if i % 2 == 0 { "b" } else { "a" };
+        opf.push_str(&format!(
+            r#"<item id="i{i:03}" href="{href}" media-type="application/xhtml+xml"/>"#
+        ));
+    }
+    opf.push_str("</manifest><spine>");
+    for i in 0..LIMIT {
+        opf.push_str(&format!(r#"<itemref idref="i{i:03}"/>"#));
+    }
+    opf.push_str("</spine></package>");
+    let mut entries = vec![
+        ("META-INF/container.xml", CONTAINER),
+        ("OEBPS/Book/package.opf", opf.as_bytes()),
+        ("OEBPS/Book/a", b"<body>odd</body>"),
+        ("OEBPS/Book/b", b"<body>even</body>"),
+    ];
+    let mut source = file(&fixture(&entries));
+    let index = open(&mut source).unwrap();
+    assert_eq!(usize::from(index.len()), LIMIT);
+    for pos in [0, 1, 333, 766, 767] {
+        let expected = if pos % 2 == 0 { "even" } else { "odd" };
+        assert_eq!(read(&index, &mut source, pos).as_deref(), Some(expected));
+    }
+    entries.push(("OEBPS/Book/a", b"<body>duplicate</body>"));
+    assert!(open(&mut file(&fixture(&entries))).is_none());
+}
+
+#[test]
 fn arbitrary_chunk_boundaries_do_not_split_scalars_or_leak_markup() {
     let source = r#"<!DOCTYPE html [<!ENTITY bad SYSTEM "file:///no">]>
     <body><P class='a > b'>Алма<!-- > -->ты&#x2014;Қала</p>

@@ -58,7 +58,10 @@ fn stored_seek_partial_and_crc() {
     let mut source = file(&bytes);
     let mut z = Archive::new(&mut source).unwrap();
     let entry = z.find("dir/Қ").unwrap();
-    assert!(z.member_at(entry.offset) == Some(entry));
+    assert!(
+        z.reader_at(entry.offset)
+            .is_some_and(|(member, _)| member == entry)
+    );
     let mut s = z.reader(entry).unwrap();
     let mut out = [0; 4];
     assert_eq!(s.read(&mut source, &mut out), Some(4));
@@ -67,6 +70,50 @@ fn stored_seek_partial_and_crc() {
     assert_eq!(s.read(&mut source, &mut out), Some(3));
     assert_eq!(s.read(&mut source, &mut out), Some(0));
     assert!(size_of::<Stream>() <= 80);
+}
+
+#[test]
+fn scan_checks_names_across_sector_edges_and_skips_large_zip_comments() {
+    let long = "a".repeat(NAME);
+    let names: Vec<String> = (0..155).map(|n| format!("chapter-{n:03}.xml")).collect();
+    let mut entries: Vec<(&str, &[u8])> = names.iter().map(|s| (s.as_str(), &b"x"[..])).collect();
+    entries.insert(70, (&long, b"edge"));
+    let mut bytes = fixture(&entries);
+    let end = bytes.len() - 22;
+    let base = word(&bytes, end + 16) as usize;
+    let skip = 10_000u16;
+    let first = base + CENTRAL_HEADER + names[0].len();
+    put(&mut bytes, end + 12, (end - base) as u32 + u32::from(skip));
+    bytes[base + 32..base + 34].copy_from_slice(&skip.to_le_bytes());
+    bytes.splice(first..first, vec![0; skip as usize]);
+    let mut source = file(&bytes);
+    let mut zip = Archive::new(&mut source).unwrap();
+    let mut i = 0;
+    zip.for_each(|key, _| {
+        assert_eq!(entries[i].0, key);
+        i += 1;
+        Some(())
+    })
+    .unwrap();
+    assert_eq!(i, entries.len());
+    let member = zip.find(&long).unwrap();
+    let mut check = Vec::new();
+    zip.stream(member, |s| {
+        check.extend_from_slice(s);
+        Some(())
+    })
+    .unwrap();
+    assert_eq!(check, b"edge");
+    // A malformed name in the last window must still invalidate a lookup
+    // that matched in the first window.
+    let last = bytes.len() - 23;
+    bytes[last] = 0;
+    assert!(
+        Archive::new(&mut file(&bytes))
+            .unwrap()
+            .find(&names[0])
+            .is_none()
+    );
 }
 
 #[test]

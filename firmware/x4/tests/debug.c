@@ -49,8 +49,68 @@ static uint32_t esp_rom_crc32_le(uint32_t crc, const uint8_t *bytes, size_t n)
     return 0xa6f9ba7f; // zlib.crc32(bytes(i % 256 for i in range(48000)))
 }
 
+// PAIR has its own one-item queue. Exercise exactly the same focus callback
+// as the physical reader, including the check before a second render.
+#define pdTRUE 1
+typedef struct { x4_key_t key; } StaticQueue_t, *QueueHandle_t;
+static QueueHandle_t active;
+static unsigned applied, draws, fail_draw;
+static bool can_burst, warm, reject_second, suspended;
+static uint8_t keys[2];
+
+static QueueHandle_t xQueueCreateStatic(unsigned n, size_t size, uint8_t *data, StaticQueue_t *q)
+{
+    assert(n == 1 && size == sizeof(x4_key_t) && data && q && !active);
+    q->key = KEY_NONE;
+    active = q;
+    return q;
+}
+static bool xQueueSend(QueueHandle_t q, const x4_key_t *key, unsigned wait)
+{
+    assert(!wait && q == active && q->key == KEY_NONE);
+    q->key = *key;
+    return true;
+}
+static bool xQueuePeek(QueueHandle_t q, x4_key_t *out, unsigned wait)
+{
+    assert(!wait && q == active);
+    *out = q->key;
+    return q->key != KEY_NONE;
+}
+static bool xQueueReceive(QueueHandle_t q, x4_key_t *out, unsigned wait)
+{
+    if (!xQueuePeek(q, out, wait)) return false;
+    q->key = KEY_NONE;
+    return true;
+}
+static void vQueueDelete(QueueHandle_t q)
+{
+    assert(q == active && q->key == KEY_NONE);
+    active = NULL;
+}
+static void vTaskSuspendAll(void) { assert(!suspended); suspended = true; }
+static void xTaskResumeAll(void) { assert(suspended); suspended = false; }
+static bool folioink_x4_can_burst(void) { return can_burst && (!reject_second || !applied); }
+static bool folioink_x4_can_coalesce(void) { return can_burst; }
+static void folioink_x4_key(uint8_t key)
+{
+    assert(folioink_x4_can_burst() && !suspended && !sent && applied < 2);
+    assert(key >= KEY_PREV && key <= KEY_DOWN);
+    keys[applied++] = key;
+}
+#include "navigation.h"
 #include "../main/debug.c"
 
+static bool show(int64_t start, QueueHandle_t staged)
+{
+    assert(start == now && !sent && draws < 2 && applied == draws + 1);
+    assert(staged == active && ((draws == 0) == (staged != NULL)));
+    ++draws;
+    if (warm && staged) assert(x4_next_focus(staged) == !reject_second);
+    return draws != fail_draw;
+}
+
+static bool pair;
 static x4_key_t feed(const char *data, size_t len)
 {
     rx = (const uint8_t *)data;
@@ -60,12 +120,62 @@ static x4_key_t feed(const char *data, size_t len)
     x4_key_t key = KEY_NONE;
     do {
         const size_t previous = left;
-        key = x4_debug_poll(page);
+        key = x4_debug_poll(page, &pair);
+        assert(!pair || (key >= KEY_PREV && key <= KEY_DOWN));
         assert(previous - left <= 32);
     } while (left && key == KEY_NONE);
     return key;
 }
 #define INPUT(data) feed(data, sizeof(data) - 1)
+
+static void test_pair(void)
+{
+    assert(INPUT("FI4 PAIR 0\nFI4 PAIR 5\nFI4 PAIR 8\nFI4 PAIR 1 \nFI4 PAIR 12\n") == KEY_NONE);
+    assert(!sent && !pair);
+    assert(INPUT("FI4 PAIR 1\0\nFI4 PAIR 2\r\r\nFI4 PAIR 4X\nFI4 PAIR 1FI4 KEY 1\n") == KEY_NONE);
+    assert(!sent && !pair);
+    assert(INPUT("FI4 PAIR ") == KEY_NONE);
+    now += 1100000;
+    assert(INPUT("2\n") == KEY_NONE && !sent && !pair);
+    for (int i = 1; i <= 4; ++i) {
+        char query[] = "FI4 PAIR 0\r\n", reply[] = "FI4 OK PAIR 0\n";
+        query[9] = reply[12] = (char)('0' + i);
+        for (unsigned speed = 0; speed <= 1; ++speed) {
+            can_burst = true;
+            warm = speed;
+            draws = applied = 0;
+            x4_key_t key = INPUT(query);
+            assert(pair && !sent && key == (x4_key_t)i);
+            assert(x4_debug_pair(key, true, show));
+            assert(!active && draws == (warm ? 1u : 2u));
+            assert(applied == 2 && keys[0] == i && keys[1] == i);
+            assert(!strcmp(tx, reply));
+            assert(INPUT("FI4 KEY 1\n") == KEY_PREV && !pair && !sent);
+        }
+    }
+    // Block unsupported screens and stale displays before the first move.
+    can_burst = false;
+    applied = draws = 0;
+    assert(x4_debug_pair(INPUT("FI4 PAIR 2\n"), true, show));
+    assert(!applied && !draws && !active && !strcmp(tx, "FI4 ERR PAIR\n"));
+    can_burst = true;
+    assert(!x4_debug_pair(INPUT("FI4 PAIR 3\n"), false, show));
+    assert(!applied && !draws && !active && !strcmp(tx, "FI4 ERR DISPLAY\n"));
+    for (unsigned speed = 0; speed <= 1; ++speed) {
+        warm = speed;
+        reject_second = true;
+        applied = draws = 0;
+        assert(x4_debug_pair(INPUT("FI4 PAIR 1\n"), true, show));
+        assert(applied == 1 && draws == 1 && !active && !strcmp(tx, "FI4 ERR PAIR\n"));
+        reject_second = false;
+        for (fail_draw = 1; fail_draw <= (warm ? 1u : 2u); ++fail_draw) {
+            applied = draws = 0;
+            assert(!x4_debug_pair(INPUT("FI4 PAIR 4\n"), true, show));
+            assert(draws == fail_draw && applied == (warm ? 2u : fail_draw));
+            assert(!active && !strcmp(tx, "FI4 ERR DISPLAY\n"));
+        }
+    }
+}
 
 int main(void)
 {
@@ -97,6 +207,7 @@ int main(void)
     assert(INPUT("FI4 KEY 5\n") == KEY_OK);
     x4_debug_ack(KEY_OK, false);
     assert(!strcmp(tx, "FI4 ERR DISPLAY\n"));
+    test_pair();
     for (unsigned i = 0; i < FRAME_BYTES; ++i) page[i] = (uint8_t)i;
     assert(INPUT("FI4 FRAME\n") == KEY_NONE);
     const char *p = tx;

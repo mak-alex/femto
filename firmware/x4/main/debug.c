@@ -71,14 +71,62 @@ void x4_debug_ack(x4_key_t key, bool success)
     send_line(reply, sizeof(reply) - 1);
 }
 
-x4_key_t x4_debug_poll(const uint8_t *page)
+// A private, single-item queue simulates the next direction arriving
+// during the first draw. The normal panel callback can take it exactly
+// once. Neither USB commands nor the real input queue can reach it.
+bool x4_debug_pair(x4_key_t key, bool ready, bool (*show)(int64_t, QueueHandle_t))
+{
+    if (!ready) {
+        SEND_LITERAL("FI4 ERR DISPLAY\n");
+        return false;
+    }
+    if (key < KEY_PREV || key > KEY_DOWN || !folioink_x4_can_burst()) {
+        SEND_LITERAL("FI4 ERR PAIR\n");
+        return true;
+    }
+    StaticQueue_t storage;
+    uint8_t item[sizeof(key)];
+    QueueHandle_t staged = xQueueCreateStatic(1, sizeof(key), item, &storage);
+    if (!staged || xQueueSend(staged, &key, 0) != pdTRUE) {
+        if (staged) vQueueDelete(staged);
+        SEND_LITERAL("FI4 ERR PAIR\n");
+        return true;
+    }
+    int64_t start = esp_timer_get_time();
+    folioink_x4_key((uint8_t)key);
+    ready = show(start, staged);
+    // Normal mode, a clean or an unchanged frame leaves the second move.
+    x4_key_t next;
+    bool pending = xQueueReceive(staged, &next, 0) == pdTRUE;
+    vQueueDelete(staged);
+    if (ready && pending) {
+        if (next != key || !folioink_x4_can_burst()) {
+            SEND_LITERAL("FI4 ERR PAIR\n");
+            return true;
+        }
+        start = esp_timer_get_time();
+        folioink_x4_key((uint8_t)next);
+        ready = show(start, NULL);
+    }
+    if (!ready) {
+        SEND_LITERAL("FI4 ERR DISPLAY\n");
+        return false;
+    }
+    char reply[] = "FI4 OK PAIR 0\n";
+    reply[12] = (char)('0' + key);
+    send_line(reply, sizeof(reply) - 1);
+    return true;
+}
+
+x4_key_t x4_debug_poll(const uint8_t *page, bool *pair)
 {
     // Consume at most 32 bytes and one line per poll. Invalid lines are
     // discarded in full, including a valid-looking suffix. No input echo.
-    static uint8_t line[10];
+    static uint8_t line[11];
     static unsigned used;
     static bool invalid;
     static int64_t started;
+    *pair = false;
     if (!usb_serial_jtag_is_connected()) {
         used = 0;
         invalid = false;
@@ -109,6 +157,9 @@ x4_key_t x4_debug_poll(const uint8_t *page)
             frame(page);
         } else if (n == 9 && !memcmp(line, "FI4 KEY ", 8) && line[8] >= '1' && line[8] <= '7') {
             return (x4_key_t)(line[8] - '0');
+        } else if (n == 10 && !memcmp(line, "FI4 PAIR ", 9) && line[9] >= '1' && line[9] <= '4') {
+            *pair = true;
+            return (x4_key_t)(line[9] - '0');
         }
         break;
     }

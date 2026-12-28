@@ -146,9 +146,16 @@ int folioink_books_cache(const char *path, bool reset)
     return open(path, flags, 0600);
 }
 
-int folioink_books_seek(int fd, int offset, bool end)
+// IDF's FAT adapter exposes the size from the open file's metadata. SEEK_END
+// would instead walk the cluster chain of the entire book, even on a cache hit.
+int folioink_books_size(int fd)
 {
-    off_t pos = lseek(fd, offset, end ? SEEK_END : SEEK_SET);
-    if (pos < 0 || pos > INT_MAX) return -1;
-    return (int)pos;
+    struct stat st;
+    if (fstat(fd, &st) != 0 || st.st_size < 0 || st.st_size > INT_MAX) return -1;
+    return (int)st.st_size;
+}
+
+bool folioink_books_seek(int fd, int offset)
+{
+    return offset >= 0 && lseek(fd, offset, SEEK_SET) == offset;
 }
