@@ -227,3 +227,5 @@ These results cover **Normal** speed. We compared two USB debug builds on one X4
 | All 16 Settings moves, eight down and eight up including one full refresh | 19,425 ms | 17,010 ms |
 
 The median includes the first page turn, which took 1,090 ms on the optimized build. Returning to the starting page reproduced the original frame.
+
+On the physical X4 with **Auto** enabled, median time per pair fell from **1,717 ms in Normal to 1,310 ms in Fast** (24% less). After a manual clear, we returned to Settings with Display selected and ran three `pair=up` commands followed by three `pair=down` commands per mode. USB simulated the second press during the first update. No full refresh occurred in the 12 moves. USB frames matched across modes at the start, midpoint and end, but cannot show panel ghosting. Fast does not speed up single presses.
