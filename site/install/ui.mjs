@@ -63,6 +63,9 @@ function ready() {
   const x4 = model === "x4";
   const warning = x4 ? text.x4Risk : text.risk;
   page.dataset.model = model;
+  for (const link of document.querySelectorAll("[data-language]")) link.hash = x4 ? "x4" : "";
+  get("x4-help").open = x4;
+  get("picco-help").open = !x4;
   get("manual").hidden = x4;
   get("digest").textContent = "";
   if (x4 && (!targets.x4 || (release && !release.MODELS.includes(model)))) {
@@ -117,7 +120,7 @@ async function connect() {
   try {
     const profile = release.profile(model);
     check(target && profile.pin.version === target.version && profile.pin.sha256 === target.sha256 &&
-      profile.pin.chip === target.chip, "firmware_invalid");
+      profile.pin.chip === target.chip && profile.pin.release_tag === target.release_tag, "firmware_invalid");
     current.device = new engine.PiccoFlasher({ model, onProgress(event) {
       if (session === current) onProgress(event);
     } });
@@ -135,7 +138,7 @@ async function connect() {
     if (current !== session) return;
     const { manifest } = current.firmware;
     check(manifest.version === target.version && manifest.chip === target.chip &&
-      manifest.sha256 === target.sha256, "firmware_invalid");
+      manifest.sha256 === target.sha256 && manifest.release_tag === target.release_tag, "firmware_invalid");
     show(2, text.backupTitle, text.backupInfo, {button: text.backupButton, run: backup, canCancel: true});
     status.textContent = current.label + " · " + info.flashBytes / 1048576 + " MiB";
   } catch (error) {
@@ -235,6 +238,7 @@ cancel.addEventListener("click", async () => {
 for (const radio of radios) radio.addEventListener("change", () => {
   if (radio.checked && !radio.disabled && !session && !writing) {
     model = radio.value;
+    history.replaceState(null, "", location.pathname + location.search + (model === "x4" ? "#x4" : ""));
     ready();
   }
 });
@@ -255,6 +259,9 @@ window.addEventListener("pageshow", event => {
 
 async function init() {
   lockModels(true);
+  model = location.hash === "#x4" ? "x4" : "picco";
+  for (const radio of radios) radio.checked = radio.value === model;
+  page.dataset.model = model;
   if (serial) {
     try {
       [engine, release] = await Promise.all([import("./flash.mjs"), import("./verify.mjs")]);
@@ -262,8 +269,6 @@ async function init() {
       // Keep the manual guide reachable when a module fails to load.
     }
   }
-  radios[0].checked = true;
-  model = "picco";
   ready();
 }
 void init();

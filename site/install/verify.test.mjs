@@ -161,7 +161,8 @@ const skipX4 = !process.env.FOLIOINK_TEST_SITE_RELEASE && !existsSync(new URL(pr
 test("X4 preview writes only the active slot and preserves OTA selection", { skip: skipX4 }, async t => {
   t.mock.method(globalThis, "fetch", async url => new Response(staged(url.pathname.split("/").pop())));
   const { image, manifest } = await loadFirmware({ model: "x4" });
-  assert.equal(manifest.version, "x4-dev");
+  assert.match(manifest.version, /^x4-preview-[1-9]\d*$/);
+  assert.equal(manifest.version, manifest.release_tag);
   await assert.rejects(validateRelease(image, PIN, "picco"), { code });
   const flash = backup("x4");
   for (const slot of [0x10000, 0x650000]) {
