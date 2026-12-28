@@ -116,6 +116,20 @@ async function register(loader, address) {
   return await loader.checkCommand("read register", loader.ESP_READ_REG, words(address));
 }
 
+// Espressif ESP32-C3 chip errata, "Chip Revision Identification". The
+// preview drops v0.0–v0.2. Unknown revisions require review even if the
+// ESP image header has room for them. Never infer a panel from this value.
+async function x4Revision(loader) {
+  // esptool-js 0.7.1 getChipRevision() returns only three low minor bits.
+  // Use its full eFuse decoders with status-checked READ_REG commands.
+  const reader = { readReg: address => register(loader, address) };
+  const major = await loader.chip.getMajorChipVersion(reader);
+  const minor = await loader.chip.getMinorChipVersion(reader);
+  check(Number.isInteger(major) && Number.isInteger(minor) &&
+    ((major === 0 && (minor === 3 || minor === 4)) || (major === 1 && minor === 1)), "chip");
+  return major * 100 + minor;
+}
+
 async function checkProtection(loader, chip) {
   const crypt = await register(loader, chip.efuse + 0x34);
   const boot = await register(loader, chip.efuse + 0x38);
@@ -189,6 +203,7 @@ export class PiccoFlasher {
   #port;
   #loader;
   #id;
+  #revision;
   #backup;
   #info;
   #state = "new";
@@ -270,6 +285,7 @@ export class PiccoFlasher {
       });
       await this.#step("connect", () => loader.detectChip("usb_reset", 2));
       await this.#step("security", () => checkROM(loader, this.#chip));
+      if (this.#model === "x4") this.#revision = await this.#step("chip", () => x4Revision(loader));
       await this.#step("connect", async () => {
         await prepareWatchdogs(loader, this.#chip);
         await loader.runStub();
@@ -345,6 +361,14 @@ export class PiccoFlasher {
       const prefix = new Uint8Array(PREFLIGHT_BYTES);
       await this.#step("read", () => readWindow(loader, 0, prefix));
       check(same(prefix, this.#backup.subarray(0, prefix.length)), "backup-mismatch");
+      if (this.#model === "x4") {
+        const revision = await this.#step("chip", () => x4Revision(loader));
+        // esp_image_header_t.min_chip_rev_full / max_chip_rev_full. Read
+        // bounds from the same SHA-256-verified snapshot we are about to write.
+        const header = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+        check(revision === this.#revision && revision >= header.getUint16(15, true) &&
+          revision <= header.getUint16(17, true), "chip");
+      }
       this.#progress("validate", 1);
       this.#active();
       this.#resetOnClose = false;

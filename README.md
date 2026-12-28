@@ -4,7 +4,9 @@
 
 **[Install over USB](https://mak-alex.github.io/folioink/install/)** · [Backup and compatibility](docs/usb-install.md#english)
 
-Choose **BOOX Picco** for the stable 0.3.1 release. **X4 Preview** is a separate experimental build for the original seven-button ESP32-C3 reader with an SSD1677 display controller, a matching 16 MiB layout and two confirmed boot entries. [Set up X4](docs/usb-install.md#using-x4-preview) to read local TXT and FB2, choose from three Home layouts, remap buttons and play *Viy. The Third Toll*. The Picco instructions below cover its separate catalog, workshop and update features.
+Choose **BOOX Picco** for stable 0.3.1. **X4 Preview** is an experimental build for the original seven-button ESP32-C3 reader with an SSD1677 display controller, a matching 16 MiB layout and two confirmed boot entries.
+
+[Set up X4](docs/usb-install.md#using-x4-preview) to read EPUB, FB2, FB2.ZIP, FBZ, TXT and Picco OPUB (BFPE v3) directly from microSD. ZIP archives can contain one FB2. Adjust the refresh interval, choose a Home layout and remap buttons. Press **Back** on Home and select **Sections → Games** to play *Viy. The Third Toll*. The catalog, workshop and update instructions below apply to Picco.
 
 Read your own books, play a turn-based adventure and write the next one. FolioInk runs on the pocket-sized BOOX Picco and in a desktop simulator. Your library and game saves work offline without an account.
 

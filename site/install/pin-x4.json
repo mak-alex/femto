@@ -3,8 +3,8 @@
   "version": "x4-dev",
   "project": "folioink-x4",
   "release_tag": "x4-preview-1",
-  "sha256": "60f2cdb8346348d9641899a1e425540d84f5c222edcb10a879bfcc7af7d3e14e",
-  "bytes": 445024,
+  "sha256": "239e968a0c76120d4ebf9d10157a2c7810844296ae9f5b45e4f50f05a650c5d2",
+  "bytes": 549904,
   "chip": "esp32c3",
   "reference_app_size": "0x640000",
   "hardware_verified": false

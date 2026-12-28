@@ -109,7 +109,9 @@ class SerialPeer extends EventTarget {
         break;
       }
       case 0x0a: // READ_REG, including SPI_RDID result
-        ack(value() === 0x60002058 ? this.id : this.efuses.get(value()) ?? 0);
+        // READ_REG can return plausible data with a failure status.
+        ack(value() === 0x60002058 ? this.id : this.efuses.get(value()) ?? 0,
+          Buffer.alloc(0), value() === this.failedRegister);
         break;
       case 0x09:
         this.registers.push([value(), value(1)]);
@@ -197,9 +199,43 @@ test("bad frame or corrupt transfer checksum fails closed", async () => {
   }
 });
 
+// Independent ESP32-C3 eFuse register layout. Bit 23 of the high
+// word is the top bit of the four-bit minor version, not the major.
+function c3Version(serial, major, minor) {
+  serial.efuses.set(0x60008850, (minor & 7) << 18);
+  serial.efuses.set(0x60008858, (major << 24) | ((minor >> 3) << 23));
+}
+
+test("X4 reads a supported full C3 revision from ROM before uploading any stub", async () => {
+  for (const [major, minor, failedRegister] of [
+    [0, 0], [0, 1], [0, 2], [0, 5], [0, 12], [1, 0], [1, 4], [2, 4], [3, 15],
+    [0, 4, 0x60008850], [0, 4, 0x60008858],
+  ]) {
+    const serial = new SerialPeer();
+    serial.chipId = 5;
+    c3Version(serial, major, minor);
+    serial.failedRegister = failedRegister;
+    const device = new PiccoFlasher({ model: "x4", serial });
+    await assert.rejects(device.connect(), { code: "chip" });
+    await device.close();
+    assert.ok(!serial.commands.includes(5));
+    assert.equal(serial.registers.length, 0);
+    assert.equal(serial.attempts, 0);
+  }
+  for (const [major, minor] of [[0, 3], [0, 4], [1, 1]]) {
+    const serial = new SerialPeer();
+    serial.chipId = 5;
+    c3Version(serial, major, minor);
+    const device = new PiccoFlasher({ model: "x4", serial });
+    assert.deepEqual(await device.connect(), { chip: "esp32c3", flashBytes: FLASH_BYTES });
+    await device.close();
+  }
+});
+
 function session(model = "picco", onProgress) {
   const serial = new SerialPeer();
   serial.chipId = model === "picco" ? 9 : 5;
+  if (model === "x4") c3Version(serial, 0, 4);
   serial.storage = backup(model);
   const device = new PiccoFlasher({ model, serial, onProgress });
   return { serial, device };
@@ -323,6 +359,21 @@ test("failed write or readback must never retry or boot the unverified app", { s
 
 const skipX4 = !process.env.FOLIOINK_TEST_SITE_RELEASE &&
   !existsSync(new URL("../../_site/install/folioink-x4.bin", import.meta.url)) && "Stage the X4 preview first";
+
+test("X4 refuses a changed or unreadable revision even after backup confirmation", { skip: skipX4 }, async () => {
+  for (const mutate of [
+    serial => c3Version(serial, 0, 2),
+    serial => c3Version(serial, 0, 3), // valid, but different from the connected chip
+    serial => { serial.failedRegister = 0x60008850; },
+  ]) {
+    const { serial, device } = await ready("x4");
+    mutate(serial);
+    await assert.rejects(device.install(firmware("x4")), { code: "chip" });
+    assert.equal(serial.attempts, 0);
+    assert.equal(serial.blocks, 0);
+    await device.close();
+  }
+});
 
 test("X4 C3 uses the confirmed active slot, preserving OTA records and the other app", { skip: skipX4 }, async () => {
   for (const address of [0x10000, 0x650000]) {

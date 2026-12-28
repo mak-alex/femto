@@ -297,6 +297,8 @@ The [Pages workflow](../.github/workflows/pages.yml) checks site changes on pull
 
 The Pages build downloads both fixed tags and validates the canonical manifests and ESP application images before staging them under `_site/install/`. The browser fetches only local copies from its own origin. A missing release asset, a mismatched descriptor, size or SHA-256 stops the build. Never commit the binary or put a flash backup under `_site/`.
 
+Stage X4 Preview from `output/x4/` only. The separate developer build (`FOLIOINK_X4_DEBUG=1 scripts/build-x4`) writes to `output/x4-debug/` and accepts physical key presses and framebuffer requests over USB Serial/JTAG. Its ESP project and version fields match the public preview. Keep the debug image, captures and device logs out of the public release and Pages.
+
 For offline staging after `node site/build.mjs`, give the script both release directories. The local X4 build can use the checked-in manifest when only the image is available. Use `--check` for read-only checks on one model. A final optional argument to `--check` is the path to a private full backup.
 
 ```sh
