@@ -165,13 +165,13 @@ fn errors_card_absence_rescan_and_invalid_settings() {
     r.init(&mut f, false);
     assert_eq!(r.count(), 0);
     assert_ne!(f, empty);
-    keys(&mut r, &mut f, &[5, 7, 5, 6]);
+    keys(&mut r, &mut f, &[7, 5, 6]);
     assert!(r.settings_failed);
     r.init(&mut f, true);
     assert_eq!(empty, f);
     card.put("00.txt", [0xff, 0xf0]);
     card.put("01.txt", "Лист");
-    r.key(&mut f, 5);
+    keys(&mut r, &mut f, &[4, 4, 5]);
     assert_eq!(r.count(), 2);
     r.key(&mut f, 5);
     assert_eq!(r.screen, Screen::Invalid);
@@ -223,7 +223,7 @@ fn all_menu_focus_rows_have_white_interiors() {
     let (mut r, mut f) = card.init();
     keys(&mut r, &mut f, &[5, 5, 2, 2, 5, 7]);
     for row in 0..BOOK_MENU.len() {
-        let base = (136 + row * 72 + 12) * 60;
+        let base = (126 + row * 64 + 12) * 60;
         assert!(f[base + 4..base + 55].iter().all(|p| *p == 0xff));
         assert_eq!(f[base + 1] & 0x0f, 0);
         r.key(&mut f, 4);
@@ -474,14 +474,14 @@ fn nested_books_show_basenames_and_the_empty_shelf_counts_unsupported_files() {
     let (mut r, mut frame) = card.init();
     let empty = frame;
     fs::write(folder.join("Book.epub"), b"").unwrap();
-    r.key(&mut frame, 5);
+    keys(&mut r, &mut frame, &[2, 2, 5]);
     assert_eq!(r.books.unsupported(), 1);
     assert_ne!(empty, frame);
     let one = frame;
     fs::write(card.0.join("Book.fb2.zip"), b"").unwrap();
     r.key(&mut frame, 5);
     assert_eq!(r.books.unsupported(), 2);
-    assert_ne!(&one[232 * 60..260 * 60], &frame[232 * 60..260 * 60]);
+    assert_ne!(&one[90 * 60..132 * 60], &frame[90 * 60..132 * 60]);
     fs::write(folder.join("Я.txt"), "Текст").unwrap();
     r.key(&mut frame, 5);
     assert_eq!(r.books.title(0), "Я");
@@ -518,5 +518,82 @@ fn partial_scan_changes_the_list_label_in_all_layouts() {
         fs::remove_dir(&deep).unwrap();
         r.scan();
         assert!(!r.books.truncated());
+    }
+}
+
+#[test]
+fn empty_card_actions_follow_every_remapping_and_restore_the_selected_row() {
+    let card = Card::new();
+    for i in 0..6 {
+        fs::write(card.0.join(format!("{i}.epub")), b"").unwrap();
+    }
+    let (mut r, mut frame) = card.init();
+    assert_eq!((r.count(), r.books.epub_count()), (0, 6));
+    for mounted in [true, false] {
+        for language in 0..LANGUAGE.len() {
+            for bindings in 0..16 {
+                r.init(&mut frame, mounted);
+                r.bindings = bindings;
+                r.language = language;
+                r.render(&mut frame);
+                let key = |logical| (1..=6).find(|&k| r.mapped(k) == logical).unwrap();
+                let (left, right, up, down, ok, back) =
+                    (key(1), key(2), key(3), key(4), key(5), key(6));
+
+                let first = frame;
+                keys(&mut r, &mut frame, &[left, up, ok]);
+                assert_eq!(r.screen, Screen::Game);
+                r.key(&mut frame, back);
+                assert_eq!((r.screen, r.empty_row), (Screen::Home, 0));
+                assert_eq!(first, frame);
+                r.key(&mut frame, right);
+                let settings = frame;
+                assert_ne!(first, settings);
+                r.key(&mut frame, ok);
+                assert_eq!(r.screen, Screen::ShelfMenu);
+                r.key(&mut frame, back);
+                assert_eq!(frame, settings);
+                keys(&mut r, &mut frame, &[down, down, right, ok]);
+                assert_eq!((r.empty_row, r.language), (3, (language + 1) % 3));
+                keys(&mut r, &mut frame, &[up, ok]);
+                assert_eq!((r.empty_row, r.checked_card), (2, true));
+                keys(&mut r, &mut frame, &[7, back]);
+                assert_eq!((r.screen, r.empty_row), (Screen::Home, 2));
+                keys(&mut r, &mut frame, &[back, right, ok]);
+                assert_eq!(r.screen, Screen::Shelf);
+                keys(&mut r, &mut frame, &[left, up, ok]);
+                assert_eq!(r.screen, Screen::Game);
+                r.key(&mut frame, 7);
+                assert_eq!((r.screen, r.empty_row), (Screen::Shelf, 0));
+                r.key(&mut frame, back);
+                assert_eq!((r.screen, r.option), (Screen::Sections, 1));
+                r.key(&mut frame, back);
+                assert_eq!(r.screen, Screen::Home);
+            }
+        }
+    }
+}
+
+#[test]
+fn empty_library_focus_and_hints_match_the_physical_buttons() {
+    let card = Card::new();
+    let (mut r, mut frame) = card.init();
+    for language in 0..LANGUAGE.len() {
+        r.language = language;
+        r.bindings = 0;
+        r.empty_row = 0;
+        for row in 0..EMPTY_ACTIONS.len() {
+            r.render(&mut frame);
+            let base = (278 + row * 87 + 13) * 60;
+            assert_eq!(frame[base + 1] & 0x0f, 0);
+            assert!(frame[base + 4..base + 55].iter().all(|p| *p == 0xff));
+            r.key(&mut frame, 4);
+        }
+        let normal = frame;
+        r.bindings = 2 | 4 | 8;
+        r.render(&mut frame);
+        assert_eq!(&frame[..689 * 60], &normal[..689 * 60]);
+        assert_eq!(&frame[710 * 60..750 * 60], &normal[710 * 60..750 * 60]);
+        assert_ne!(&frame[758 * 60..787 * 60], &normal[758 * 60..787 * 60]);
     }
 }

@@ -163,8 +163,12 @@ impl Books {
         self.generation = 0;
     }
 
+    pub fn epub_count(&self) -> usize {
+        self.stats.epub as usize
+    }
+
     pub fn unsupported(&self) -> usize {
-        (self.stats.epub + self.stats.fb2zip + self.stats.zip + self.stats.xtc) as usize
+        self.epub_count() + (self.stats.fb2zip + self.stats.zip + self.stats.xtc) as usize
     }
 
     pub fn truncated(&self) -> bool {

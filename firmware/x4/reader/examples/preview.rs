@@ -73,9 +73,16 @@ fn main() -> io::Result<()> {
         r.set_root(root.to_str().unwrap());
         let mut f = [0; FRAME_SIZE];
         r.init(&mut f, false);
-        if locale == 0 {
-            capture(&out, "en", "missing-card", &f)?;
+        for _ in 0..3 {
+            r.key(&mut f, 4);
         }
+        for _ in 0..locale {
+            r.key(&mut f, 5);
+        }
+        for _ in 0..3 {
+            r.key(&mut f, 3);
+        }
+        capture(&out, sample.lang, "missing-card", &f)?;
         r.init(&mut f, true);
         r.key(&mut f, 7);
         r.key(&mut f, 2);
@@ -84,7 +91,22 @@ fn main() -> io::Result<()> {
         }
         r.key(&mut f, 6);
         capture(&out, sample.lang, "empty", &f)?;
-        fs::write(root.join("Sample.epub"), b"")?;
+        for i in 0..6 {
+            fs::write(root.join(format!("Sample{i}.epub")), b"")?;
+        }
+        r.init(&mut f, true);
+        capture(&out, sample.lang, "epub", &f)?;
+        for (name, keys) in [
+            ("empty-settings", &[4][..]),
+            ("empty-refresh", &[4]),
+            ("empty-language", &[4]),
+            ("empty-refresh-done", &[3, 5]),
+        ] {
+            for &key in keys {
+                r.key(&mut f, key);
+            }
+            capture(&out, sample.lang, name, &f)?;
+        }
         fs::write(root.join("Sample.fb2.zip"), b"")?;
         r.key(&mut f, 5);
         capture(&out, sample.lang, "unsupported", &f)?;

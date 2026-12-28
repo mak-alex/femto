@@ -199,25 +199,21 @@ impl Canvas<'_> {
 
     pub fn number(&mut self, right: usize, y: usize, n: usize, white: bool) {
         // Also used for counts from the SD scan (up to 4096 entries).
-        let mut raw = [b'0'; 4];
-        let mut value = n;
-        let mut digits = raw.len();
-        while digits > 0 {
-            digits -= 1;
-            raw[digits] += (value % 10) as u8;
-            value /= 10;
-            if value == 0 {
-                break;
-            }
-        }
-        self.right(
-            right,
-            y,
-            CAPTION,
-            core::str::from_utf8(&raw[digits..]).unwrap_or(""),
-            white,
-        );
+        self.right(right, y, CAPTION, digits(n, &mut [0; 4]), white);
     }
+}
+
+pub(super) fn digits(mut value: usize, raw: &mut [u8; 4]) -> &str {
+    let mut pos = raw.len();
+    while pos > 0 {
+        pos -= 1;
+        raw[pos] = b'0' + (value % 10) as u8;
+        value /= 10;
+        if value == 0 {
+            break;
+        }
+    }
+    core::str::from_utf8(&raw[pos..]).unwrap_or("")
 }
 
 #[cfg(test)]

@@ -68,6 +68,12 @@ enum Action {
     Shelf,
 }
 
+const EMPTY_ACTIONS: &[Action] = &[
+    Action::Games,
+    Action::Settings,
+    Action::Refresh,
+    Action::Language,
+];
 const SECTIONS: &[Action] = &[
     Action::Games,
     Action::Library,
@@ -122,6 +128,9 @@ pub struct Reader {
     reading_parent: Screen,
     shelf_parent: Screen,
     settings_parent: Screen,
+    game_parent: Screen,
+    empty_row: usize,
+    checked_card: bool,
     home_row: usize,
     preferred: Option<usize>,
     theme: Theme,
@@ -163,6 +172,9 @@ impl Reader {
             reading_parent: Screen::Home,
             shelf_parent: Screen::Home,
             settings_parent: Screen::Home,
+            game_parent: Screen::Sections,
+            empty_row: 0,
+            checked_card: false,
             home_row: 0,
             preferred: None,
             theme: Theme::Reading,
@@ -201,6 +213,8 @@ impl Reader {
         self.screen = Screen::Home;
         self.selected = 0;
         self.home_row = 0;
+        self.empty_row = 0;
+        self.checked_card = false;
         self.preferred = None;
         self.settings_failed = false;
         self.progress_failed = false;
@@ -312,10 +326,6 @@ impl Reader {
     }
 
     fn open(&mut self) {
-        if self.count() == 0 {
-            self.scan();
-            return;
-        }
         if self.screen == Screen::Home && self.theme == Theme::Reading {
             if self.home_row == self.home_books() {
                 self.show_library();
@@ -375,13 +385,16 @@ impl Reader {
         }
     }
 
-    fn choose(&mut self) {
-        match self.action(self.option) {
+    fn choose(&mut self, action: Action) {
+        match action {
             Action::Priority => {
                 self.priority = (self.priority + 1) % SECTIONS.len();
                 self.settings();
             }
-            Action::Games => self.show(Screen::Game, 0),
+            Action::Games => {
+                self.game_parent = self.screen;
+                self.show(Screen::Game, 0);
+            }
             Action::Library => self.show_library(),
             Action::Settings => self.show_settings(),
             Action::Theme => {
@@ -453,7 +466,10 @@ impl Reader {
             }
             Action::Refresh => {
                 self.scan();
-                self.screen = Screen::Home;
+                self.checked_card = self.count() == 0;
+                if self.screen != Screen::Shelf {
+                    self.screen = Screen::Home;
+                }
             }
             Action::Bookmark => {
                 let mark =
@@ -487,7 +503,12 @@ impl Reader {
         let before = (self.screen, self.indicator);
         match self.screen {
             Screen::Home | Screen::Shelf => match key {
-                1..=4 if self.count() > 0 => self.move_focus(key),
+                1..=4 if self.count() == 0 => {
+                    self.empty_row = step(self.empty_row, EMPTY_ACTIONS.len(), forward);
+                    self.checked_card = false;
+                }
+                1..=4 => self.move_focus(key),
+                5 if self.count() == 0 => self.choose(EMPTY_ACTIONS[self.empty_row]),
                 5 => self.open(),
                 6 if self.screen == Screen::Home => self.show(Screen::Sections, 0),
                 6 => self.return_to(self.shelf_parent, Action::Library),
@@ -502,7 +523,7 @@ impl Reader {
                     self.settings_failed = !self.scanned || !self.books.save_game(&state);
                 }
                 if exit {
-                    self.return_to(Screen::Sections, Action::Games);
+                    self.return_to(self.game_parent, Action::Games);
                 }
             }
             Screen::Reading => match key {
@@ -529,7 +550,7 @@ impl Reader {
             | Screen::Controls
             | Screen::Display => match key {
                 1..=4 => self.option = step(self.option, self.menu().len(), forward),
-                5 => self.choose(),
+                5 => self.choose(self.action(self.option)),
                 _ => match self.screen {
                     Screen::BookMenu => self.show(Screen::Reading, 0),
                     Screen::ShelfMenu => self.return_to(self.settings_parent, Action::Settings),
