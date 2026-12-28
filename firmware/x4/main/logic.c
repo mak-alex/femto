@@ -11,8 +11,8 @@ x4_key_t x4_decode(int front, int side, bool power)
     if (f) {
         if (front < 450) return KEY_NEXT;
         if (front >= 1050 && front <= 1900) return KEY_PREV;
-        if (front >= 2250 && front <= 3020) return KEY_OK;
-        if (front >= 3150 && front <= 3740) return KEY_BACK;
+        if (front >= 2250 && front <= 3020) return KEY_BACK;
+        if (front >= 3150 && front <= 3740) return KEY_OK;
         return KEY_INVALID;
     }
     if (s) {

@@ -6,8 +6,13 @@
 static void test_keys(void)
 {
     assert(x4_decode(4095, 4095, false) == KEY_NONE);
-    assert(x4_decode(3470, 4095, false) == KEY_BACK);
-    assert(x4_decode(2655, 4095, false) == KEY_OK);
+    // Left-to-right ADC1 readings on the original X4 before user remapping.
+    assert(x4_decode(3594, 4095, false) == KEY_OK);
+    assert(x4_decode(2749, 4095, false) == KEY_BACK);
+    assert(x4_decode(1529, 4095, false) == KEY_PREV);
+    assert(x4_decode(6, 4095, false) == KEY_NEXT);
+    assert(x4_decode(3470, 4095, false) == KEY_OK);
+    assert(x4_decode(2655, 4095, false) == KEY_BACK);
     assert(x4_decode(1470, 4095, false) == KEY_PREV);
     assert(x4_decode(3, 4095, false) == KEY_NEXT);
     assert(x4_decode(4095, 2205, false) == KEY_UP);
