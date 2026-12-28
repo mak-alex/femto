@@ -154,7 +154,7 @@ pub fn fetch_reader(
             struct Excerpt {
                 text: String,
             }
-            let data: Excerpt = request(transport, "GET", &url, limit, cancelled, auth)?;
+            let data: Excerpt = request(transport, "GET", &url, limit, cancelled, auth, language)?;
             page.title = language.tr("Отрывок", "Excerpt", "Үзінді").into();
             page.text = data.text;
         }
@@ -169,13 +169,20 @@ pub fn fetch_reader(
                 #[serde(default)]
                 description: String,
             }
-            let data: Book = request(transport, "GET", &url, limit, cancelled, auth)?;
+            let data: Book = request(transport, "GET", &url, limit, cancelled, auth, language)?;
             page.title = data.metadata.title;
             page.text = data.metadata.description;
         }
         Action::Open(selected) => {
-            let session: Session =
-                request(transport, "POST", &url, limit, cancelled.clone(), auth)?;
+            let session: Session = request(
+                transport,
+                "POST",
+                &url,
+                limit,
+                cancelled.clone(),
+                auth,
+                language,
+            )?;
             if !valid_id(&session.id) {
                 return Err(Error::Field("session id").into());
             }
@@ -194,7 +201,7 @@ pub fn fetch_reader(
                 let mut chapter = close.clone();
                 chapter.set_path(&format!("{}/chapters/{index}", close.path()));
                 chapter.set_query(Some("view=text-notes"));
-                request(transport, "GET", &chapter, limit, cancelled, auth)
+                request(transport, "GET", &chapter, limit, cancelled, auth, language)
             } else {
                 Err(Error::Field("chapter").into())
             };
@@ -207,6 +214,7 @@ pub fn fetch_reader(
                 Limit::Until(Instant::now() + Duration::from_secs(2)),
                 Arc::new(AtomicBool::new(false)),
                 auth,
+                language,
             );
             let chapter = chapter?;
             let label = language.tr("Глава", "Chapter", "Тарау");

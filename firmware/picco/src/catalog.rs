@@ -1,5 +1,5 @@
 use femto_catalog::{
-    BookFormat, Catalog, auth::BasicAuth, browser::Browser, deadline::Limit, foliowake,
+    BookFormat, Catalog, auth::BasicAuth, browser::Browser, deadline::Limit, foliowake, http,
     search::Search, worker::Worker,
 };
 use femto_reader::ui::{CatalogEvent, CatalogIcon, Language, ReaderUi};
@@ -127,11 +127,11 @@ fn tr<'a>(ui: &ReaderUi, en: &'a str, ru: &'a str, kk: &'a str) -> &'a str {
     ui.language().tr3(ru, en, kk)
 }
 
-fn folio_language(language: Language) -> foliowake::Language {
+fn catalog_language(language: Language) -> http::Language {
     match language {
-        Language::English => foliowake::Language::English,
-        Language::Russian => foliowake::Language::Russian,
-        Language::Kazakh => foliowake::Language::Kazakh,
+        Language::English => http::Language::English,
+        Language::Russian => http::Language::Russian,
+        Language::Kazakh => http::Language::Kazakh,
     }
 }
 
@@ -496,10 +496,10 @@ impl CatalogMenu {
                     Limit::SILENCE,
                     cancel,
                     auth.as_ref(),
-                    folio_language(language),
+                    catalog_language(language),
                 )?,
-                SourceKind::Opds => femto_catalog::http::fetch_search(
-                    &mut transport,
+                SourceKind::Opds => http::fetch_search(
+                    &mut http::Localized(transport, catalog_language(language)),
                     &target,
                     Limit::SILENCE,
                     cancel,
@@ -523,7 +523,7 @@ impl CatalogMenu {
                 Limit::SILENCE,
                 cancel,
                 auth.as_ref(),
-                folio_language(language),
+                catalog_language(language),
             )?;
             Ok(Output::Reading(Box::new(page)))
         })
@@ -533,17 +533,18 @@ impl CatalogMenu {
         format: BookFormat,
         source: String,
         worker: &mut Jobs,
+        language: http::Language,
     ) -> io::Result<u64> {
         let directory = self.directory.clone();
         let connection = self.connection();
         let count = Arc::new(DownloadCount::default());
         let observed = count.clone();
         let id = worker.submit(Limit::SILENCE, move |budget, cancel| {
-            let (mut transport, auth) = connection.open()?;
+            let (transport, auth) = connection.open()?;
             let mut staged =
                 femto_reader::download::Staged::new(&directory).map_err(std::io::Error::other)?;
-            femto_catalog::http::download_book(
-                &mut transport,
+            http::download_book(
+                &mut http::Localized(transport, language),
                 &source,
                 format,
                 Limit::SILENCE,
@@ -600,20 +601,26 @@ impl CatalogMenu {
         if worker.is_busy() {
             return;
         }
+        let language = catalog_language(ui.language());
         let started = match self.wanted.take() {
             Some(Request::Discover(source)) => {
                 let connection = self.connection();
                 worker
                     .submit(Limit::SILENCE, move |_, cancel| {
-                        let (mut transport, _) = connection.open()?;
-                        pairing::manifest(&mut transport, &source, Limit::SILENCE, cancel)
-                            .map(|manifest| Output::Fingerprint(Box::new(manifest)))
+                        let (transport, _) = connection.open()?;
+                        pairing::manifest(
+                            &mut http::Localized(transport, language),
+                            &source,
+                            Limit::SILENCE,
+                            cancel,
+                        )
+                        .map(|manifest| Output::Fingerprint(Box::new(manifest)))
                     })
                     .map(|id| (id, Pending::Discover))
             }
             Some(Request::Connect(manifest)) => worker
                 .submit(Limit::SILENCE, move |_, cancel| {
-                    pairing::connect(&manifest, Limit::SILENCE, cancel)
+                    pairing::connect(&manifest, Limit::SILENCE, cancel, language)
                         .map(|profile| Output::Connected(Box::new(profile)))
                 })
                 .map(|id| (id, Pending::Connect)),
@@ -627,7 +634,7 @@ impl CatalogMenu {
                 .fetch(Search::Feed(source), worker, ui)
                 .map(|id| (id, Pending::Return)),
             Some(Request::Download(format, source)) => self
-                .download(format, source, worker)
+                .download(format, source, worker, language)
                 .map(|id| (id, Pending::Download)),
             None => return,
         };

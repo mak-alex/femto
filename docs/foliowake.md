@@ -12,6 +12,8 @@
 | Femto из ветки `main` и FolioWake 0.3.7 | Поиск, фильтры, карточка книги и чтение по главам в гостевом режиме. |
 | Сборки для разработки обоих проектов | Дополнительно доступны сноски поверх страницы, привязка и сохранение книг на карту. [Настройка сервера](https://github.com/mak-alex/foliowake/blob/main/docs/USER_GUIDE.md#подключить-читалку-femto). |
 
+В сборке для разработки Femto передаёт язык меню (`ru`, `en` или `kk`) в заголовке `Accept-Language`. Сервер с поддержкой локализации может вернуть сообщения на этом языке. Текст книги не меняется.
+
 ### Найти и прочитать книгу
 
 1. Подключите Picco и домашний сервер к одной доверенной сети. На сервере включите гостевое чтение в локальной сети и выберите доступные источники.
@@ -48,6 +50,8 @@ Point [FolioWake](https://github.com/mak-alex/foliowake) at folders or ZIP archi
 | Femto 0.2.0 | [Standard OPDS catalogs](catalogs.md#on-the-reader). The **Add FolioWake** option comes in a later build. |
 | Femto `main` and FolioWake 0.3.7 | Search, filters, book details and online guest reading by chapter. |
 | Development builds of both projects | Also offers pop-up notes, device pairing and offline downloads. [Set up the server](https://github.com/mak-alex/foliowake/blob/main/docs/USER_GUIDE.md#подключить-читалку-femto). |
+
+Development builds of Femto send the menu language (`en`, `ru` or `kk`) in `Accept-Language`. Compatible servers can return messages in that language. The book text stays unchanged.
 
 ### Find a book and read online
 
@@ -99,6 +103,8 @@ The [server API](https://github.com/mak-alex/foliowake/blob/main/docs/API.md#ч�
 | Femto 0.2.0 | Кәдімгі OPDS каталогтары бар. **FolioWake қосу** тармағы әзірге жоқ. |
 | Femto жүйесінің `main` тармағы мен FolioWake 0.3.7 | Іздеу, сүзгілер, кітап сипаттамасы және қонақ ретінде тарау бойынша оқу. |
 | Екі жобаның да әзірлеу нұсқасы | Беттегі түсіндірмелер, құрылғыны сервермен байланыстыру және кітапты жад картасына сақтау. |
+
+Femto әзірлеу нұсқасы `Accept-Language` тақырыбында мәзір тілін (`kk`, `ru` немесе `en`) жібереді. Осы тілді қолдайтын сервер хабарларды сол тілде қайтара алады. Кітап мәтіні өзгермейді.
 
 ### Қонақ ретінде оқу
 

@@ -193,9 +193,13 @@ pub fn manifest(
     budget.check()?;
     let mut stream = transport.connect(&url, limit, cancelled.clone())?;
     budget.check()?;
+    let locale = transport
+        .language()
+        .unwrap_or(http::Language::English)
+        .code();
     write!(
         stream,
-        "GET /api/v1/femto HTTP/1.1\r\nHost: {ip}:{port}\r\nUser-Agent: femto\r\nAccept: application/json\r\nAccept-Encoding: identity\r\nConnection: close\r\n\r\n"
+        "GET /api/v1/femto HTTP/1.1\r\nHost: {ip}:{port}\r\nUser-Agent: femto\r\nAccept: application/json\r\nAccept-Language: {locale}\r\nAccept-Encoding: identity\r\nConnection: close\r\n\r\n"
     )?;
     stream.flush()?;
     let info: Discovery = reply(stream, limit, &cancelled)?;
@@ -230,6 +234,7 @@ pub fn connect(
     manifest: &Manifest,
     limit: Limit,
     cancelled: Arc<AtomicBool>,
+    language: http::Language,
 ) -> Result<Profile, http::Error> {
     let mut transport = Pinned::new(
         &manifest.source,
@@ -245,9 +250,10 @@ pub fn connect(
     budget.check()?;
     let token = random_token()?;
     let body = Zeroizing::new(format!(r#"{{"token":"{}"}}"#, token.as_str()));
+    let locale = language.code();
     write!(
         stream,
-        "POST /api/v1/auth/device-connect HTTP/1.1\r\nHost: {}\r\nUser-Agent: femto\r\nX-LibreShelf-Client: femto\r\nAccept: application/json\r\nAccept-Encoding: identity\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+        "POST /api/v1/auth/device-connect HTTP/1.1\r\nHost: {}\r\nUser-Agent: femto\r\nX-LibreShelf-Client: femto\r\nAccept: application/json\r\nAccept-Language: {locale}\r\nAccept-Encoding: identity\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
         transport.socket,
         body.len()
     )?;

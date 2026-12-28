@@ -72,6 +72,7 @@ fn request<T: DeserializeOwned>(
     limit: Limit,
     cancelled: Arc<AtomicBool>,
     auth: Option<&BasicAuth>,
+    language: Language,
 ) -> Result<T, http::Error> {
     if url.fragment().is_some()
         || url.as_str().len() > 4096
@@ -103,10 +104,11 @@ fn request<T: DeserializeOwned>(
     http::check(limit, &cancelled)?;
     let target = &url[Position::BeforePath..Position::AfterQuery];
     let authority = &url[Position::BeforeHost..Position::AfterPort];
+    let locale = language.code();
     // The guest server requires this client marker for open and close.
     write!(
         stream,
-        "{method} {target} HTTP/1.1\r\nHost: {authority}\r\nUser-Agent: femto\r\nAccept: application/json\r\nAccept-Encoding: identity\r\nX-LibreShelf-Client: web\r\nConnection: close\r\n"
+        "{method} {target} HTTP/1.1\r\nHost: {authority}\r\nUser-Agent: femto\r\nAccept: application/json\r\nAccept-Language: {locale}\r\nAccept-Encoding: identity\r\nX-LibreShelf-Client: web\r\nConnection: close\r\n"
     )?;
     if let Some(value) = header {
         write!(stream, "Authorization: {value}\r\n")?;
@@ -504,13 +506,7 @@ impl View {
     }
 }
 
-/// Localize catalog controls, preserving server-provided titles and text.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Language {
-    English,
-    Russian,
-    Kazakh,
-}
+pub use crate::http::Language;
 impl Language {
     fn tr(self, ru: &'static str, en: &'static str, kk: &'static str) -> &'static str {
         match self {
@@ -544,6 +540,7 @@ pub fn fetch_search(
     if base.fragment().is_some() {
         return Err(Error::Url.into());
     }
+    let language = language.into();
     let mut view = View {
         catalog: Catalog {
             source: source.clone(),
@@ -555,18 +552,26 @@ pub fn fetch_search(
             facets: Vec::new(),
         },
         base: base.clone(),
-        language: language.into(),
+        language,
         profile: auth.is_some(),
     };
     let endpoint = base.path();
     if endpoint == FACETS {
-        let data = request(transport, "GET", &at(&base, FACETS), limit, cancelled, auth)?;
+        let data = request(
+            transport,
+            "GET",
+            &at(&base, FACETS),
+            limit,
+            cancelled,
+            auth,
+            language,
+        )?;
         view.facets(data)?;
     } else if let Some(id) = endpoint.strip_prefix("/api/v1/books/") {
         if !valid_id(id) || base.query().is_some() {
             return Err(Error::Url.into());
         }
-        let data = request(transport, "GET", &base, limit, cancelled, auth)?;
+        let data = request(transport, "GET", &base, limit, cancelled, auth, language)?;
         view.book(data, id)?;
     } else {
         let home = endpoint == "/";
@@ -639,12 +644,14 @@ pub fn fetch_search(
             .append_pair("format", "fb2")
             .append_pair("format", "txt");
         let more = if books {
-            let data: Page<Book> = request(transport, "GET", &query, limit, cancelled, auth)?;
+            let data: Page<Book> =
+                request(transport, "GET", &query, limit, cancelled, auth, language)?;
             let more = data.items.len() > PAGE;
             view.books(data);
             more
         } else {
-            let data: Page<Entry> = request(transport, "GET", &query, limit, cancelled, auth)?;
+            let data: Page<Entry> =
+                request(transport, "GET", &query, limit, cancelled, auth, language)?;
             let more = data.items.len() > PAGE;
             view.bibliography(data);
             more

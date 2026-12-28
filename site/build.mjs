@@ -37,7 +37,7 @@ function render(locale, raw) {
   const lang = Object.entries(languages);
   const canonical = site + path;
   const folio = "https://mak-alex.github.io/foliowake/" + path + "#picco";
-  const manual = docs + "foliowake.md#" + (locale === "ru" ? "русский" : "english");
+  const manual = docs + "foliowake.md#" + ({ru: "русский", en: "english", kk: "қазақша"})[locale];
   const t = JSON.parse(JSON.stringify(raw, (_, v) => typeof v === "string" ? escape(v) : v));
   const a = (href, text, glyph = "link") => `<a class="text-link" href="${href}">${text}${icon(glyph)}</a>`;
   const image = (name, alt) => `<a class="capture" href="${asset(name + ".png")}"><img loading="lazy" width="480" height="800" src="${asset(name + ".png")}" alt="${alt}"></a>`;

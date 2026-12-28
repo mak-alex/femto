@@ -6,6 +6,7 @@ Earlier work and test reports are in the [upstream history](docs/status.md#upstr
 
 ## Unreleased
 
+- Browse [OPDS and FolioWake](docs/catalogs.md#on-the-reader) in the reader language. Development builds send `Accept-Language` and prefer matching OPDS 2 titles, author names and navigation labels.
 - Select **Қазақша** in [Settings → Language](docs/navigation.md#language). The reader remembers the choice across restarts. Search by Kazakh genre names and enter Kazakh letters with the KK keyboard. Catalogs, network settings and the hotspot upload page follow the device language.
 - Follow the illustrated Wiki in [English](https://github.com/mak-alex/femto/wiki/EN-Home), [Russian](https://github.com/mak-alex/femto/wiki/Home) or [Kazakh](https://github.com/mak-alex/femto/wiki/KK-Home).
 - Explore the reader, games and [FolioWake](https://mak-alex.github.io/foliowake/#picco) on the [Femto website](https://mak-alex.github.io/femto/) in English, Russian and Kazakh, with localized screens and social previews.

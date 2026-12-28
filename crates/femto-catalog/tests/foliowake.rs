@@ -120,6 +120,44 @@ fn normalizes_browser_links_not_secrets_or_unrelated_endpoints() {
 }
 
 #[test]
+fn interface_language_is_sent_to_foliowake_and_content_is_preserved() {
+    for (language, tag, search) in [
+        (http::Language::Kazakh, "kk", "Атауы бойынша"),
+        (http::Language::English, "en", "By title"),
+        (http::Language::Russian, "ru", "По названию"),
+    ] {
+        let data = json!({"items":[book(ID)]});
+        let mut server = Server {
+            reply: Some(format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nConnection: close\r\n\r\n{data}"
+            )),
+            ..Server::default()
+        };
+        let catalog = foliowake::fetch_search(
+            &mut server,
+            &Search::Feed(ROOT.into()),
+            Limit::SILENCE,
+            Arc::default(),
+            None,
+            language,
+        )
+        .unwrap();
+        assert!(
+            server
+                .request()
+                .contains(&format!("\r\nAccept-Language: {tag}\r\n"))
+        );
+        assert_eq!(catalog.navigation[0].title.as_deref(), Some(search));
+        assert!(
+            catalog
+                .navigation
+                .iter()
+                .any(|l| l.title.as_deref().is_some_and(|t| t.contains("Очерк")))
+        );
+    }
+}
+
+#[test]
 fn guest_pages_are_bounded_and_encode_search_on_the_selected_shelf() {
     let mut server = Server::default();
     let books: Vec<_> = (1..=17).map(|n| book(&format!("b{n}"))).collect();

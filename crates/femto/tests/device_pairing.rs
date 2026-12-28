@@ -119,7 +119,13 @@ fn live_foliowake_pairing() {
     )
     .unwrap();
     assert!(manifest.sha256.eq_ignore_ascii_case(&expected));
-    let profile = pairing::connect(&manifest, Limit::SILENCE, Arc::default()).unwrap();
+    let profile = pairing::connect(
+        &manifest,
+        Limit::SILENCE,
+        Arc::default(),
+        femto_catalog::http::Language::Kazakh,
+    )
+    .unwrap();
     let mut transport = profile.transport().unwrap();
     let auth = profile.auth().unwrap();
     let load = |t: &mut Box<dyn Transport>, search: Search| {
