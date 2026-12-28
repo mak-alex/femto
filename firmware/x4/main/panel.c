@@ -1,5 +1,6 @@
 // SSD1677 Rev 1.0 sections 7–9. Monochrome, full refresh via panel OTP.
 // This path intentionally supplies no custom voltage settings or waveforms.
+#ifndef X4_PANEL_HOST_TEST
 #include "x4.h"
 #include <string.h>
 #include "esp_check.h"
@@ -45,7 +46,7 @@ static esp_err_t wait_idle(int timeout_ms)
     return ESP_ERR_TIMEOUT;
 }
 
-esp_err_t x4_panel_start(void)
+static esp_err_t reset_panel(void)
 {
     gpio_config_t dc_rst = {
         .pin_bit_mask = (1ULL << PIN_DC) | (1ULL << PIN_RST), .mode = GPIO_MODE_OUTPUT,
@@ -67,13 +68,19 @@ esp_err_t x4_panel_start(void)
     COMMAND(0x12);
     ESP_RETURN_ON_ERROR(wait_idle(2000), TAG, "software reset");
 
-    // 480 gates. Increment X (sources) first, then Y. Coordinates in pixels.
-    COMMAND(0x01, (PAGE_WIDTH - 1) & 0xff, (PAGE_WIDTH - 1) >> 8, 0);
-    COMMAND(0x11, 0x03);
-    COMMAND(0x44, 0, 0, (PAGE_HEIGHT - 1) & 0xff, (PAGE_HEIGHT - 1) >> 8);
-    COMMAND(0x45, 0, 0, (PAGE_WIDTH - 1) & 0xff, (PAGE_WIDTH - 1) >> 8);
+    return ESP_OK;
+}
+#endif
+
+esp_err_t x4_panel_start(void)
+{
+    ESP_RETURN_ON_ERROR(reset_panel(), TAG, "reset");
     COMMAND(0x18, 0x80); // Internal temperature sensor.
-    COMMAND(0x21, 0x40); // Ignore the red RAM plane on this black/white panel.
+    // Original X4, GDEQ0426T82. With SM=0 the SSD1677 splits odd and
+    // even gates between the two banks (datasheet §8.1, table 8-2).
+    // This glass needs SM=1 so all 480 columns are driven consecutively.
+    COMMAND(0x01, (PAGE_WIDTH - 1) & 0xff, (PAGE_WIDTH - 1) >> 8, 0x02);
+    COMMAND(0x3c, 0x01);
     return ESP_OK;
 }
 
@@ -83,8 +90,16 @@ esp_err_t x4_panel_draw(const uint8_t *page)
     enum { ROWS = 16 };
     static DMA_ATTR uint8_t stripe[ROWS * PANEL_ROW_BYTES];
     _Static_assert(PAGE_WIDTH % ROWS == 0, "whole number of stripes");
+    // x4_row streams the rightmost portrait column first. The glass
+    // connects RAM gate 479 to that column. Count gates DOWN to zero,
+    // advancing sources 0..799 within each gate. Reset both the full
+    // window and counters before every frame, including after wake.
+    enum { SOURCE_END = PAGE_HEIGHT - 1, GATE_START = PAGE_WIDTH - 1 };
+    COMMAND(0x11, 0x01);
+    COMMAND(0x44, 0, 0, SOURCE_END & 0xff, SOURCE_END >> 8);
+    COMMAND(0x45, GATE_START & 0xff, GATE_START >> 8, 0, 0);
     COMMAND(0x4e, 0, 0);
-    COMMAND(0x4f, 0, 0);
+    COMMAND(0x4f, GATE_START & 0xff, GATE_START >> 8);
     COMMAND(0x24);
     for (int y = 0; y < PAGE_WIDTH; y += ROWS) {
         for (int i = 0; i < ROWS; ++i) {
@@ -92,14 +107,17 @@ esp_err_t x4_panel_draw(const uint8_t *page)
         }
         ESP_RETURN_ON_ERROR(send_bytes(1, stripe, sizeof stripe), TAG, "pixel rows");
     }
+    COMMAND(0x21, 0x40); // Bypass the red RAM plane for this monochrome update.
     COMMAND(0x22, 0xf7); // OTP mode 1, temperature compensation, power off after refresh.
     COMMAND(0x20);
     return wait_idle(15000);
 }
 
+#ifndef X4_PANEL_HOST_TEST
 esp_err_t x4_panel_sleep(void)
 {
     COMMAND(0x10, 0x01);
     vTaskDelay(pdMS_TO_TICKS(20));
     return ESP_OK;
 }
+#endif
