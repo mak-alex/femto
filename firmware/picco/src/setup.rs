@@ -34,6 +34,9 @@ fn service_label(lang: Language, key: &'static str) -> &'static str {
         "Server" => "Сервер",
         "Username" => "Имя пользователя",
         "Password" => "Пароль",
+        "HTTPS token" => "Токен HTTPS",
+        "Invalid FolioWake address" => "Проверьте адрес FolioWake",
+        "FolioWake token requires HTTPS" => "Для токена нужен HTTPS",
         "Allow plain HTTP" => "Разрешить HTTP",
         "Reach through tailnet" => "Через Tailnet",
         "Catalog" => "Каталог",
@@ -616,7 +619,19 @@ impl Setup {
                         .tr("Готово после перезапуска", "Ready after restart")
                         .to_string(),
                     Ok(()) => lang.tr("Готово", "Ready").to_string(),
-                    Err(error) => format!("{}: {error}", lang.tr("Не настроено", "Incomplete")),
+                    Err(error) => {
+                        let message = match error.as_str() {
+                            "Invalid FolioWake address" => {
+                                service_label(lang, "Invalid FolioWake address")
+                            }
+                            "FolioWake token requires HTTPS" => {
+                                service_label(lang, "FolioWake token requires HTTPS")
+                            }
+                            "No address" => lang.tr("Введите адрес", "Enter address"),
+                            _ => &error,
+                        };
+                        format!("{}: {message}", lang.tr("Не настроено", "Incomplete"))
+                    }
                 };
                 push(state, DeviceRowKind::Info, Row::None);
                 service_label(lang, form.title()).to_string()

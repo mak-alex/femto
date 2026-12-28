@@ -463,6 +463,7 @@ fn main() -> Result<()> {
     let mut catalog_jobs = catalog_menu::Jobs::default();
     #[cfg(unix)]
     if let Some(catalog) = &mut catalog {
+        catalog.set_foliowake_state(&args.state);
         catalog.set_transport_factory(std::sync::Arc::new(move |origins| {
             tailnet.routed(host_http::HostTransport { endpoint: None }, origins)
         }));
@@ -672,6 +673,12 @@ fn window_title(reader: &Reader, ui: &ReaderUi, language: Language, error: Optio
         .into()
     } else if ui.is_dictionary_opening() {
         label("Preparing dictionary", "Подготовка словаря").into()
+    } else if ui.is_footnote_open() {
+        label(
+            "Footnote — arrows turn pages, Esc closes",
+            "Сноска — стрелки листают, Esc закрывает",
+        )
+        .into()
     } else if ui.is_preview_opening() {
         label("Opening link preview", "Открытие ссылки").into()
     } else if let Some((page, count)) = ui.preview_page() {
@@ -749,7 +756,8 @@ fn apply_result(
                 *dirty = true;
             }
             // Game turns have their own saves and never advance the book.
-            if (light_changed || (effect != Effect::Unchanged && !ui.is_game_open()))
+            if (light_changed
+                || (effect != Effect::Unchanged && !ui.is_game_open() && !ui.is_footnote_open()))
                 && !ui.focus_on_saved_page(reader)
             {
                 save(reader, state)?;

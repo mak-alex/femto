@@ -5,6 +5,7 @@ pub use acquisition::BookFormat;
 pub mod auth;
 pub mod browser;
 pub mod deadline;
+pub mod foliowake;
 pub mod http;
 mod json;
 mod memory;

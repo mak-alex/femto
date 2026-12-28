@@ -1772,7 +1772,7 @@ fn link_menu_preview_closes_without_navigation_and_follows_explicitly() {
 }
 
 #[test]
-fn tapping_note_references_previews_and_closes_to_reading_while_ordinary_links_jump() {
+fn tapping_notes_shows_an_overlay_and_ordinary_links_still_jump() {
     use femto_reader::controller::Action;
     let mut reader = Reader::new(
         Document::open(
@@ -1797,16 +1797,16 @@ fn tapping_note_references_previews_and_closes_to_reading_while_ordinary_links_j
             })
             .expect("visible link")
     };
+    let original = ui.render(&mut reader, 4).unwrap();
     for index in [0, 1] {
         let (x, y) = coordinates(&reader, index);
         ui.tap(&mut reader, x, y).unwrap();
-        assert!(ui.is_preview_opening() && !ui.is_open());
+        assert!(ui.is_footnote_open() && ui.is_open());
         assert_eq!(reader.position(), origin);
-        finish_preview(&mut ui, &mut reader);
-        assert!(ui.is_open());
-        ui.render(&mut reader, 4).unwrap();
+        assert_ne!(ui.render(&mut reader, 4).unwrap(), original);
         ui.back(&mut reader).unwrap();
         assert!(!ui.is_open());
+        assert_eq!(ui.render(&mut reader, 4).unwrap(), original);
         assert_eq!(reader.dispatch(Action::Back).unwrap(), Effect::Unchanged);
     }
     for index in [5, 6] {
@@ -1830,6 +1830,12 @@ fn tapping_note_references_previews_and_closes_to_reading_while_ordinary_links_j
     assert_eq!(reader.position(), origin);
     let (x, y) = coordinates(&reader, 0);
     ui.tap(&mut reader, x, y).unwrap();
+    ui.select(&mut reader).unwrap();
+    assert!(!ui.is_open());
+    assert_eq!(reader.position(), origin);
+    // The explicit list still offers a full preview and a way to jump.
+    go(&mut ui, &mut reader, &["This book", "Links on this page"]);
+    ui.select(&mut reader).unwrap();
     finish_preview(&mut ui, &mut reader);
     ui.select(&mut reader).unwrap();
     finish_navigation(&mut ui, &mut reader);

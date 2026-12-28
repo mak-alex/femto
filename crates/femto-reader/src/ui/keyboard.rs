@@ -23,6 +23,7 @@ pub(super) struct State {
     symbols: bool,
     upper: bool,
     pub(super) reveal: bool,
+    pub(super) foliowake: bool,
 }
 
 impl State {
@@ -250,7 +251,12 @@ impl ReaderUi {
             ));
         }
         if url {
-            for text in ["https://", "http://", "192.168.", "/opds"] {
+            let endpoint = if self.keyboard.foliowake {
+                ":17410"
+            } else {
+                "/opds"
+            };
+            for text in ["https://", "http://", "192.168.", endpoint] {
                 tools.push(action(text, Action::Insert(text), 10));
             }
         } else if self.secret() {
@@ -346,6 +352,9 @@ impl ReaderUi {
             ru: self.language == Language::Russian,
         };
         let mut context = match self.panel {
+            Some(Panel::CatalogUrl) if self.keyboard.foliowake => {
+                view.local("Адрес сервера и порт", "Server address and port")
+            }
             Some(Panel::CatalogUrl) => view.local("Ссылка на каталог", "Catalog link"),
             Some(Panel::CatalogSearch | Panel::Search) => {
                 view.local("Автор или название", "Title or author")
@@ -361,8 +370,9 @@ impl ReaderUi {
                 let state = self.workshop.as_ref().unwrap();
                 &state.field
             }
-            Some(Panel::CatalogSearch) => {
-                view.local("Поиск в каталоге OPDS", "Search OPDS catalog")
+            Some(Panel::CatalogSearch) => view.local("Поиск в каталоге", "Search catalog"),
+            Some(Panel::CatalogUrl) if self.keyboard.foliowake => {
+                view.local("Адрес FolioWake", "FolioWake URL")
             }
             Some(Panel::CatalogUrl) => view.local("Адрес каталога OPDS", "OPDS catalog URL"),
             Some(Panel::CatalogName) => view.local("Название каталога", "Catalog name"),

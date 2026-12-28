@@ -51,7 +51,7 @@ fn invalid() -> io::Error {
         "invalid or oversized catalog HTTP response",
     )
 }
-fn check(wait: Limit, cancelled: &AtomicBool) -> io::Result<()> {
+pub(crate) fn check(wait: Limit, cancelled: &AtomicBool) -> io::Result<()> {
     if cancelled.load(Ordering::Acquire) {
         return Err(io::Error::new(
             io::ErrorKind::ConnectionAborted,
@@ -471,6 +471,16 @@ fn receive(
     let offset = kind.offset();
     let mut url = crate::web_url(None, source)?;
     url.set_fragment(None);
+    // The native Foliowake API supplies its own paths. Never send its
+    // profile token to OPDS endpoints or follow an acquisition redirect.
+    let profile = auth.filter(|a| a.is_foliowake());
+    if let Some(profile) = profile
+        && (!matches!(kind, Kind::Book(_))
+            || profile.header_for(&url).is_none()
+            || !crate::foliowake::is_download(&url))
+    {
+        return Err(crate::Error::Url.into());
+    }
     let mut visited = BTreeSet::new();
     for redirect in 0..=5 {
         check(wait, &cancelled)?;
@@ -499,7 +509,10 @@ fn receive(
         if matches!(head.status, 301 | 302 | 303 | 307 | 308) {
             let location = head.location.as_deref().ok_or(Error::Redirect)?;
             let next = crate::web_url(Some(&url), location)?;
-            if redirect == 5 || (url.scheme() == "https" && next.scheme() == "http") {
+            if profile.is_some()
+                || redirect == 5
+                || (url.scheme() == "https" && next.scheme() == "http")
+            {
                 return Err(Error::Redirect);
             }
             url = next;

@@ -145,6 +145,8 @@ Keep the original archive in the card’s `femto` directory alongside the hidden
 
 ## Validation
 
+Document each change alongside the code. Keep the [changelog](../CHANGELOG.md), [English README](../README.md), [Russian README](../README.ru.md) and relevant guides current. When the [FolioWake integration](foliowake.md) changes, update the documentation, changelogs and cross-links in both Femto and [FolioWake](https://github.com/mak-alex/foliowake). Clearly label features that require development builds and state which versions have shipped.
+
 For a desktop change, run the workspace suite with the simulator and catalog features enabled. Some tests open loopback sockets. A library sweep and external interoperability tests have their own prerequisites and are skipped by default.
 
 ```sh

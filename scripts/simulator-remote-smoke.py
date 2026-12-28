@@ -66,7 +66,11 @@ with tempfile.TemporaryDirectory(prefix="femto-simulator-") as directory:
         baseline = json.loads(state.read_text())
 
         def volume_menu():
-            assert xdo("key", "--delay", "150", "Tab", *(["Down"] * 7), "Return", "Return", *(["Down"] * 6)).returncode == 0
+            # Reading toolbar → Home → Settings → Remote buttons → Volume up.
+            home = ("Tab", *("Down",) * 5, "Return")
+            settings = (*home, *("Down",) * 8, "Return")
+            remote = (*settings, *("Down",) * 4, "Return")
+            assert xdo("key", "--delay", "150", *remote, *("Down",) * 6).returncode == 0
 
         def binding(action):
             entries = json.loads(state.read_text()).get("remote_bindings") or []

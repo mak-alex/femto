@@ -18,6 +18,11 @@ pub enum Language {
 impl Language {
     pub const ALL: [Self; 2] = [Self::English, Self::Russian];
 
+    /// Localize FictionBook genre codes while preserving custom labels.
+    pub fn genre(self, code: &str) -> &str {
+        self.tr(crate::genres::russian(code), code)
+    }
+
     pub const fn code(self) -> &'static str {
         self.tr("ru", "en")
     }

@@ -4,6 +4,12 @@
 
 Read your own books, play a turn-based adventure and write the next one. Femto runs on the pocket-sized BOOX Picco and in a desktop simulator. Your library and game saves work offline without an account.
 
+> **Femto + [FolioWake](https://github.com/mak-alex/foliowake)**
+>
+> Keep your collection on a home server. On Picco, open **OPDS catalogs → Add FolioWake** to search the collection and start reading over Wi-Fi. Tap an underlined note to read it in place. Pair once to save books for a trip. [Connect the two apps](docs/foliowake.md#english).
+>
+> **Versions.** Femto 0.2.0 supports standard OPDS catalogs. The native FolioWake source and pop-up notes are in the development build. FolioWake 0.3.7 supports guest reading. Pairing and online notes require the updated server.
+
 This fork builds on [eikopf/femto](https://github.com/eikopf/femto), an open-source reader written in Rust. It expands the library with FictionBook and Picco OPUB, adds Russian and English controls, and brings a game engine and a campaign editor to the reader.
 
 | Resume reading | Browse by author | Play *Viy* | Translate a scene |

@@ -422,3 +422,57 @@ fn selecting_the_active_omnibus_in_recent_keeps_its_worker_unless_the_file_chang
     }
     assert_ne!(reader.document.metadata.id, id);
 }
+
+#[test]
+fn fb2_zip_and_xml_share_note_ranges_with_utf8_markers() {
+    use femto_reader::document::Document;
+    let fb2 = r##"<FictionBook xmlns:l="http://www.w3.org/1999/xlink">
+    <body><section><p>Текст <a l:href="#п1" type="note"><sup>[1]</sup></a> и <a l:href="#п2">2</a></p></section></body>
+    <body name="Комментарии"><section><p id="п1">Первое.</p><p>Продолжение.</p><p id="п2">Второе.</p></section></body>
+    </FictionBook>"##;
+    let dir = tempfile::tempdir().unwrap();
+    let zip = archive(&[stored("book.fb2", fb2.as_bytes())]);
+    for (name, bytes) in [("book.fb2", fb2.as_bytes()), ("book.fb2.zip", &zip)] {
+        let path = dir.path().join(name);
+        std::fs::write(&path, bytes).unwrap();
+        let mut doc = Document::open(&path).unwrap();
+        let src = doc.chapter(0).unwrap();
+        assert_eq!(src.links.len(), 2);
+        assert_eq!(src.links[0].label, "[1]");
+        for (link, expected) in src.links.iter().zip([(0, 2), (2, 3)]) {
+            assert!(link.noteref);
+            let (note, pos) = doc.resolve_note(&src.href, &link.href).unwrap();
+            assert_eq!(pos, note.notes[0].start);
+            assert_eq!((pos.block, note.notes[0].end.block), expected);
+        }
+    }
+}
+
+#[test]
+fn epub_legacy_numbers_need_local_note_anchors() {
+    use femto_reader::document::Document;
+    let zip=archive(&[
+        stored("mimetype",b"application/epub+zip"),
+        stored("META-INF/container.xml",br#"<container xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles><rootfile full-path="book.opf" media-type="application/oebps-package+xml"/></rootfiles></container>"#),
+        stored("book.opf",br#"<package xmlns="http://www.idpf.org/2007/opf" version="2.0"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:title>Test</dc:title></metadata><manifest><item id="src" media-type="application/xhtml+xml" href="one.xhtml"/><item id="dest" media-type="application/xhtml+xml" href="two.xhtml"/></manifest><spine><itemref idref="src"/></spine></package>"#),
+        stored("one.xhtml",br#"<html xmlns="http://www.w3.org/1999/xhtml"><body><p>Book<a href="two.xhtml#_ftn1"><sup>[1]</sup></a><a href="two.xhtml#_ftn2">chapter</a><a href="https://example.org/#fn1">1</a><a href="two.xhtml#ch2">2</a></p></body></html>"#),
+        stored("two.xhtml",br#"<html xmlns="http://www.w3.org/1999/xhtml"><body><p id="_ftn1">Note</p><p>Text</p><p id="_ftn2">Next</p></body></html>"#),
+    ]);
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("book.epub");
+    std::fs::write(&path, zip).unwrap();
+    let mut doc = Document::open(path).unwrap();
+    let src = doc.chapter(0).unwrap();
+    assert_eq!(
+        src.links.iter().map(|l| l.noteref).collect::<Vec<_>>(),
+        [true, false, false, false]
+    );
+    let (note, pos) = doc.resolve_note(&src.href, &src.links[0].href).unwrap();
+    assert_eq!(note.notes[0].start, pos);
+    assert_eq!(note.notes[0].end.block, 2);
+    assert!(
+        doc.resolve_note(&src.href, "https://example.org/#fn1")
+            .is_err()
+    );
+    assert!(doc.resolve_note(&src.href, "two.xhtml#missing").is_err());
+}

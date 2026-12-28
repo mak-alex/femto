@@ -11,11 +11,13 @@ use unicode_segmentation::UnicodeSegmentation;
 
 mod bookmarks;
 mod focus;
+mod footnote;
 mod games;
 mod home;
 mod keyboard;
 mod language;
 mod library_view;
+mod online;
 mod shelves;
 mod typography;
 mod workshop;
@@ -63,6 +65,7 @@ enum Panel {
     WordList,
     Links,
     LinkPreview,
+    Footnote,
     Typography,
     /// Device preferences and connections.
     Settings,
@@ -103,7 +106,8 @@ impl Panel {
             | Self::Light
             | Self::Typography
             | Self::Settings
-            | Self::LinkPreview => Self::Root,
+            | Self::LinkPreview
+            | Self::Footnote => Self::Root,
             Self::Chapters | Self::GoTo | Self::Links | Self::Clippings | Self::Kosync => {
                 Self::Book
             }
@@ -450,6 +454,8 @@ pub enum CatalogEvent {
     AddSource,
     SetName,
     Activate(usize),
+    /// Request the next (true) or previous (false) online chapter.
+    Chapter(bool),
     Back,
 }
 
@@ -547,6 +553,7 @@ pub struct ReaderUi {
     navigation: Option<Navigating>,
     navigation_return: Option<Panel>,
     preview: Option<LinkPreview>,
+    footnote: Option<Box<footnote::Note>>,
     preview_opening: Option<PreviewOpening>,
     preview_return: Option<Panel>,
     reflow: Option<Reflowing>,
@@ -573,6 +580,7 @@ pub struct ReaderUi {
     catalog_icons: Vec<CatalogIcon>,
     catalog_query: String,
     catalog_busy: bool,
+    online: Option<Box<online::Reading>>,
     device_available: bool,
     device_from_workshop: bool,
     device_event: Option<DeviceEvent>,
@@ -824,7 +832,7 @@ impl ReaderUi {
             || self.is_opening()
             || self.is_reflowing()
             || self.is_preview_opening()
-            || matches!(self.panel, Some(Panel::LinkPreview))
+            || matches!(self.panel, Some(Panel::LinkPreview | Panel::Footnote))
         {
             return Ok(Effect::Unchanged);
         }
@@ -947,7 +955,7 @@ impl ReaderUi {
         matches!(
             self.panel,
             Some(Panel::Catalog | Panel::CatalogSearch | Panel::CatalogUrl | Panel::CatalogName)
-        )
+        ) || (self.is_footnote_open() && self.online.is_some())
     }
     /// Return from Wi-Fi setup without a second catalog request.
     pub fn return_to_catalog(&mut self) {
@@ -975,6 +983,10 @@ impl ReaderUi {
                 break;
             }
         }
+    }
+    pub fn open_foliowake_url(&mut self, initial_url: &str) {
+        self.open_catalog_url(initial_url);
+        self.keyboard.foliowake = true;
     }
     pub fn open_catalog_search(&mut self) {
         self.preview = None;
@@ -1055,9 +1067,11 @@ impl ReaderUi {
     /// Leaves the catalog for the menu it was opened from.
     pub fn close_catalog(&mut self) {
         if self.is_catalog_open() {
+            self.footnote = None;
             self.panel = Some(Panel::Catalog);
             self.leave();
         }
+        self.online = None;
     }
     /// Leaves the sync panel for the menu it was opened from.
     pub fn close_kosync(&mut self) {
@@ -1179,6 +1193,8 @@ impl ReaderUi {
     }
     pub fn set_catalog_view(&mut self, title: &str, rows: &[String]) -> Result<()> {
         self.set_catalog_rows(rows)?;
+        self.footnote = None;
+        self.online = None;
         self.catalog_title = rows_clean(title);
         self.panel = Some(Panel::Catalog);
         self.selected = 0;
@@ -1219,7 +1235,7 @@ impl ReaderUi {
     }
     /// The selected row of the catalog list, while that list is showing.
     pub fn catalog_position(&self) -> Option<usize> {
-        matches!(self.panel, Some(Panel::Catalog))
+        (matches!(self.panel, Some(Panel::Catalog)) && self.online.is_none())
             .then(|| self.selected.min(self.catalog_rows.len().saturating_sub(1)))
     }
     pub fn set_catalog_position(&mut self, position: usize) {
@@ -1261,16 +1277,20 @@ impl ReaderUi {
     }
     /// Whether a turn moves through pages rather than a menu selection.
     pub fn turns_pages(&self) -> bool {
-        matches!(
-            self.panel,
-            None | Some(Panel::SelectWord | Panel::LinkPreview)
-        )
+        self.is_reading_online()
+            || matches!(
+                self.panel,
+                None | Some(Panel::SelectWord | Panel::LinkPreview | Panel::Footnote)
+            )
     }
     /// A swipe turns a reading page and moves a menu by one page of entries.
     pub fn swipe(&mut self, reader: &mut Reader, next: bool) -> Result<Effect> {
         // Input waits for pending work; Back abandons it.
         if self.is_busy() {
             return Ok(Effect::Unchanged);
+        }
+        if self.is_reading_online() {
+            return self.turn(reader, next);
         }
         if self.panel == Some(Panel::Games) {
             return self.game_swipe(reader, next);
@@ -1280,7 +1300,7 @@ impl ReaderUi {
         }
         if matches!(
             self.panel,
-            None | Some(Panel::SelectWord | Panel::LinkPreview)
+            None | Some(Panel::SelectWord | Panel::LinkPreview | Panel::Footnote)
         ) || self.is_editing()
             || self.home_active(reader)
         {
@@ -1492,6 +1512,7 @@ impl ReaderUi {
             || self.is_reflowing()
             || self.is_opening()
             || self.is_preview_opening()
+            || self.is_footnote_open()
         {
             return Ok(Effect::Unchanged);
         }
@@ -1580,7 +1601,7 @@ impl ReaderUi {
             || self.is_reflowing()
             || self.is_opening()
             || self.is_preview_opening()
-            || matches!(self.panel, Some(Panel::LinkPreview))
+            || matches!(self.panel, Some(Panel::LinkPreview | Panel::Footnote))
             || rotation == reader.state.rotation
         {
             return Ok(Effect::Unchanged);
@@ -1613,7 +1634,7 @@ impl ReaderUi {
             || self.is_reflowing()
             || self.is_opening()
             || self.is_preview_opening()
-            || matches!(self.panel, Some(Panel::LinkPreview))
+            || matches!(self.panel, Some(Panel::LinkPreview | Panel::Footnote))
             || next == crate::state::BookTypography::current(&reader.state)
         {
             return Ok(Effect::Unchanged);
@@ -1942,6 +1963,8 @@ impl ReaderUi {
         Ok(())
     }
     pub fn open_library(&mut self) {
+        self.footnote = None;
+        self.online = None;
         self.games = None;
         if let Some(s) = self.workshop.as_mut() {
             s.trial = None;
@@ -1970,7 +1993,10 @@ impl ReaderUi {
                 && !(self.refreshing_downloads()
                     && (self.is_catalog_open()
                         || self.is_device_open()
-                        || matches!(self.panel, None | Some(Panel::Root | Panel::Library))))
+                        || matches!(
+                            self.panel,
+                            None | Some(Panel::Root | Panel::Library | Panel::Footnote)
+                        )))
     }
     fn foreground_work(&self) -> bool {
         self.is_navigating()
@@ -2044,6 +2070,11 @@ impl ReaderUi {
     }
 
     pub fn back(&mut self, reader: &mut Reader) -> Result<Effect> {
+        if self.is_footnote_open() {
+            self.footnote = None;
+            self.panel = self.online.as_ref().map(|_| Panel::Catalog);
+            return Ok(Effect::Redraw);
+        }
         // Back abandons the active operation, never the independent OPDS
         // refresh. Otherwise a cancelled book open would lose the update.
         if self.foreground_work() || (self.is_scanning() && !self.refreshing_downloads()) {
@@ -2127,6 +2158,8 @@ impl ReaderUi {
         Ok(Effect::Redraw)
     }
     pub fn open(&mut self) {
+        self.footnote = None;
+        self.online = None;
         self.games = None;
         if let Some(s) = self.workshop.as_mut() {
             s.trial = None;
@@ -2161,6 +2194,12 @@ impl ReaderUi {
         // Input waits for pending work; Back abandons it.
         if self.is_busy() {
             return Ok(Effect::Unchanged);
+        }
+        if self.is_reading_online() {
+            return self.turn_online(reader, next);
+        }
+        if self.is_footnote_open() {
+            return self.turn_footnote(reader, next);
         }
         if let Some(info) = &mut self.book_list.details {
             return Ok(info.turn(next));
@@ -2307,7 +2346,11 @@ impl ReaderUi {
     pub fn tap(&mut self, reader: &mut Reader, x: u32, y: u32) -> Result<Effect> {
         // Input waits for pending work; Back abandons it.
         if self.is_busy() {
-            if self.catalog_busy && x < library_view::EDGE && y < 76 {
+            if self.catalog_busy
+                && ((x < library_view::EDGE && y < 76)
+                    || (self.is_reading_online()
+                        && y >= reader.state.layout.height.saturating_sub(online::FOOTER)))
+            {
                 return self.back(reader);
             }
             return Ok(Effect::Unchanged);
@@ -2315,6 +2358,18 @@ impl ReaderUi {
         let layout = reader.state.layout;
         if x >= layout.width || y >= layout.height {
             return Ok(Effect::Unchanged);
+        }
+        if self.is_footnote_open() {
+            return self.tap_footnote(reader, x as usize, y as usize);
+        }
+        if self.is_reading_online() {
+            if y >= layout.height.saturating_sub(online::FOOTER) {
+                return self.back(reader);
+            }
+            if let Some((marker, text)) = self.online_note_at(reader, x, y)? {
+                return self.show_footnote(reader, x, y, &marker, &text);
+            }
+            return self.turn(reader, x >= layout.width / 3);
         }
         if self.is_editing() {
             return self.tap_keyboard(reader, x, y);
@@ -2365,6 +2420,9 @@ impl ReaderUi {
                     return Ok(Effect::Redraw);
                 }
                 return self.turn(reader, x >= layout.width * 2 / 3);
+            }
+            if let Some((marker, text)) = reader.footnote_at(x, y)? {
+                return self.show_footnote(reader, x, y, &marker, &text);
             }
             if let Some(index) = reader.link_at(x, y) {
                 if reader.page_links()[index].noteref {
@@ -2514,7 +2572,9 @@ impl ReaderUi {
         if self.is_busy() {
             return Ok(Effect::Unchanged);
         }
-        if matches!(self.panel, Some(Panel::SelectWord)) {
+        if self.is_reading_online()
+            || matches!(self.panel, Some(Panel::SelectWord | Panel::Footnote))
+        {
             return self.back(reader);
         }
         if matches!(self.panel, Some(Panel::LinkPreview)) {
@@ -3668,7 +3728,7 @@ impl ReaderUi {
                 (labels.clippings.into(), Command::Open(Panel::Clippings)),
             ])
             .collect(),
-            Panel::LinkPreview => Vec::new(),
+            Panel::LinkPreview | Panel::Footnote => Vec::new(),
             Panel::Links => reader
                 .page_links()
                 .iter()
@@ -3889,6 +3949,24 @@ impl ReaderUi {
     }
 
     fn render_view(&self, reader: &mut Reader, levels: u16) -> Result<Vec<u8>> {
+        if self.panel.is_none() || self.is_footnote_open() {
+            let pixels = if self.is_footnote_open() && self.online.is_some() {
+                self.render_online(reader, levels)?
+            } else {
+                let mut pixels = reader.render(levels)?;
+                self.status_line(reader, &mut pixels, levels)?;
+                self.guide(reader, &mut pixels);
+                Self::bookmark_ribbon(reader, &mut pixels);
+                pixels
+            };
+            if self.is_footnote_open() {
+                return self.draw_footnote(reader, levels, pixels);
+            }
+            return Ok(pixels);
+        }
+        if self.is_reading_online() {
+            return self.render_online(reader, levels);
+        }
         if self.panel == Some(Panel::Games) {
             return self.render_games(reader, levels);
         }
@@ -3899,13 +3977,7 @@ impl ReaderUi {
             return self.render_home(reader, levels);
         }
         let labels = self.language.labels();
-        let Some(panel) = self.panel else {
-            let mut pixels = reader.render(levels)?;
-            self.status_line(reader, &mut pixels, levels)?;
-            self.guide(reader, &mut pixels);
-            Self::bookmark_ribbon(reader, &mut pixels);
-            return Ok(pixels);
-        };
+        let panel = self.panel.unwrap();
         if matches!(panel, Panel::SelectWord) {
             let width = reader.state.layout.width as usize;
             let height = reader.state.layout.height as usize;
@@ -4005,6 +4077,7 @@ impl ReaderUi {
             Panel::WordList => labels.choose_word,
             Panel::Links => labels.page_links,
             Panel::LinkPreview => labels.link_preview,
+            Panel::Footnote => self.language.tr("Сноска", "Footnote"),
             Panel::Typography => labels.typography,
             Panel::Fonts => labels.font,
             Panel::Gestures => labels.reading_gestures,

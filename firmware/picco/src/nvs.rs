@@ -22,8 +22,8 @@ pub fn partition() -> Result<EspDefaultNvsPartition, String> {
         .clone()
 }
 
-fn open(write: bool) -> Result<EspDefaultNvs, String> {
-    EspDefaultNvs::new(partition()?, NAMESPACE, write).map_err(|e| e.to_string())
+fn open_write() -> Result<EspDefaultNvs, String> {
+    EspDefaultNvs::new(partition()?, NAMESPACE, true).map_err(|e| e.to_string())
 }
 
 /// Reads a setting. A missing namespace or key is `None`.
@@ -33,8 +33,10 @@ pub fn get(key: &str) -> Result<Option<Zeroizing<Vec<u8>>>, String> {
 
 fn read(key: &str) -> Result<Option<Zeroizing<Vec<u8>>>, String> {
     // A read-only open fails while the namespace does not exist yet.
-    let Ok(nvs) = open(false) else {
-        return Ok(None);
+    let nvs = match EspDefaultNvs::new(partition()?, NAMESPACE, false) {
+        Ok(nvs) => nvs,
+        Err(error) if error.code() == sys::ESP_ERR_NVS_NOT_FOUND => return Ok(None),
+        Err(error) => return Err(error.to_string()),
     };
     let Some(length) = nvs.blob_len(key).map_err(|e| e.to_string())? else {
         return Ok(None);
@@ -59,12 +61,28 @@ pub fn set(key: &str, value: &[u8]) -> Result<(), String> {
     }
     let name = std::ffi::CString::new(key).map_err(|e| e.to_string())?;
     crate::threads::on_internal_stack(|| {
-        let nvs = open(true)?;
+        let nvs = open_write()?;
         // `EspNvs::set_blob` erases the key first, which loses the stored
         // value when the write fails or the reader resets between the two.
         // NVS replaces a blob by itself, keeping the old one until then.
-        esp!(unsafe { sys::nvs_set_blob(nvs.handle(), name.as_ptr(), value.as_ptr().cast(), value.len()) })
-            .and_then(|()| esp!(unsafe { sys::nvs_commit(nvs.handle()) }))
+        esp!(unsafe {
+            sys::nvs_set_blob(
+                nvs.handle(),
+                name.as_ptr(),
+                value.as_ptr().cast(),
+                value.len(),
+            )
+        })
+        .and_then(|()| esp!(unsafe { sys::nvs_commit(nvs.handle()) }))
+        .map_err(|e| e.to_string())
+    })
+}
+
+pub fn remove(key: &str) -> Result<(), String> {
+    crate::threads::on_internal_stack(|| {
+        open_write()?
+            .remove(key)
+            .map(|_| ())
             .map_err(|e| e.to_string())
     })
 }

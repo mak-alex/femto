@@ -12,6 +12,16 @@ The desktop simulator shows a sample library at the Picco’s native 480 × 800 
 
 На снимках симулятора открыта тестовая библиотека в разрешении Picco 480 × 800. Если у книги нет обложки, Femto рисует пейзаж.
 
+## Femto + FolioWake
+
+| [Connected library](../foliowake.md#english) · Домашняя библиотека | [Pop-up footnote](../foliowake.md#русский) · Сноска поверх страницы |
+| --- | --- |
+| [![FolioWake catalog with search, authors, series, genres and languages](foliowake.png)](foliowake.png) | [![A short definition above the underlined reference in a sample chapter](footnote.png)](footnote.png) |
+
+**Development build after 0.2.0.** The simulator shows a paired [FolioWake](https://github.com/mak-alex/foliowake) catalog. The sample chapter on the right demonstrates a note. Tap outside it to return to the same line.
+
+**Сборка для разработки после 0.2.0.** Слева открыт каталог [FolioWake](https://github.com/mak-alex/foliowake) после привязки симулятора к серверу. Справа показана сноска в тестовой главе. Коснись страницы за пределами сноски, чтобы продолжить с той же строки.
+
 ## Viy / Вий. Чёрная книга
 
 | [The Captain’s Yard](../adventures.md#как-начать) · Двор сотника | [On-device editor](../adventures.md#как-перевести-кампанию-на-читалке) · Перевод на читалке |

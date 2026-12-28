@@ -4,7 +4,8 @@
 
 Open **Home → OPDS catalogs** (**Каталоги OPDS**). The source list works offline. A fresh library includes [Флибуста](https://flibusta.is/opds). Choose a source to connect. On Picco, **Wi-Fi settings** opens the network picker.
 
-- **Add catalog** accepts the HTTP or HTTPS feed address. The keyboard starts in English with digits and punctuation. Tap `http://` or `https://` to change the scheme. The `192.168.` and `/opds` shortcuts append text. Saving a URL does not fetch it.
+- **Add OPDS catalog** accepts the HTTP or HTTPS feed address. The keyboard starts in English with digits and punctuation. Tap `http://` or `https://` to change the scheme. The `192.168.` and `/opds` shortcuts append text. Saving a URL does not fetch it.
+- **[Add FolioWake](foliowake.md#english)** accepts the home server address. The development build uses the native FolioWake API here. Its lines in `catalog.urls` have an extra `foliowake` field followed by a tab before the URL. This source type needs a newer build than 0.2.0.
 - **Manage catalogs** lets you rename your sources, change their addresses or remove them after confirmation. It can also hide and restore Флибуста. A separate, optional **My catalog** profile for authentication and explicit network routing is configured in [device settings](device-network.md#catalog-menu).
 - Open sections, books or the search offered by the catalog. Use **RU** and **EN** to switch writing systems. Search keeps the original text, including `ё`.
 - Select a book to see its available downloads. Choose EPUB, FB2, FB2.ZIP or TXT when offered. **Open book** starts reading from the saved file. Back returns to the catalog. The library updates in the background. Back during a request cancels it.

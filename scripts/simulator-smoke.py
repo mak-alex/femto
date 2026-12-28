@@ -401,8 +401,8 @@ with tempfile.TemporaryDirectory(prefix="femto-simulator-") as directory:
         assert xdo("key", "q").returncode == 0
         assert app.wait(timeout=10) == 0, app.stderr.read().decode()
         app, window = start(extra=("--dictionary-directory", str(dictionaries)))
-        # Settings starts with Library, followed here by the dictionary chooser.
-        assert xdo("key", "--delay", "150", *SETTINGS, "Down", "Return", "Down", "Return").returncode == 0
+        # Library and Language precede the dictionary chooser on this build.
+        assert xdo("key", "--delay", "150", *SETTINGS, "Down", "Down", "Return", "Down", "Return").returncode == 0
         wait_for(lambda: json.loads(state.read_text()).get("dictionary_name") == "b.ifo", app, "persist dictionary choice")
         reading_frame().save(output / "dictionary-chooser.png")
         assert xdo("key", "--delay", "150", "BackSpace", "BackSpace", "BackSpace").returncode == 0
@@ -602,24 +602,30 @@ with tempfile.TemporaryDirectory(prefix="femto-simulator-") as directory:
         origin = saved()["position"]
         bookmarks = saved()["bookmarks"]
 
-        def preview_ready():
-            return "Link preview 1/1" in xdo("getwindowname", window).stdout
+        def note_ready():
+            return "Footnote —" in xdo("getwindowname", window).stdout
 
         time.sleep(0.2)
         ImageGrab.grab(xdisplay=display).save(output / "noterefs.png")
         press(70, 40)  # EPUB-marked note reference on the first line.
-        wait_for(preview_ready, app, "cooperative note preview")
+        wait_for(note_ready, app, "footnote overlay")
         assert saved()["position"] == origin
         assert saved()["bookmarks"] == bookmarks
         ImageGrab.grab(xdisplay=display).save(output / "note-preview.png")
         click(20, 750)  # Close directly to the source reading page.
-        wait_for(lambda: "preview" not in xdo("getwindowname", window).stdout, app, "preview close")
+        wait_for(lambda: not note_ready(), app, "tap outside note to close")
         assert saved()["position"] == origin
         assert xdo("key", "BackSpace").returncode == 0
         time.sleep(0.2)
         assert saved()["position"] == origin
         press(70, 40)
-        wait_for(preview_ready, app, "reopened note preview")
+        wait_for(note_ready, app, "reopened note")
+        assert xdo("key", "Return").returncode == 0
+        wait_for(lambda: not note_ready(), app, "close note with Select")
+        assert saved()["position"] == origin
+        # The explicit links menu still offers a full preview and Follow.
+        assert xdo("key", "--delay", "150", *MORE, "Down", "Down", "Return", "Return").returncode == 0
+        wait_for(lambda: "Link preview 1/1" in xdo("getwindowname", window).stdout, app, "full link preview")
         assert xdo("key", "Return").returncode == 0  # Follow the note outside the reading spine.
         wait_for(lambda: saved()["position"]["chapter"] > 0, app, "explicit note follow")
         assert xdo("key", "BackSpace").returncode == 0
@@ -699,7 +705,7 @@ with tempfile.TemporaryDirectory(prefix="femto-simulator-") as directory:
             assert xdo("key", "Return").returncode == 0
             sources = library / "catalog.urls"
             wait_for(lambda: sources.exists() and url in sources.read_text().splitlines(), app, "save OPDS source")
-            press(200, 450)  # Manage sources.
+            press(200, 550)  # Manage sources, after Add OPDS and Add FolioWake.
             press(200, 150)  # Local server.
             time.sleep(0.2)
             reading_frame().save(output / "opds-manage.png")
@@ -804,7 +810,7 @@ with tempfile.TemporaryDirectory(prefix="femto-simulator-") as directory:
         config.chmod(0o600)
         try:
             app, window = start(extra=("--tailnet-directory", str(tailnet_root), "--tailnet-endpoint", f"127.0.0.1:{port}"))
-            assert xdo("key", "--delay", "100", *SETTINGS, "Down", "Return", "Return").returncode == 0
+            assert xdo("key", "--delay", "100", *SETTINGS, "Down", "Down", "Return", "Return").returncode == 0
             time.sleep(0.4)
             assert not (tailnet_root / "identity").exists(), "Connect must not create an identity"
             assert xdo("key", "--delay", "150", "Down", "Return").returncode == 0

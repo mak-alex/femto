@@ -4,6 +4,12 @@ This log tracks user-facing changes in the [mak-alex fork](README.md).
 The starting point is [eikopf/femto at `0abd775`](https://github.com/eikopf/femto/commit/0abd775b998f77c45ace6011b973cb72dee8e83a).
 Earlier work and test reports are in the [upstream history](docs/status.md#upstream-history).
 
+## Unreleased
+
+- Tap a [footnote](docs/navigation.md#quick-footnotes) in FB2, FB2.ZIP, EPUB or OPUB and page through its text without leaving the reading page. Compatible FolioWake servers also supply notes for online chapters.
+- Add a [FolioWake home server](docs/foliowake.md#english) alongside OPDS sources. Browse, search, filter and read text online chapter by chapter as a guest.
+- Pair once with a compatible FolioWake server by checking its certificate fingerprint. The reader remembers the device profile and offers author and series indexes, favorites and offline downloads of EPUB, FB2 and TXT books.
+
 ## [0.2.0](https://github.com/mak-alex/femto/releases/tag/v0.2.0) · 2026-12-28
 
 First release of the mak-alex fork for the BOOX Picco. The firmware uses four gray levels, Russian on a fresh profile and no Bluetooth. The [release assets](https://github.com/mak-alex/femto/releases/tag/v0.2.0) include the firmware image, its manifest and a separate bilingual *Viy. The Black Book* adventure.

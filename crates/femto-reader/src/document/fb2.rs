@@ -507,7 +507,13 @@ impl Index {
                         if attr(tag, b"name", out.enc)?.is_some_and(|n| {
                             matches!(
                                 n.trim().to_lowercase().as_str(),
-                                "notes" | "comments" | "примечания" | "сноски"
+                                "notes"
+                                    | "comments"
+                                    | "footnotes"
+                                    | "endnotes"
+                                    | "примечания"
+                                    | "сноски"
+                                    | "комментарии"
                             )
                         }) {
                             out.first_note.get_or_insert(out.parts.len());
@@ -757,7 +763,8 @@ fn render(
                             && let Some(dest) = ids.get(id)
                         {
                             let noteref = *dest >= first_note
-                                || attr(tag, b"type", UTF_8)?.as_deref() == Some("note");
+                                || attr(tag, b"type", UTF_8)?
+                                    .is_some_and(|v| v.trim().eq_ignore_ascii_case("note"));
                             link = Some((here, format!("{}#{id}", href(*dest)), noteref));
                         }
                     }
@@ -772,16 +779,24 @@ fn render(
                     && start.block == chapter.blocks.len()
                     && start.byte < paragraph.text.len()
                 {
-                    chapter.links.push(DocumentLink {
-                        start,
-                        end: Locator {
-                            byte: paragraph.text.len(),
-                            ..start
-                        },
-                        href,
-                        noteref,
-                        label: paragraph.text[start.byte..].to_owned(),
-                    });
+                    // Whitespace preceding the opening tag can be deferred
+                    // until the first visible run. Keep it outside the marker.
+                    let label = paragraph.text[start.byte..].trim_start();
+                    if !label.is_empty() {
+                        chapter.links.push(DocumentLink {
+                            start: Locator {
+                                byte: paragraph.text.len() - label.len(),
+                                ..start
+                            },
+                            end: Locator {
+                                byte: paragraph.text.len(),
+                                ..start
+                            },
+                            noteref: noteref || super::notes::legacy_reference(&href, label),
+                            href,
+                            label: label.to_owned(),
+                        });
+                    }
                 }
                 if is_block(name) {
                     space = None;
