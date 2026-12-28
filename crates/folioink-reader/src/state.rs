@@ -105,6 +105,10 @@ pub struct BookState {
     pub position: Locator,
     pub bookmarks: Vec<Bookmark>,
     pub last_opened: u64,
+    /// Last estimate from the open document. Old bookmarks and synced locators
+    /// do not imply a chapter count and can be shown without an estimate.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub progress_percent: Option<u8>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub clippings: Vec<crate::clipping::Clipping>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -363,12 +367,63 @@ impl Rotation {
     }
 }
 
+/// Native portrait Home. An absent preference preserves the 0.3.1 layout.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum HomeLayout {
+    Reading,
+    Shelf,
+    #[default]
+    Classic,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum HomeShortcut {
+    Books,
+    Games,
+    Authors,
+    Series,
+    Genres,
+    Folders,
+    Catalog,
+    Settings,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct HomePreferences {
+    pub layout: HomeLayout,
+    pub cover: bool,
+    pub long_title: bool,
+    pub shortcuts: [HomeShortcut; 2],
+}
+
+impl Default for HomePreferences {
+    fn default() -> Self {
+        Self {
+            layout: HomeLayout::Classic,
+            cover: true,
+            long_title: true,
+            shortcuts: [HomeShortcut::Books, HomeShortcut::Games],
+        }
+    }
+}
+
+impl HomePreferences {
+    fn is_default(&self) -> bool {
+        self == &Self::default()
+    }
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct ReaderState {
     pub version: u32,
     /// A missing preference keeps the frontend default, including on pre-language cards.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ui_language: Option<crate::ui::Language>,
+    #[serde(default, skip_serializing_if = "HomePreferences::is_default")]
+    pub home: HomePreferences,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub dictionary_name: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -416,6 +471,7 @@ impl Default for ReaderState {
         Self {
             version: STATE_VERSION,
             ui_language: None,
+            home: HomePreferences::default(),
             dictionary_name: None,
             remote_bindings: None,
             font_family: None,
@@ -494,6 +550,9 @@ impl ReaderState {
 
     pub fn set_position(&mut self, id: &str, position: Locator, now: u64) {
         let book = self.books.entry(id.into()).or_default();
+        if book.position != position {
+            book.progress_percent = None;
+        }
         book.position = position;
         book.last_opened = now;
     }
