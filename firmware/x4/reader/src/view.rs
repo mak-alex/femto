@@ -1,6 +1,7 @@
 use crate::graphics::{BODY, CAPTION, Canvas, Frame, TITLE, UI};
 use crate::{
-    Action, EMPTY_ACTIONS, Indicator, LANGUAGE, REFRESH_INTERVALS, Reader, SECTIONS, Screen, Theme,
+    AUTO_REFRESH, Action, EMPTY_ACTIONS, Indicator, LANGUAGE, REFRESH_INTERVALS, Reader, SECTIONS,
+    Screen, Theme,
 };
 
 pub(super) enum Arrows {
@@ -415,6 +416,7 @@ impl Reader {
                 Action::RefreshInterval => (
                     self.t("Full refresh", "Очистка", "Тазарту"),
                     match REFRESH_INTERVALS[self.interval] {
+                        AUTO_REFRESH => self.t("Auto", "Авто", "Авто"),
                         5 => self.t("Every 5 frames", "Каждые 5 кадров", "Әр 5 кадр"),
                         10 => self.t("Every 10 frames", "Каждые 10 кадров", "Әр 10 кадр"),
                         15 => self.t("Every 15 frames", "Каждые 15 кадров", "Әр 15 кадр"),
@@ -432,6 +434,14 @@ impl Reader {
                 Action::ClearScreen => (
                     self.t("Refresh now", "Очистить экран", "Экранды тазарту"),
                     "",
+                ),
+                Action::RefreshSpeed => (
+                    self.t("Speed", "Скорость", "Жылдамдық"),
+                    if self.fast_mode {
+                        self.t("Fast", "Быстрая", "Жылдам")
+                    } else {
+                        self.t("Normal", "Обычная", "Қалыпты")
+                    },
                 ),
                 Action::Priority => (
                     self.t("First section", "Первый пункт", "Бірінші бөлім"),
@@ -519,9 +529,7 @@ impl Reader {
             );
             d.right(447, baseline, UI, value, false);
         }
-        if self.settings_failed {
-            d.center(675, CAPTION, self.failed());
-        } else if self.screen == Screen::Controls {
+        if self.screen == Screen::Controls {
             d.center(
                 572,
                 CAPTION,
@@ -532,22 +540,52 @@ impl Reader {
                 ),
             );
         } else if self.screen == Screen::Display {
+            if REFRESH_INTERVALS[self.interval] == AUTO_REFRESH {
+                d.center(
+                    454,
+                    CAPTION,
+                    self.t(
+                        "Auto clears on the 10th change in one area",
+                        "Автоочистка при 10-й смене одного участка",
+                        "Бір аймақ 10 рет өзгергенде немесе",
+                    ),
+                );
+                d.center(
+                    488,
+                    CAPTION,
+                    self.t(
+                        "or after 15 quick refreshes.",
+                        "или после 15 быстрых обновлений.",
+                        "15 жылдам жаңартудан кейін тазартады.",
+                    ),
+                );
+            } else {
+                d.center(
+                    454,
+                    CAPTION,
+                    self.t(
+                        "Longer intervals reduce flashing.",
+                        "Чем реже очистка, тем меньше вспышек.",
+                        "Аралық ұзарса, экран сирек жыпылықтайды.",
+                    ),
+                );
+            }
             d.center(
-                420,
+                552,
                 CAPTION,
                 self.t(
-                    "Full refresh clears faint traces.",
-                    "Очистка убирает следы текста.",
-                    "Тазарту мәтін іздерін кетіреді.",
+                    "Fast updates may leave faint traces.",
+                    "В быстром режиме могут остаться следы.",
+                    "Жылдам режимде мәтін іздері қалуы мүмкін.",
                 ),
             );
             d.center(
-                454,
+                586,
                 CAPTION,
                 self.t(
-                    "Longer intervals reduce flashing.",
-                    "Чем реже очистка, тем меньше вспышек.",
-                    "Аралық ұзарса, экран сирек жыпылықтайды.",
+                    "Choose “Refresh now” to clear them.",
+                    "Чтобы убрать их, выберите «Очистить экран».",
+                    "Кетіргіңіз келсе, «Экранды тазарту» таңдаңыз.",
                 ),
             );
         } else if self.screen == Screen::BookMenu {
@@ -562,7 +600,11 @@ impl Reader {
                 self.t("A quiet morning", "Тихое утро", "Арайлы таң"),
             );
         }
-        if !self.settings_failed {
+        // Missing cards prevent persistence, but the current session still
+        // uses the selected speed and needs the warning about ghosting.
+        if self.settings_failed {
+            d.center(675, CAPTION, self.failed());
+        } else {
             self.side_hint(d);
         }
         self.menu_hints(d, self.t("Back", "Назад", "Артқа"));

@@ -10,6 +10,9 @@ const MIB: u32 = 1024 * 1024;
 const MAX_FILE: u32 = 128 * MIB;
 const MEMBER: u32 = 32 * MIB;
 const NAME: usize = 511;
+const CENTRAL_HEADER: usize = 46;
+const DIRECTORY_WINDOW: usize = 4096;
+const SECTOR: u32 = 512;
 const WINDOW: usize = 32768;
 const INPUT: usize = 2048;
 
@@ -116,24 +119,27 @@ impl<'a> Archive<'a> {
         }
     }
 
-    fn record(&mut self, pos: u32, name: &mut [u8; NAME]) -> Option<Record> {
-        if pos < self.base || pos > self.end.checked_sub(46)? {
+    fn record(&self, pos: u32, bytes: &[u8]) -> Option<Record> {
+        if pos < self.base || pos > self.end.checked_sub(CENTRAL_HEADER as u32)? {
             return None;
         }
-        let mut h = [0; 46];
-        read_at(self.file, pos, &mut h)?;
-        let method = short(&h, 10);
-        let flags = short(&h, 8);
-        let packed = word(&h, 20);
-        let size = word(&h, 24);
-        let local = word(&h, 42);
-        let len = usize::from(short(&h, 28));
-        let next = pos + 46 + len as u32 + u32::from(short(&h, 30)) + u32::from(short(&h, 32));
+        let h = bytes.get(..CENTRAL_HEADER)?;
+        let method = short(h, 10);
+        let flags = short(h, 8);
+        let packed = word(h, 20);
+        let size = word(h, 24);
+        let local = word(h, 42);
+        let len = usize::from(short(h, 28));
+        let next = pos
+            + CENTRAL_HEADER as u32
+            + len as u32
+            + u32::from(short(h, 30))
+            + u32::from(short(h, 32));
         if !h.starts_with(b"PK\x01\x02")
             || !matches!(method, 0 | 8)
             || flags & !0x080e != 0
-            || short(&h, 34) != 0
-            || !matches!(short(&h, 40) >> 12, 0 | 4 | 8)
+            || short(h, 34) != 0
+            || !matches!(short(h, 40) >> 12, 0 | 4 | 8)
             || len == 0
             || len > NAME
             || next > self.end
@@ -146,10 +152,7 @@ impl<'a> Archive<'a> {
         {
             return None;
         }
-        let key = &mut name[..len];
-        if self.file.fill(key) != len {
-            return None;
-        }
+        let key = bytes.get(CENTRAL_HEADER..CENTRAL_HEADER + len)?;
         let path = core::str::from_utf8(key).ok()?;
         if path.contains(['\\', ':'])
             || path.chars().any(char::is_control)
@@ -165,7 +168,7 @@ impl<'a> Archive<'a> {
             member: Member {
                 offset: pos,
                 size,
-                crc: word(&h, 16),
+                crc: word(h, 16),
             },
             next,
             local,
@@ -176,18 +179,31 @@ impl<'a> Archive<'a> {
         })
     }
 
+    // Keep a sector-aligned window on the stack only during a directory pass.
+    // The complete header and name fit even when they straddle a sector. Long
+    // ZIP comments and extra fields are skipped via the validated next offset.
+    #[inline(never)]
     pub fn for_each(&mut self, mut visit: impl FnMut(&str, Member) -> Option<()>) -> Option<()> {
-        let mut name = [0; NAME];
+        let mut page = [0; DIRECTORY_WINDOW];
+        let mut start = 0;
+        let mut end = 0;
         let mut pos = self.base;
         let mut expanded = 0u32;
         for _ in 0..self.count {
-            let entry = self.record(pos, &mut name)?;
+            if end == 0 || (end < self.end && pos + (CENTRAL_HEADER + NAME) as u32 > end) {
+                start = pos / SECTOR * SECTOR;
+                end = (start + DIRECTORY_WINDOW as u32).min(self.end);
+                read_at(self.file, start, &mut page[..(end - start) as usize])?;
+            }
+            let bytes = &page[(pos - start) as usize..(end - start) as usize];
+            let entry = self.record(pos, bytes)?;
             expanded = expanded.checked_add(entry.member.size)?;
             if expanded > MAX_FILE {
                 return None;
             }
             visit(
-                core::str::from_utf8(&name[..entry.name_len]).ok()?,
+                core::str::from_utf8(&bytes[CENTRAL_HEADER..CENTRAL_HEADER + entry.name_len])
+                    .ok()?,
                 entry.member,
             )?;
             pos = entry.next;
@@ -206,20 +222,22 @@ impl<'a> Archive<'a> {
         found
     }
 
-    pub fn member_at(&mut self, offset: u32) -> Option<Member> {
-        Some(self.record(offset, &mut [0; NAME])?.member)
-    }
-
-    pub fn reader(&mut self, member: Member) -> Option<Stream> {
-        let mut name = [0; NAME];
-        let entry = self.record(member.offset, &mut name)?;
+    pub fn reader_at(&mut self, offset: u32) -> Option<(Member, Stream)> {
+        if offset < self.base || offset >= self.end {
+            return None;
+        }
+        let mut bytes = [0; CENTRAL_HEADER + NAME];
+        let n = bytes.len().min((self.end - offset) as usize);
+        read_at(self.file, offset, &mut bytes[..n])?;
+        let entry = self.record(offset, &bytes[..n])?;
+        let member = entry.member;
+        let name = &bytes[CENTRAL_HEADER..CENTRAL_HEADER + entry.name_len];
         let mut h = [0; 30];
         read_at(self.file, entry.local, &mut h)?;
         let start = entry.local + 30 + entry.name_len as u32 + u32::from(short(&h, 28));
         // Bit 3 permits a trailing data descriptor. Sizes and CRC in the
         // central directory are authoritative and independently checked.
-        if member != entry.member
-            || !h.starts_with(b"PK\x03\x04")
+        if !h.starts_with(b"PK\x03\x04")
             || short(&h, 6) != entry.flags
             || short(&h, 8) != entry.method
             || usize::from(short(&h, 26)) != entry.name_len
@@ -232,10 +250,17 @@ impl<'a> Archive<'a> {
             return None;
         }
         let mut raw = [0; NAME];
-        if self.file.fill(&mut raw[..entry.name_len]) != entry.name_len || raw != name {
+        if self.file.fill(&mut raw[..entry.name_len]) != entry.name_len
+            || &raw[..entry.name_len] != name
+        {
             return None;
         }
-        Stream::new(start, entry)
+        Some((member, Stream::new(start, entry)?))
+    }
+
+    pub fn reader(&mut self, member: Member) -> Option<Stream> {
+        let (actual, stream) = self.reader_at(member.offset)?;
+        (actual == member).then_some(stream)
     }
 
     pub fn stream(

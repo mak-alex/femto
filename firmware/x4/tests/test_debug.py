@@ -29,7 +29,7 @@ class Debug(unittest.TestCase):
         self.addCleanup(temp.cleanup)
         self.dest = Path(temp.name) / "frame.pbm"
 
-    def session(self, actions, replies):
+    def session(self, actions, replies, *, timings=True):
         client, device = socket.socketpair()
         self.addCleanup(client.close)
         self.addCleanup(device.close)
@@ -57,7 +57,7 @@ class Debug(unittest.TestCase):
         out, err = io.StringIO(), io.StringIO()
         try:
             with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
-                DEBUG["run"](endpoint, DEBUG["steps"](actions), True)
+                DEBUG["run"](endpoint, DEBUG["steps"](actions), timings)
         finally:
             worker.join(3)
             self.assertFalse(worker.is_alive())
@@ -87,6 +87,17 @@ class Debug(unittest.TestCase):
         length, = struct.unpack_from(">I", png, 33)
         raw = zlib.decompress(png[41:41+length])
         self.assertEqual(raw, b"".join(b"\0" + FRAME[i:i+60] for i in range(0, len(FRAME), 60)))
+
+    def test_only_numeric_panel_phases_with_timings(self):
+        line = b"x4-panel: bytes=96000 transfer_us=81636 refresh_us=376327 powerdown_us=117426"
+        messages = (b"I (5) " + line + b" private\n" + line + b"9ABC\n"
+                    + line.replace(b"96000", b"1234567890") + b"\n"
+                    + line.replace(b"81636", b"secret") + b"\n"
+                    + b"\x1b[0;32mI (7) " + line + b"\x1b[0m\r\nFI4 OK KEY 1\n")
+        for timings in (False, True):
+            _, out, err = self.session(["left"], [b"FI4 OK PONG\n", messages], timings=timings)
+            self.assertEqual(out, "OK PONG\nOK KEY 1\n")
+            self.assertEqual(err, line.decode("ascii") + "\n" if timings else "")
 
     def test_reject_bad_input_and_responses_before_save(self):
         for action in ("0", "8", "ping\nKEY 5", "ok 5", "frame=photo.jpg"):

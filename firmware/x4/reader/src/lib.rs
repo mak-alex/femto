@@ -17,8 +17,9 @@ use pages::Page;
 
 const PER_SCREEN: usize = 7;
 const LANGUAGE: [&str; 3] = ["English", "Русский", "Қазақша"];
-// Index 0 keeps the default for cards created before display preferences.
-const REFRESH_INTERVALS: [u8; 4] = [10, 15, 1, 5];
+// FIX2 stores the index. Keep every previous index, including default 0.
+const AUTO_REFRESH: u8 = 255;
+const REFRESH_INTERVALS: [u8; 5] = [10, 15, 1, 5, AUTO_REFRESH];
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Indicator {
@@ -53,6 +54,7 @@ enum Action {
     RefreshInterval,
     Indicator,
     ClearScreen,
+    RefreshSpeed,
     SwapGroups,
     FrontDirection,
     SideDirection,
@@ -90,6 +92,7 @@ const DISPLAY_MENU: &[Action] = &[
     Action::RefreshInterval,
     Action::Indicator,
     Action::ClearScreen,
+    Action::RefreshSpeed,
 ];
 const CONTROLS: &[Action] = &[
     Action::SwapGroups,
@@ -139,6 +142,7 @@ pub struct Reader {
     battery: u16,
     indicator: Indicator,
     interval: usize,
+    fast_mode: bool,
     clear_pending: bool,
     recent: [Recent; 3],
     game: Game,
@@ -183,6 +187,7 @@ impl Reader {
             battery: 0,
             indicator: Indicator::Voltage,
             interval: 0,
+            fast_mode: false,
             clear_pending: false,
             recent: [Recent { id: 0, percent: 0 }; 3],
             game: Game::new(),
@@ -235,7 +240,8 @@ impl Reader {
     }
 
     /// Read once per submitted frame. Zero is a one-shot request to clean
-    /// even if a menu command left all pixels unchanged.
+    /// even if a menu command left all pixels unchanged. 255 lets the panel
+    /// driver choose using the regions changed since the previous clean.
     pub fn refresh_interval(&mut self) -> u8 {
         if core::mem::take(&mut self.clear_pending) {
             0
@@ -438,6 +444,10 @@ impl Reader {
                     self.show(Screen::Reading, 0);
                 }
             }
+            Action::RefreshSpeed => {
+                self.fast_mode = !self.fast_mode;
+                self.settings();
+            }
             Action::SwapGroups
             | Action::FrontDirection
             | Action::SideDirection
@@ -499,6 +509,39 @@ impl Reader {
         if !(1..=7).contains(&key) {
             return;
         }
+        self.apply_key(key);
+        self.render(frame);
+    }
+
+    // On these screens every mapping of the four direction buttons only
+    // moves focus, so the first of two queued moves needs no intermediate
+    // render. Keep page turns, gameplay, errors and clean requests separate.
+    #[cfg(any(test, target_os = "none"))]
+    fn can_coalesce(&self) -> bool {
+        !self.settings_failed
+            && !self.progress_failed
+            && !self.checked_card
+            && !self.clear_pending
+            && matches!(
+                self.screen,
+                Screen::Home
+                    | Screen::Shelf
+                    | Screen::BookMenu
+                    | Screen::ShelfMenu
+                    | Screen::Sections
+                    | Screen::Controls
+                    | Screen::Display
+            )
+    }
+
+    // While the panel stays powered, a direction press must be bounded
+    // and avoid the shared SD bus. Home can fetch a cover during render.
+    #[cfg(any(test, target_os = "none"))]
+    fn can_burst(&self) -> bool {
+        self.screen != Screen::Home && self.can_coalesce()
+    }
+
+    fn apply_key(&mut self, key: u8) {
         let key = self.mapped(key);
         let forward = key == 2 || key == 4;
         let before = (self.screen, self.indicator);
@@ -573,7 +616,6 @@ impl Reader {
         if before != (self.screen, self.indicator) {
             self.sample_header();
         }
-        self.render(frame);
     }
 }
 
@@ -601,6 +643,14 @@ mod board {
     }
 
     /// # Safety
+    /// Only the display task may read this preference, between reader calls.
+    #[unsafe(no_mangle)]
+    pub unsafe extern "C" fn folioink_x4_fast_mode() -> bool {
+        // SAFETY: The board serializes all access to READER.
+        unsafe { (*ptr::addr_of!(READER)).fast_mode }
+    }
+
+    /// # Safety
     /// The board must provide a writable, persistent 48,000-byte frame. The
     /// same task owns all calls and the panel must finish DMA between calls.
     #[unsafe(no_mangle)]
@@ -624,6 +674,36 @@ mod board {
             if let Some(display) = DISPLAY.as_mut() {
                 let reader = &mut *ptr::addr_of_mut!(READER);
                 reader.key(display, key);
+            }
+        }
+    }
+
+    /// # Safety
+    /// Query on the same serialized display task that submits the two moves.
+    #[unsafe(no_mangle)]
+    pub unsafe extern "C" fn folioink_x4_can_coalesce() -> bool {
+        // SAFETY: No reader call may overlap this query.
+        unsafe { (&*ptr::addr_of!(READER)).can_coalesce() }
+    }
+
+    /// # Safety
+    /// Query from the display task. The board checks fast mode separately.
+    #[unsafe(no_mangle)]
+    pub unsafe extern "C" fn folioink_x4_can_burst() -> bool {
+        // SAFETY: No reader call may overlap this query.
+        unsafe { (&*ptr::addr_of!(READER)).can_burst() }
+    }
+
+    /// # Safety
+    /// Submit two directions (1..=4) immediately after a successful query.
+    #[unsafe(no_mangle)]
+    pub unsafe extern "C" fn folioink_x4_move_pair(first: u8, second: u8) {
+        // SAFETY: Same ownership of the initialized display as folioink_x4_key.
+        unsafe {
+            if let Some(display) = DISPLAY.as_mut() {
+                let reader = &mut *ptr::addr_of_mut!(READER);
+                reader.apply_key(first);
+                reader.key(display, second);
             }
         }
     }

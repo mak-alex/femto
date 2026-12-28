@@ -24,6 +24,7 @@ impl Reader {
         self.bindings = 0;
         self.priority = 0;
         self.interval = 0;
+        self.fast_mode = false;
         self.indicator = Indicator::Voltage;
         self.recent = [Recent::default(); 3];
         if !self.scanned {
@@ -47,6 +48,7 @@ impl Reader {
             || data[44] as usize >= crate::SECTIONS.len()
             || data[45] as usize >= REFRESH_INTERVALS.len()
             || data[46] > 2
+            || data[47] > 1
             || data[48..56] != books::hash(0, &data[..48]).to_le_bytes()
         {
             return;
@@ -59,6 +61,7 @@ impl Reader {
         self.bindings = data[8];
         self.priority = data[44] as usize;
         self.interval = data[45] as usize;
+        self.fast_mode = data[47] == 1;
         self.indicator =
             [Indicator::Voltage, Indicator::Language, Indicator::Hidden][data[46] as usize];
         self.selected = self.find(key(&data[9..17])).unwrap_or(0);
@@ -83,6 +86,7 @@ impl Reader {
         // Reserved FIX2 bytes were zero in older releases.
         data[45] = self.interval as u8;
         data[46] = self.indicator as u8;
+        data[47] = self.fast_mode as u8;
         data[9..17].copy_from_slice(&self.books.file_key(self.selected).to_le_bytes());
         for (recent, row) in self.recent.iter().zip(data[17..44].as_chunks_mut::<9>().0) {
             row[..8].copy_from_slice(&recent.id.to_le_bytes());

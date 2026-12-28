@@ -17,7 +17,7 @@ pub const BODY: [Font; 3] = [
 ];
 const CODES: &[u8] = include_bytes!("../fonts/codes.bin");
 
-fn word(table: &[u8], i: usize) -> usize {
+const fn word(table: &[u8], i: usize) -> usize {
     u16::from_le_bytes([table[2 * i], table[2 * i + 1]]) as usize
 }
 
@@ -30,13 +30,26 @@ fn index(c: char) -> usize {
     if (' '..='~').contains(&c) {
         return c as usize - 32;
     }
+    if ('А'..='я').contains(&c) {
+        // This range, like printable ASCII, is contiguous in the generated
+        // table. Resolve its first entry at compile time (no RAM index).
+        const FIRST: usize = lookup('А' as usize);
+        return FIRST + (c as usize - 'А' as usize);
+    }
+    lookup(c as usize)
+}
+
+const fn lookup(code: usize) -> usize {
     let (mut low, mut high) = (95, CODES.len() / 2);
     while low < high {
         let mid = (low + high) / 2;
-        match word(CODES, mid).cmp(&(c as usize)) {
-            core::cmp::Ordering::Equal => return mid,
-            core::cmp::Ordering::Less => low = mid + 1,
-            core::cmp::Ordering::Greater => high = mid,
+        let value = word(CODES, mid);
+        if value == code {
+            return mid;
+        } else if value < code {
+            low = mid + 1;
+        } else {
+            high = mid;
         }
     }
     b'?' as usize - 32
@@ -46,11 +59,14 @@ impl Font {
     fn glyph(self, c: char) -> &'static [u8] {
         &self.0[CODES.len() + word(self.0, index(c))..]
     }
-    pub fn advance(self, c: char) -> usize {
+    fn visible_glyph(self, c: char) -> Option<&'static [u8]> {
         match c {
-            '\u{feff}' | '\u{ad}' | '\u{200b}' | '\u{301}' => 0,
-            _ => self.glyph(c)[0] as usize,
+            '\u{feff}' | '\u{ad}' | '\u{200b}' | '\u{301}' => None,
+            _ => Some(self.glyph(c)),
         }
+    }
+    pub fn advance(self, c: char) -> usize {
+        self.visible_glyph(c).map_or(0, |g| g[0] as usize)
     }
     pub fn width(self, text: &str) -> usize {
         text.chars().map(|c| self.advance(c)).sum()
@@ -74,13 +90,8 @@ impl Canvas<'_> {
         self.0.fill(0xff);
     }
 
-    #[inline]
-    fn pixel(&mut self, x: usize, y: usize, white: bool) {
-        if x >= WIDTH || y >= HEIGHT {
-            return;
-        }
-        let p = &mut self.0[y * (WIDTH / 8) + x / 8];
-        let bit = 0x80 >> (x & 7);
+    #[inline(always)]
+    fn paint(p: &mut u8, bit: u8, white: bool) {
         if white {
             *p |= bit;
         } else {
@@ -89,9 +100,22 @@ impl Canvas<'_> {
     }
 
     pub fn rect(&mut self, x: usize, y: usize, w: usize, h: usize, white: bool) {
-        for row in y..(y + h).min(HEIGHT) {
-            for col in x..(x + w).min(WIDTH) {
-                self.pixel(col, row, white);
+        let right = x.saturating_add(w).min(WIDTH);
+        if x >= right {
+            return;
+        }
+        let first = x / 8;
+        let last = (right - 1) / 8;
+        let start_mask = 0xff >> (x & 7);
+        let end_mask = 0xff << ((8 - (right & 7)) & 7);
+        for row in y..y.saturating_add(h).min(HEIGHT) {
+            let offset = row * (WIDTH / 8);
+            if first == last {
+                Self::paint(&mut self.0[offset + first], start_mask & end_mask, white);
+            } else {
+                Self::paint(&mut self.0[offset + first], start_mask, white);
+                self.0[offset + first + 1..offset + last].fill(if white { 0xff } else { 0 });
+                Self::paint(&mut self.0[offset + last], end_mask, white);
             }
         }
     }
@@ -124,27 +148,40 @@ impl Canvas<'_> {
             if x >= WIDTH {
                 break;
             }
-            let advance = font.advance(c);
-            if advance == 0 {
+            let Some(glyph) = font.visible_glyph(c) else {
+                continue;
+            };
+            let left = x as isize + glyph[1] as i8 as isize;
+            let top = y.wrapping_add_signed(glyph[2] as i8 as isize);
+            let stride = (glyph[3] as usize).div_ceil(8);
+            let height = glyph[4] as usize;
+            x += glyph[0] as usize;
+            if stride == 0 || height == 0 {
                 continue;
             }
-            let glyph = font.glyph(c);
-            let dx = glyph[1] as i8 as isize;
-            let dy = glyph[2] as i8 as isize;
-            let (w, h) = (glyph[3] as usize, glyph[4] as usize);
-            for row in 0..h {
-                let origin = 5 + row * w.div_ceil(8);
-                for col in 0..w {
-                    if glyph[origin + col / 8] & (0x80 >> (col & 7)) != 0 {
-                        self.pixel(
-                            (x + col).wrapping_add_signed(dx),
-                            (y + row).wrapping_add_signed(dy),
-                            white,
-                        );
+            // One mask byte covers up to eight pixels. The final byte of
+            // each row is padded with zeros, so the carry is transparent.
+            let col = left >> 3;
+            let shift = (left & 7) as u32;
+            let rows = &glyph[5..5 + stride * height];
+            for (row, src) in rows.chunks_exact(stride).enumerate() {
+                let line = top.wrapping_add(row);
+                if line >= HEIGHT {
+                    continue;
+                }
+                let offset = line * (WIDTH / 8);
+                let dst = &mut self.0[offset..offset + WIDTH / 8];
+                let mut carry = 0;
+                for (i, &byte) in src.iter().enumerate() {
+                    if let Some(p) = dst.get_mut((col + i as isize) as usize) {
+                        Self::paint(p, carry | (byte >> shift), white);
                     }
+                    carry = ((byte as u16) << (8 - shift)) as u8;
+                }
+                if let Some(p) = dst.get_mut((col + stride as isize) as usize) {
+                    Self::paint(p, carry, white);
                 }
             }
-            x += advance;
         }
     }
 
@@ -227,6 +264,67 @@ mod tests {
             for font in [CAPTION, UI, TITLE, BODY[0], BODY[1], BODY[2]] {
                 let g = font.glyph(c);
                 assert!(g[0] > 0 && g.len() >= 5 + (g[3] as usize).div_ceil(8) * g[4] as usize);
+                if c != ' ' {
+                    assert!(g[3] > 0 && g[4] > 0, "blank glyph {c}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn packed_glyph_rows_match_clipped_pixels_at_every_bit_offset() {
+        for font in [CAPTION, UI, TITLE, BODY[0], BODY[1], BODY[2]] {
+            for shift in 0..8 {
+                for white in [false, true] {
+                    // Contrast against a striped pattern to check that padding
+                    // and transparent pixels never disturb adjacent letters.
+                    let mut actual = [0xaa; FRAME_SIZE];
+                    let mut expected = actual;
+                    for i in 0..CODES.len() / 2 {
+                        let c = char::from_u32(word(CODES, i) as u32).unwrap();
+                        // A grid spanning all four edges exercises negative
+                        // bearings and glyphs extending past the last row.
+                        let x = i % 13 * 39 + shift;
+                        let y = i / 13 * 35;
+                        Canvas(&mut actual).text(x, y, font, c.encode_utf8(&mut [0; 4]), white);
+                        let g = font.glyph(c);
+                        let w = g[3] as usize;
+                        for row in 0..g[4] as usize {
+                            for col in 0..w {
+                                let bits = g[5 + row * w.div_ceil(8) + col / 8];
+                                let px = (x + col).wrapping_add_signed(g[1] as i8 as isize);
+                                let py = (y + row).wrapping_add_signed(g[2] as i8 as isize);
+                                if px < WIDTH && py < HEIGHT && bits & (128 >> (col % 8)) != 0 {
+                                    Canvas::paint(
+                                        &mut expected[(py * WIDTH + px) / 8],
+                                        128 >> (px % 8),
+                                        white,
+                                    );
+                                }
+                            }
+                        }
+                    }
+                    assert!(actual == expected, "shift {shift}, white {white}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn rectangles_clip_both_masks_without_bleeding_into_adjacent_rows() {
+        for white in [false, true] {
+            for x in 0..8 {
+                for w in [0, 1, 7, 8, 9, 17, usize::MAX] {
+                    let mut actual = [if white { 0 } else { 255 }; FRAME_SIZE];
+                    Canvas(&mut actual).rect(x, HEIGHT - 2, w, 4, white);
+                    for px in 0..WIDTH {
+                        for py in HEIGHT - 3..HEIGHT {
+                            let byte = actual[(py * WIDTH + px) / 8];
+                            let inside = py >= HEIGHT - 2 && px >= x && px - x < w;
+                            assert_eq!(byte & (128 >> (px % 8)) != 0, inside == white);
+                        }
+                    }
+                }
             }
         }
     }

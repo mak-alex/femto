@@ -30,9 +30,9 @@ impl Index {
             return None;
         }
         let mut zip = Archive::new(source)?;
-        let member = zip.member_at(self.offsets[usize::from(index)])?;
+        let (member, stream) = zip.reader_at(self.offsets[usize::from(index)])?;
         Some(Chapter {
-            stream: zip.reader(member)?,
+            stream,
             body: Body::new(),
             cursor: 0,
             size: member.size,
@@ -179,12 +179,21 @@ impl Manifest {
             used: 0,
         }
     }
-    fn lookup(&self, id: &[u8]) -> Option<usize> {
-        self.items[..self.count]
-            .iter()
-            .position(|entry| &self.data[entry.id as usize..entry.path as usize] == id)
+    fn path(&self, n: usize) -> &[u8] {
+        let end = if n + 1 == self.count {
+            self.used
+        } else {
+            self.items[n + 1].id as usize
+        };
+        &self.data[self.items[n].path as usize..end]
     }
-    fn add(&mut self, base: &[u8], tag: &[u8]) -> Option<()> {
+    fn lookup(&self, ids: &[u32], id: &[u8]) -> Result<usize, usize> {
+        ids[..self.count].binary_search_by(|&index| {
+            let item = self.items[index as usize];
+            self.data[item.id as usize..item.path as usize].cmp(id)
+        })
+    }
+    fn add(&mut self, base: &[u8], tag: &[u8], ids: &mut [u32]) -> Option<()> {
         let href = attr(tag, b"href")?;
         let kind = attr(tag, b"media-type").unwrap_or_default().trim_ascii();
         if !matches!(
@@ -199,38 +208,39 @@ impl Manifest {
         }
         let id = self.used;
         let path = id + unescape(attr(tag, b"id")?, &mut self.data[id..])?;
-        if self.lookup(&self.data[id..path]).is_some() {
-            return None;
-        }
+        let insertion = self.lookup(ids, &self.data[id..path]).err()?;
         self.used = path + resolve(base, href, &mut self.data[path..])?;
         *self.items.get_mut(self.count)? = Entry {
             id: id as u16,
             path: path as u16,
             offset: 0,
         };
+        ids.copy_within(insertion..self.count, insertion + 1);
+        ids[insertion] = self.count as u32;
         self.count += 1;
         Some(())
     }
-    fn refer(&mut self, tag: &[u8]) -> Option<()> {
+    fn refer(&mut self, tag: &[u8], ids: &[u32]) -> Option<()> {
         let mut id = [0; PATH];
         let n = unescape(attr(tag, b"idref")?, &mut id)?;
         // Non-text spine entries (e.g. an SVG cover) have no text page.
-        if let Some(item) = self.lookup(&id[..n]) {
-            *self.spine.get_mut(self.positions)? = item as u16;
+        if let Ok(item) = self.lookup(ids, &id[..n]) {
+            *self.spine.get_mut(self.positions)? = ids[item] as u16;
             self.positions += 1;
         }
         Some(())
     }
-    fn locate(&mut self, name: &str, member: Member) -> Option<()> {
-        let mut end = self.used;
-        for item in self.items[..self.count].iter_mut().rev() {
-            if &self.data[item.path as usize..end] == name.as_bytes() {
-                if item.offset != 0 {
-                    return None;
-                }
-                item.offset = member.offset;
+    fn locate(&mut self, paths: &[u32], name: &str, member: Member) -> Option<()> {
+        let first = paths.partition_point(|&n| self.path(n as usize) < name.as_bytes());
+        for &n in &paths[first..] {
+            if self.path(n as usize) != name.as_bytes() {
+                break;
             }
-            end = item.id as usize;
+            let item = &mut self.items[n as usize];
+            if item.offset != 0 {
+                return None;
+            }
+            item.offset = member.offset;
         }
         Some(())
     }
@@ -284,14 +294,17 @@ impl Scratch {
         manifest.count = 0;
         manifest.positions = 0;
         manifest.used = 0;
+        // Reuse the output array as two temporary exact-name indexes. Item
+        // numbers are independent of both spine order and ZIP member order.
+        let mut offsets = [0u32; LIMIT];
         let mut section = 0;
         metadata(&mut zip, opf, xml, |tag| {
             let closing = tag.starts_with(b"/");
             match local_name(tag.strip_prefix(b"/").unwrap_or(tag)) {
                 b"manifest" => section = if closing { 0 } else { 1 },
                 b"spine" => section = if closing { 0 } else { 2 },
-                b"item" if !closing && section == 1 => manifest.add(base, tag)?,
-                b"itemref" if !closing && section == 2 => manifest.refer(tag)?,
+                b"item" if !closing && section == 1 => manifest.add(base, tag, &mut offsets)?,
+                b"itemref" if !closing && section == 2 => manifest.refer(tag, &offsets)?,
                 _ => {}
             }
             Some(())
@@ -299,19 +312,20 @@ impl Scratch {
         if manifest.positions == 0 {
             return None;
         }
-        zip.for_each(|name, member| manifest.locate(name, member))?;
-        let mut index = Index {
-            offsets: [0; LIMIT],
-            count: manifest.positions as u16,
-        };
+        let paths = &mut offsets[..manifest.count];
+        paths.sort_unstable_by_key(|&n| manifest.path(n as usize));
+        zip.for_each(|name, member| manifest.locate(paths, name, member))?;
         for (pos, &item) in manifest.spine[..manifest.positions].iter().enumerate() {
             let offset = manifest.items[usize::from(item)].offset;
             if offset == 0 {
                 return None;
             }
-            index.offsets[pos] = offset;
+            offsets[pos] = offset;
         }
-        Some(index)
+        Some(Index {
+            offsets,
+            count: manifest.positions as u16,
+        })
     }
 }
 

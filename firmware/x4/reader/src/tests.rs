@@ -48,6 +48,67 @@ fn novel() -> String {
 }
 
 #[test]
+fn queued_moves_preserve_focus_and_the_final_frame() {
+    let card = Card::new();
+    for i in 0..11 {
+        card.put(&format!("{i:02}.txt"), "Book");
+    }
+    let (mut r, mut frame) = card.init();
+    for screen in [Screen::Reading, Screen::Game, Screen::Invalid] {
+        r.screen = screen;
+        assert!(!r.can_coalesce());
+        assert!(!r.can_burst());
+    }
+    r.screen = Screen::Shelf;
+    r.settings_failed = true;
+    assert!(!r.can_coalesce());
+    r.settings_failed = false;
+    r.progress_failed = true;
+    assert!(!r.can_coalesce());
+    r.progress_failed = false;
+    r.clear_pending = true;
+    assert!(!r.can_coalesce());
+    assert!(!r.can_burst());
+    r.clear_pending = false;
+    r.checked_card = true;
+    assert!(!r.can_coalesce());
+    r.checked_card = false;
+
+    let (mut single, mut expected) = card.init();
+    for screen in [
+        Screen::Home,
+        Screen::Shelf,
+        Screen::Sections,
+        Screen::ShelfMenu,
+        Screen::Controls,
+        Screen::Display,
+        Screen::BookMenu,
+    ] {
+        single.show(screen, 0);
+        r.show(screen, 0);
+        for bindings in [0, 1, 15] {
+            single.bindings = bindings;
+            r.bindings = bindings;
+            // Include opposite directions at the list boundary, page to
+            // row transitions, and repeated single-row moves.
+            for [first, second] in [[1, 2], [2, 2], [4, 2], [3, 1]] {
+                assert!(r.can_coalesce());
+                assert_eq!(r.can_burst(), screen != Screen::Home);
+                r.apply_key(first);
+                assert_eq!(r.screen, screen);
+                r.key(&mut frame, second);
+                keys(&mut single, &mut expected, &[first, second]);
+                assert_eq!(r.option, single.option);
+                assert_eq!(r.selected, single.selected);
+                assert_eq!(r.preferred, single.preferred);
+                assert_eq!(r.home_row, single.home_row);
+                assert!(frame == expected);
+            }
+        }
+    }
+}
+
+#[test]
 fn focus_and_render_survive_all_exit_keys_with_long_titles() {
     let card = Card::new();
     for i in 0..11 {
@@ -391,7 +452,7 @@ fn display_preferences_survive_restart_and_cleanup_is_one_shot() {
     r.init(&mut f, true);
     keys(&mut r, &mut f, &[7, 2, 2, 2, 2, 2, 2, 2, 5]);
     assert_eq!(r.screen, Screen::Display);
-    for interval in [15, 1, 5, 10, 15] {
+    for interval in [15, 1, 5, AUTO_REFRESH, 10, 15] {
         r.key(&mut f, 5);
         assert_eq!(r.refresh_interval(), interval);
     }
@@ -431,6 +492,101 @@ fn display_preferences_survive_restart_and_cleanup_is_one_shot() {
         assert_eq!(f, page);
         assert_eq!(r.refresh_interval(), 0);
         assert_eq!(r.refresh_interval(), 15);
+    }
+}
+
+#[test]
+fn auto_refresh_is_appended_to_saved_indices_and_manual_clean_still_works() {
+    let card = Card::new();
+    let (mut r, mut f) = card.init();
+    for (slot, expected) in [10, 15, 1, 5, 255].into_iter().enumerate() {
+        r.interval = slot;
+        r.settings();
+        assert_eq!(
+            fs::read(card.0.join("settings.bin")).unwrap()[45] as usize,
+            slot
+        );
+        r.init(&mut f, true);
+        assert_eq!(r.refresh_interval(), expected);
+    }
+    for lang in 0..LANGUAGE.len() {
+        r.language = lang;
+        r.show(Screen::Display, 0);
+        r.render(&mut f);
+        let auto = f;
+        keys(&mut r, &mut f, &[2, 2, 5]);
+        assert_eq!(r.refresh_interval(), 0);
+        assert_eq!(r.refresh_interval(), 255);
+        keys(&mut r, &mut f, &[1, 1, 5]);
+        assert_eq!(r.refresh_interval(), 10);
+        let auto_hint = (470 * WIDTH / 8)..(500 * WIDTH / 8);
+        assert!(auto[auto_hint.clone()] != f[auto_hint]);
+        keys(&mut r, &mut f, &[5, 5, 5, 5]);
+        assert_eq!(r.refresh_interval(), 255);
+    }
+}
+
+#[test]
+fn fast_mode_is_opt_in_independent_of_interval_and_saved_in_fix2() {
+    let card = Card::new();
+    let path = card.0.join("settings.bin");
+    let (mut r, mut f) = card.init();
+    assert!(!r.fast_mode);
+    for (slot, interval) in REFRESH_INTERVALS.into_iter().enumerate() {
+        r.interval = slot;
+        r.indicator = Indicator::Language;
+        r.settings();
+        let normal = fs::read(&path).unwrap();
+        assert_eq!(normal.len(), 56);
+        assert_eq!(normal[47], 0);
+
+        // Interval, indicator and the one-shot clean stay in their old slots.
+        keys(&mut r, &mut f, &[7, 2, 2, 2, 2, 2, 2, 2, 5, 2, 2, 2, 5]);
+        assert_eq!((r.screen, r.option), (Screen::Display, 3));
+        assert!(r.fast_mode);
+        let fast = fs::read(&path).unwrap();
+        assert_eq!(&fast[..47], &normal[..47]);
+        assert_eq!(fast[47], 1);
+
+        r.init(&mut f, true);
+        assert!(r.fast_mode);
+        assert_eq!(r.refresh_interval(), interval);
+        assert_eq!(r.indicator, Indicator::Language);
+        r.show(Screen::Display, 2);
+        r.key(&mut f, 5);
+        assert_eq!(r.refresh_interval(), 0);
+        assert_eq!(r.refresh_interval(), interval);
+        assert!(r.fast_mode);
+        keys(&mut r, &mut f, &[2, 5]);
+        assert!(!r.fast_mode);
+        assert_eq!(fs::read(&path).unwrap(), normal);
+
+        r.fast_mode = true;
+        r.init(&mut f, true);
+        assert!(!r.fast_mode);
+        assert_eq!(r.refresh_interval(), interval);
+    }
+
+    // An old card or a missing card must clear any previous fast selection.
+    fs::write(path, [b'F', b'I', b'X', b'1', 2, 1, !2u8, !1u8]).unwrap();
+    r.fast_mode = true;
+    r.init(&mut f, true);
+    assert_eq!((r.size, r.language, r.fast_mode), (2, 1, false));
+    r.fast_mode = true;
+    r.init(&mut f, false);
+    assert!(!r.fast_mode);
+    // With no card, the speed still takes effect for this session. Both
+    // warning lines must remain visible above the separate persistence error.
+    for language in 0..LANGUAGE.len() {
+        r.language = language;
+        r.fast_mode = false;
+        r.show(Screen::Display, 3);
+        r.key(&mut f, 5);
+        assert!(r.settings_failed && r.fast_mode);
+        for baseline in [552, 586, 675] {
+            let line = &f[(baseline - 16) * WIDTH / 8..baseline * WIDTH / 8];
+            assert!(line.iter().any(|&b| b != 0xff));
+        }
     }
 }
 
