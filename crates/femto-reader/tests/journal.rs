@@ -179,6 +179,58 @@ fn invalid_slots_and_failed_writes_are_not_silently_replaced() {
 }
 
 #[test]
+fn edge_brightness_migrates_only_the_old_default_pair_once() {
+    use femto_reader::state::{GestureAction::*, Gestures};
+    use sha2::{Digest, Sha256};
+
+    let dir = tempfile::tempdir().unwrap();
+    let mut old = serde_json::to_value(ReaderState::default()).unwrap();
+    old["gestures"] = serde_json::json!({
+        "swipe_up": "brighter", "swipe_down": "dimmer",
+        "hold": "bookmark", "switch": "invert"
+    });
+    let mut bytes = b"FEMTOST1".to_vec();
+    bytes.extend_from_slice(&1u64.to_le_bytes());
+    bytes.extend_from_slice(&serde_json::to_vec(&old).unwrap());
+    bytes.extend_from_slice(&Sha256::digest(&bytes));
+    std::fs::write(dir.path().join("state0.bin"), bytes).unwrap();
+
+    let (mut journal, mut state) = StateJournal::open(dir.path()).unwrap();
+    assert_eq!(
+        state.gestures,
+        Gestures {
+            swipe_up: Nothing,
+            swipe_down: Nothing,
+            hold: Bookmark,
+            switch: Invert,
+        }
+    );
+    // Setting the old actions by hand must survive every subsequent boot.
+    state.gestures.swipe_up = Brighter;
+    state.gestures.swipe_down = Dimmer;
+    journal.save(&state).unwrap();
+    assert_eq!(
+        StateJournal::open(dir.path()).unwrap().1.gestures,
+        state.gestures
+    );
+
+    for (up, down) in [(Brighter, Cooler), (Menu, Dimmer), (Dimmer, Brighter)] {
+        old["gestures"]["swipe_up"] = serde_json::to_value(up).unwrap();
+        old["gestures"]["swipe_down"] = serde_json::to_value(down).unwrap();
+        let loaded: ReaderState = serde_json::from_value(old.clone()).unwrap();
+        assert_eq!(
+            (loaded.gestures.swipe_up, loaded.gestures.swipe_down),
+            (up, down)
+        );
+        let saved = serde_json::to_value(&loaded).unwrap();
+        assert_eq!(saved["gestures"]["edge_brightness"], true);
+    }
+    old.as_object_mut().unwrap().remove("gestures");
+    let oldest: ReaderState = serde_json::from_value(old).unwrap();
+    assert_eq!(oldest.gestures, Gestures::default());
+}
+
+#[test]
 fn frontlight_state_defaults_and_invalid_ranges() {
     let mut value = serde_json::to_value(ReaderState::default()).unwrap();
     value.as_object_mut().unwrap().remove("frontlight");

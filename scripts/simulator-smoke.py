@@ -14,8 +14,13 @@ import tempfile
 import time
 from PIL import ImageGrab
 
-# Root menu to This book, then Clippings.
-CLIPPINGS = ("Tab", *(["Down"] * 6), "Return", *(["Down"] * 3), "Return")
+# The portrait toolbar starts at Font. More opens This book. Home starts
+# at the current book, with the shortcuts in row-major order below it.
+MORE = ("Tab", *("Down",) * 4, "Return")
+CLIPPINGS = (*MORE, *("Down",) * 4, "Return")
+HOME = ("Tab", *("Down",) * 5, "Return")
+SETTINGS = (*HOME, *("Down",) * 8, "Return")
+CATALOG = (*HOME, *("Down",) * 7, "Return")
 
 root = Path(__file__).resolve().parent.parent
 os.chdir(root)
@@ -41,7 +46,14 @@ with tempfile.TemporaryDirectory(prefix="femto-simulator-") as directory:
     library.mkdir()
     shutil.copyfile("tests/fixtures/sample.epub", library / "sample.epub")
     unopened = library / "unopened.txt"
-    unopened.write_text("This book remains undiscovered until an explicit rescan.")
+    unopened.write_text("This book is discovered in the background.")
+    cache = library / ".femto-library-cache.json"
+
+    def cached_paths():
+        if not cache.exists():
+            return set()
+        return {Path(entry["path"]) for entry in json.loads(cache.read_text())["entries"]}
+
     read_fd, write_fd = os.pipe()
     server = subprocess.Popen(["Xvfb", "-noreset", "-displayfd", str(write_fd), "-screen", "0", "800x1000x24", "-nolisten", "tcp"], pass_fds=(write_fd,), stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
     os.close(write_fd)
@@ -49,7 +61,10 @@ with tempfile.TemporaryDirectory(prefix="femto-simulator-") as directory:
     try:
         if not select.select([read_fd], [], [], 15)[0]:
             raise RuntimeError("Xvfb did not report a display")
-        display = ":" + os.read(read_fd, 32).decode().strip()
+        number = os.read(read_fd, 32).decode().strip()
+        if not number.isdigit():
+            raise RuntimeError("Xvfb failed to start an isolated display")
+        display = ":" + number
         env = dict(os.environ, DISPLAY=display)
         env.pop("WAYLAND_DISPLAY", None)
 
@@ -68,25 +83,19 @@ with tempfile.TemporaryDirectory(prefix="femto-simulator-") as directory:
             window = wait_for(lambda: xdo("search", "--name", "^Femto").stdout.strip(), process, "native window")
             assert xdo("windowfocus", window).returncode == 0
             if wait_ready:
-                wait_for(lambda: " - page " in xdo("getwindowname", window).stdout, process, "startup indexing")
+                word = "стр." if "ru" in extra else "page"
+                wait_for(lambda: f" - {word} " in xdo("getwindowname", window).stdout, process, "startup indexing")
             return process, window
 
         app, window = start()
-        cache = library / ".femto-library-cache.json"
-        cached_paths = {entry["path"] for entry in json.loads(cache.read_text())["entries"]}
-        assert str(library / "sample.epub") in cached_paths
-        assert str(unopened) not in cached_paths, "First startup must not scan other books"
-        # The library menu discovers other books only through explicit Rescan.
-        assert xdo("key", "--delay", "100", "Tab", *(["Down"] * 3), "Return", *(["Down"] * 4), "Return").returncode == 0
-        wait_for(lambda: cache.exists() and "Scanning library" not in xdo("getwindowname", window).stdout, app, "explicit first library scan")
-        wait_for(lambda: str(unopened) in {entry["path"] for entry in json.loads(cache.read_text())["entries"]}, app, "explicit scan discovers unopened book")
-        assert xdo("key", "--delay", "100", "BackSpace", "BackSpace").returncode == 0
+        wait_for(lambda: {unopened, library / "sample.epub"} <= cached_paths(), app, "initial background scan")
+        # The scan should leave the reader open, ready for the first page turn.
         assert xdo("key", "Right").returncode == 0
         first = wait_for(lambda: saved() and saved()["position"]["block"] > 0 and saved(), app, "page turn")
         assert xdo("key", "b").returncode == 0
         wait_for(lambda: saved() and len(saved()["bookmarks"]) == 1, app, "bookmark")
         ImageGrab.grab(xdisplay=display).save(output / "reading.png")
-        assert xdo("key", "--delay", "150", "Tab", *(["Down"] * 6), "Return", "Return").returncode == 0
+        assert xdo("key", "--delay", "150", *MORE, "Return").returncode == 0
         time.sleep(0.2)
         ImageGrab.grab(xdisplay=display).save(output / "chapters.png")
         assert xdo("key", "--delay", "150", "Down", "Return").returncode == 0
@@ -116,18 +125,18 @@ with tempfile.TemporaryDirectory(prefix="femto-simulator-") as directory:
         assert xdo("key", "Escape").returncode == 0
         assert app.wait(timeout=10) == 0, app.stderr.read().decode()
         assert state.read_bytes() == saved_before_cancel
-        cache = library / ".femto-library-cache.json"
-        cached_before_reopen = cache.read_bytes()
-        slow_scan = library / "slow-scan.epub"
-        slow_scan.write_bytes(b"x" * (2 * 1024 * 1024))
+        # A populated cache must also pick up additions and removals.
+        slow_scan = library / "slow-scan.txt"
+        slow_scan.write_text("A paragraph for the background scan.\n" * 60000)
         app, window = start()
         assert "Scanning library" not in xdo("getwindowname", window).stdout
+        wait_for(lambda: slow_scan in cached_paths(), app, "background refresh on reopen")
         assert state.read_bytes() == saved_before_cancel
-        assert cache.read_bytes() == cached_before_reopen
         assert xdo("key", "q").returncode == 0
         assert app.wait(timeout=10) == 0, app.stderr.read().decode()
         slow_scan.unlink()
         app, window = start()
+        wait_for(lambda: slow_scan not in cached_paths(), app, "removed book leaves the cache")
         first_id = next(iter(json.loads(state.read_text())["books"]))
         assert saved()["position"] == first["position"]
         assert len(saved()["bookmarks"]) == 1
@@ -153,22 +162,24 @@ with tempfile.TemporaryDirectory(prefix="femto-simulator-") as directory:
         assert len(saved()["bookmarks"]) == 1
         assert xdo("key", "--delay", "150", "BackSpace", "BackSpace", "BackSpace").returncode == 0
 
-        def click(x, y):
-            before = state.stat().st_mtime_ns
+        def press(x, y, end=None):
+            # The simulator samples pointer input once per frame and resolves
+            # a tap only after release, when a drag is no longer possible.
             assert xdo("mousemove", "--window", window, str(x), str(y)).returncode == 0
             assert xdo("mousedown", "1").returncode == 0
             try:
-                wait_for(lambda: state.stat().st_mtime_ns != before, app, "pointer action")
+                time.sleep(0.2)
+                if end is not None:
+                    assert xdo("mousemove", "--window", window, str(end[0]), str(end[1])).returncode == 0
+                    time.sleep(0.1)
             finally:
                 assert xdo("mouseup", "1").returncode == 0
             time.sleep(0.1)
 
-        def press(x, y):
-            # For taps that start background work without saving state.
-            assert xdo("mousemove", "--window", window, str(x), str(y)).returncode == 0
-            assert xdo("mousedown", "1").returncode == 0
-            time.sleep(0.3)
-            assert xdo("mouseup", "1").returncode == 0
+        def click(x, y):
+            before = state.stat().st_mtime_ns
+            press(x, y)
+            wait_for(lambda: state.stat().st_mtime_ns != before, app, "pointer action")
 
         assert xdo("key", "--delay", "150", *CLIPPINGS, "Down", "Return").returncode == 0
         time.sleep(0.2)
@@ -390,7 +401,8 @@ with tempfile.TemporaryDirectory(prefix="femto-simulator-") as directory:
         assert xdo("key", "q").returncode == 0
         assert app.wait(timeout=10) == 0, app.stderr.read().decode()
         app, window = start(extra=("--dictionary-directory", str(dictionaries)))
-        assert xdo("key", "--delay", "150", "Tab", *(["Down"] * 7), "Return", "Return", "Down", "Return").returncode == 0
+        # Settings starts with Library, followed here by the dictionary chooser.
+        assert xdo("key", "--delay", "150", *SETTINGS, "Down", "Return", "Down", "Return").returncode == 0
         wait_for(lambda: json.loads(state.read_text()).get("dictionary_name") == "b.ifo", app, "persist dictionary choice")
         reading_frame().save(output / "dictionary-chooser.png")
         assert xdo("key", "--delay", "150", "BackSpace", "BackSpace", "BackSpace").returncode == 0
@@ -422,49 +434,129 @@ with tempfile.TemporaryDirectory(prefix="femto-simulator-") as directory:
             "reading_pixels_clippings_position_bookmarks_unchanged": True,
         }, indent=2) + "\n")
 
-        click(240, 400)  # Reader menu.
-        click(240, 650)  # Typography.
-        click(260, 150)  # Text size 26, the seventh of twelve slider cells.
+        def changed_frame(previous):
+            frame = reading_frame()
+            return frame if frame.tobytes() != previous else None
+
+        click(240, 400)  # Reading controls.
+        toolbar = wait_for(lambda: changed_frame(plain_reading), app, "open reading controls")
+        toolbar.save(output / "reading-controls.png")
+        click(48, 748)  # Font.
+        light_before_back = json.loads(state.read_text())["frontlight"]
+        press(4, 380, (160, 333))
+        wait_for(lambda: reading_frame().tobytes() == toolbar.tobytes(), app, "swipe back from typography")
+        assert json.loads(state.read_text())["frontlight"] == light_before_back
+        click(48, 748)
+        click(24, 30)  # Back restores the toolbar.
+        wait_for(lambda: reading_frame().tobytes() == toolbar.tobytes(), app, "back from typography")
+        click(48, 748)
+        # In portrait, six rows between the sample and the footer span y=144..720.
+        click(260, 192)  # Text size 26, the seventh of twelve slider cells.
         wait_for(lambda: json.loads(state.read_text())["layout"]["font_size"] == 26, app, "pointer typography")
         geometry = dict(line.split("=", 1) for line in xdo("getwindowgeometry", "--shell", window).stdout.splitlines())
         window_x, window_y = int(geometry["X"]), int(geometry["Y"])
 
         def typography_frame():
             frame = ImageGrab.grab(xdisplay=display)
-            # The second control row has text only after the reflow panel closes.
-            row = frame.crop((window_x + 20, window_y + 220, window_x + 440, window_y + 280))
+            # Wait for the live sample below the title.
+            row = frame.crop((window_x + 20, window_y + 65, window_x + 440, window_y + 138))
             return frame if row.convert("L").getextrema()[0] < 128 else None
 
         wait_for(typography_frame, app, "completed typography frame").save(output / "typography.png")
-        click(220, 150)  # Restore the original size.
+        click(220, 192)  # Restore the original size.
         wait_for(lambda: json.loads(state.read_text())["layout"]["font_size"] == 24, app, "restore typography")
         after_reflow = saved()["position"]
         assert after_reflow == first["position"]
-        click(240, 650)  # Disable automatic dictionary hyphenation.
+        click(240, 672)  # Disable automatic dictionary hyphenation.
         wait_for(lambda: json.loads(state.read_text())["layout"]["hyphenation"] == "off", app, "hyphenation setting")
         assert saved()["position"] == after_reflow
-        click(336, 250)  # Line spacing 1.6, the fourth of five cells.
+        click(336, 288)  # Line spacing 1.6, the fourth of five cells.
         wait_for(lambda: json.loads(state.read_text())["layout"]["line_height"] == 1.6, app, "line spacing")
         assert saved()["typography"]["line_height"] == 1.6
         assert saved()["position"] == after_reflow
-        click(308, 350)  # Margins 32, the fifth of seven cells.
+        click(308, 384)  # Margins 32, the fifth of seven cells.
         wait_for(lambda: json.loads(state.read_text())["layout"]["margin"] == 32, app, "page margins")
         assert saved()["typography"]["margin"] == 32
         assert saved()["position"] == after_reflow
-        click(400, 750)  # Second typography page.
-        click(240, 350)  # Reset this book to default typography.
+        click(360, 760)  # Advanced.
+        click(240, 384)  # Reset this book to default typography.
         wait_for(lambda: json.loads(state.read_text())["layout"]["hyphenation"] == "book", app, "reset book typography")
         assert saved()["typography"]["hyphenation"] == "book"
         assert saved()["position"] == after_reflow
-        click(240, 50)  # Back to root.
-        click(240, 450)  # Library.
-        shutil.copyfile("tests/fixtures/sample.txt", library / "second.txt")
-        click(240, 550)  # Rescan picks up a book added after startup.
-        wait_for(lambda: "Scanning library" not in xdo("getwindowname", window).stdout, app, "library rescan")
-        click(240, 150)  # All books.
-        ImageGrab.grab(xdisplay=display).save(output / "library.png")
-        click(240, 50)  # Back to library.
-        click(240, 450)  # Search.
+        click(420, 30)  # Done returns directly to reading.
+        wait_for(lambda: reading_frame().tobytes() == plain_reading, app, "done restores the reading page")
+        click(240, 400)
+        click(40, 40)  # Home.
+        home_frame = wait_for(lambda: changed_frame(toolbar.tobytes()), app, "open Home")
+        home_frame.save(output / "home.png")
+        click(200, 180)  # Resume the current book.
+        wait_for(lambda: reading_frame().tobytes() == plain_reading, app, "resume from Home")
+
+        # The position marked with B at the start of the test is still open.
+        click(475, 20)
+        assert not saved()["bookmarks"] and saved()["position"] == after_reflow
+        click(475, 20)
+        assert len(saved()["bookmarks"]) == 1
+        assert saved()["bookmarks"][0]["location"] == saved()["position"] == after_reflow
+        wait_for(lambda: reading_frame().tobytes() == plain_reading, app, "restore bookmark in corner")
+
+        def check_frontlight(brightness, warmth):
+            def expected():
+                light = json.loads(state.read_text())["frontlight"]
+                return (light["brightness"], light["warmth"]) == (brightness, warmth)
+
+            wait_for(expected, app, f"brightness {brightness}, warmth {warmth}")
+            assert reading_frame().tobytes() == plain_reading
+
+        press(474, 490, (474, 330))
+        check_frontlight(3, 4)
+        press(6, 490, (6, 330))
+        check_frontlight(3, 7)
+        press(474, 30, (474, 190))  # A drag from the corner only changes brightness.
+        check_frontlight(0, 7)
+        assert len(saved()["bookmarks"]) == 1
+        press(6, 330, (6, 490))
+        check_frontlight(0, 4)
+        press(240, 795, (240, 640))
+        wait_for(lambda: reading_frame().tobytes() == home_frame.tobytes(), app, "bottom edge opens Home")
+        assert saved()["position"] == after_reflow
+        second = library / "second.txt"
+        shutil.copyfile("tests/fixtures/sample.txt", second)
+        tagged = library / "tagged.fb2"
+        tagged.write_text(
+            "<FictionBook><description><title-info><genre>adventure</genre>"
+            "<author><nickname>River</nickname></author><book-title>North</book-title>"
+            "<sequence name='Compass'/></title-info></description>"
+            "<body><section><p>The journey starts.</p></section></body></FictionBook>"
+        )
+        click(380, 36)  # The refresh icon sits beside search when OPDS is available.
+        wait_for(lambda: {second, tagged} <= cached_paths() and "Scanning library" not in xdo("getwindowname", window).stdout, app, "library rescan")
+        click(40, 36)  # Home.
+        home = reading_frame().tobytes()
+        click(120, 498)  # All books goes directly to the cards.
+        cards = wait_for(lambda: changed_frame(home), app, "open all books")
+        cards.save(output / "library.png")
+        click(40, 30)  # Back to Home, with All books selected.
+        wait_for(lambda: changed_frame(cards.tobytes()), app, "leave all books")
+        assert xdo("key", "Return").returncode == 0
+        wait_for(lambda: reading_frame().tobytes() == cards.tobytes(), app, "reopen all books from Home")
+        click(400, 75)  # Group by author.
+        authors = wait_for(lambda: changed_frame(cards.tobytes()), app, "author groups")
+        authors.save(output / "library-authors.png")
+        narrowed = authors
+        for x, name in [(100, "series"), (320, "genre")]:
+            click(x, 126)
+            picker = wait_for(lambda: changed_frame(narrowed.tobytes()), app, f"pick a {name}")
+            click(180, 250)  # First option below All.
+            narrowed = wait_for(lambda: changed_frame(picker.tobytes()), app, f"apply {name}")
+        narrowed.save(output / "library-filtered.png")
+        click(456, 126)  # Clear just the genre.
+        wait_for(lambda: changed_frame(narrowed.tobytes()), app, "clear genre")
+        click(216, 126)  # Clear the series too.
+        wait_for(lambda: reading_frame().tobytes() == authors.tobytes(), app, "restore author groups")
+        click(240, 75)
+        wait_for(lambda: reading_frame().tobytes() == cards.tobytes(), app, "restore title order")
+        click(360, 30)  # Search from the card list.
         wait_for(lambda: "Library search" in xdo("getwindowname", window).stdout, app, "search editor")
         assert xdo("type", "--delay", "100", "qsecond.txz").returncode == 0
         assert app.poll() is None  # Typing q must not quit the editor.
@@ -536,17 +628,38 @@ with tempfile.TemporaryDirectory(prefix="femto-simulator-") as directory:
         assert xdo("key", "q").returncode == 0
         assert app.wait(timeout=10) == 0, app.stderr.read().decode()
         epub = (root / "tests/fixtures/sample.epub").read_bytes()
+        fictionbook = (root / "tests/fixtures/russian.fb2.zip").read_bytes()
         requests = []
         class CatalogHandler(http.server.BaseHTTPRequestHandler):
             def log_message(self, *_):
                 pass
 
             def do_GET(self):
-                if self.headers.get("Authorization") != "Basic cmVhZGVyOnNlY3JldA==":
+                expected_auth = "Basic cmVhZGVyOnNlY3JldA==" if self.path in ("/feed", "/book.epub") else None
+                if self.headers.get("Authorization") != expected_auth:
                     self.send_error(401)
                     return
                 requests.append(self.path)
-                if self.path == "/feed":
+                if self.path == "/opds":
+                    body = """<feed xmlns="http://www.w3.org/2005/Atom">
+                      <title>Домашняя библиотека</title>
+                      <link rel="search" type="application/atom+xml" href="/search?q={searchTerms}"/>
+                      <entry><title>Сказки</title>
+                        <link rel="subsection" type="application/atom+xml" href="/stories"/>
+                      </entry>
+                    </feed>""".encode()
+                    media = "application/atom+xml"
+                elif self.path in ("/stories", "/search?q=%D1%91"):
+                    body = """<feed xmlns="http://www.w3.org/2005/Atom">
+                      <title>Сказки</title>
+                      <entry><title>Ёлка</title><author><name>Иван Иванов</name></author>
+                        <link rel="http://opds-spec.org/acquisition" type="application/fb2+zip" href="/book.fb2.zip"/>
+                      </entry>
+                    </feed>""".encode()
+                    media = "application/atom+xml"
+                elif self.path == "/book.fb2.zip":
+                    body, media = fictionbook, "application/fb2+zip"
+                elif self.path == "/feed":
                     body = json.dumps({"metadata": {"title": "Simulator catalog"},
                         "links": [{"rel": "self", "href": "/feed", "type": "application/opds+json"}],
                         "publications": [{"metadata": {"title": "Download fixture"},
@@ -568,17 +681,95 @@ with tempfile.TemporaryDirectory(prefix="femto-simulator-") as directory:
         catalog_thread = threading.Thread(target=catalog_server.serve_forever, daemon=True)
         catalog_thread.start()
         try:
+            # Drive the same picker that appears on a fresh SD card. Only the
+            # loopback URL is ever selected. Saving a URL does not connect.
+            state = Path(directory) / "sources-state.json"
+            app, window = start(extra=("--language", "ru", "--home"))
+            time.sleep(0.3)
+            home = reading_frame()
+            home.save(output / "opds-home.png")
+            press(100, 750)
+            picker = wait_for(lambda: changed_frame(home.tobytes()), app, "show saved OPDS sources")
+            picker.save(output / "opds-sources.png")
+            press(170, 250)
+            wait_for(lambda: changed_frame(picker.tobytes()), app, "open URL editor").save(output / "opds-address.png")
+            url = f"http://127.0.0.1:{catalog_server.server_port}/opds"
+            press(138, 342)  # Switch from HTTPS to HTTP for the loopback fixture.
+            assert xdo("type", "--delay", "65", url.removeprefix("http://")).returncode == 0
+            assert xdo("key", "Return").returncode == 0
+            sources = library / "catalog.urls"
+            wait_for(lambda: sources.exists() and url in sources.read_text().splitlines(), app, "save OPDS source")
+            press(200, 450)  # Manage sources.
+            press(200, 150)  # Local server.
+            time.sleep(0.2)
+            reading_frame().save(output / "opds-manage.png")
+            press(200, 150)  # Rename.
+            press(160, 750)  # ё
+            press(400, 590)  # ж
+            press(430, 750)
+            wait_for(lambda: url + "\tёж" in sources.read_text().splitlines(), app, "rename OPDS source")
+            press(200, 250)  # Change address.
+            assert xdo("type", "--delay", "70", "?local=1").returncode == 0
+            press(430, 750)
+            wait_for(lambda: url + "?local=1\tёж" in sources.read_text().splitlines(), app, "edit OPDS URL")
+            press(200, 250)
+            assert xdo("key", "--delay", "80", *(["BackSpace"] * len("?local=1"))).returncode == 0
+            press(430, 750)
+            wait_for(lambda: url + "\tёж" in sources.read_text().splitlines(), app, "restore OPDS URL")
+            press(200, 350)  # Remove prompts for confirmation.
+            time.sleep(0.2)
+            reading_frame().save(output / "opds-confirm.png")
+            press(200, 150)  # Cancel.
+            press(200, 450)  # Done editing.
+            press(200, 350)  # Done managing.
+            assert requests == []
+            press(200, 250)
+            wait_for(lambda: "/opds" in requests, app, "OPDS 1.x navigation")
+            time.sleep(0.3)
+            reading_frame().save(output / "opds-atom.png")
+            press(180, 250)
+            wait_for(lambda: "/stories" in requests, app, "OPDS 1.x subsection")
+            time.sleep(0.3)
+            press(8, 360, (190, 368))
+            press(180, 150)
+            press(160, 750)  # ё
+            time.sleep(0.2)
+            reading_frame().save(output / "opds-query.png")
+            press(430, 750)
+            wait_for(lambda: "/search?q=%D1%91" in requests, app, "OPDS Cyrillic search")
+            time.sleep(0.3)
+            results = reading_frame()
+            results.save(output / "opds-results.png")
+            press(140, 150)
+            wait_for(lambda: changed_frame(results.tobytes()), app, "OPDS publication details").save(output / "opds-publication.png")
+            press(140, 350)
+            downloaded = library / ("book-" + hashlib.sha256(fictionbook).hexdigest() + ".fb2.zip")
+            wait_for(lambda: downloaded in cached_paths(), app, "OPDS FB2.ZIP added to library")
+            assert downloaded.read_bytes() == fictionbook
+            assert not list(library.glob(".femto-download-*.part"))
+            time.sleep(0.3)
+            acquired = reading_frame()
+            acquired.save(output / "opds-saved.png")
+            press(160, 150)
+            wait_for(lambda: "Елка" in xdo("getwindowname", window).stdout, app, "open downloaded FB2.ZIP")
+            reading_frame().save(output / "opds-reading.png")
+            press(6, 400, (150, 409))
+            wait_for(lambda: reading_frame().tobytes() == acquired.tobytes(), app, "return from downloaded book")
+            assert requests.count("/book.fb2.zip") == 1
+            assert xdo("key", "q").returncode == 0
+            assert app.wait(timeout=10) == 0, app.stderr.read().decode()
+            requests.clear()
             (library / "catalog.url").write_text(f"http://127.0.0.1:{catalog_server.server_port}/feed")
             (library / "catalog-auth.json").write_text(json.dumps({"username": "reader", "password": "secret", "allow_http": True}))
             state = Path(directory) / "catalog-state.json"
             app, window = start(extra=("--catalog-directory", str(library)))
-            assert xdo("key", "--delay", "100", "Tab", *(["Down"] * 4), "Return").returncode == 0
+            assert xdo("key", "--delay", "140", *CATALOG, "Return").returncode == 0
             wait_for(lambda: "/feed" in requests, app, "authenticated catalog feed")
             time.sleep(0.5)
             ImageGrab.grab(xdisplay=display).save(output / "catalog.png")
             assert xdo("key", "--delay", "150", "Down", "Return").returncode == 0
             time.sleep(0.2)
-            assert xdo("key", "--delay", "150", "Down", "Down", "Return").returncode == 0
+            assert xdo("key", "Return").returncode == 0  # First available book format.
             downloaded = library / ("book-" + hashlib.sha256(epub).hexdigest() + ".epub")
             wait_for(downloaded.exists, app, "catalog EPUB publication")
             assert downloaded.read_bytes() == epub
@@ -613,7 +804,7 @@ with tempfile.TemporaryDirectory(prefix="femto-simulator-") as directory:
         config.chmod(0o600)
         try:
             app, window = start(extra=("--tailnet-directory", str(tailnet_root), "--tailnet-endpoint", f"127.0.0.1:{port}"))
-            assert xdo("key", "--delay", "100", "Tab", *(["Down"] * 7), "Return", "Return", "Return").returncode == 0
+            assert xdo("key", "--delay", "100", *SETTINGS, "Down", "Return", "Return").returncode == 0
             time.sleep(0.4)
             assert not (tailnet_root / "identity").exists(), "Connect must not create an identity"
             assert xdo("key", "--delay", "150", "Down", "Return").returncode == 0

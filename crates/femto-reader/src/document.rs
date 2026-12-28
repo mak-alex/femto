@@ -1,3 +1,13 @@
+mod fb2;
+#[cfg(target_os = "espidf")]
+pub(crate) use fb2::discard_archive;
+#[cfg(not(target_os = "espidf"))]
+pub use fb2::prepare_picco_archive;
+mod opub;
+pub(crate) use opub::numbered_byline;
+mod plain;
+pub(crate) mod preview;
+
 use std::{
     collections::BTreeMap,
     fs::File,
@@ -74,7 +84,13 @@ fn list_number(mut number: i64, style: ListNumberStyle) -> String {
 /// most a parsed chapter held was 3,116 blocks, 448 KiB of text and 6,285
 /// spans. Five chapters produced more than 16,384 parser events, which was
 /// the limit on events before it had its own.
-pub const MAX_CHAPTER_BYTES: usize = 1024 * 1024;
+/// A single XHTML file can contain an entire novel. On the host let
+/// it use the existing 2 MiB ZIP entry budget. Keep the device ceiling.
+pub const MAX_CHAPTER_BYTES: usize = if cfg!(target_os = "espidf") {
+    1024 * 1024
+} else {
+    2 * 1024 * 1024
+};
 /// Blocks kept for a chapter.
 pub const MAX_CHAPTER_ITEMS: usize = 16_384;
 /// Styled spans kept for a chapter, across its paragraphs.
@@ -85,14 +101,397 @@ const MAX_CHAPTER_EVENTS: usize = 131_072;
 /// The navigation document. The largest in the same library was 163 KiB.
 const MAX_NAVIGATION_BYTES: usize = 512 * 1024;
 
+/// A series number may be fractional or carry a suffix. Keep the source label.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Series {
+    pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub number: Option<String>,
+}
+
+/// Compact catalog fields. A sole author is already in the display byline.
+/// Multiple author names are kept separately, even when a name contains a comma.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct BookTags {
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub authors: Vec<String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub series: Vec<Series>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub genres: Vec<String>,
+}
+
+impl BookTags {
+    // Anthologies can credit dozens of writers. Limit text bytes as well as
+    // item counts, both while collecting tags and when reading the cache.
+    const AUTHORS: usize = 96;
+    const SERIES: usize = 8;
+    pub(crate) const GENRES: usize = 16;
+    const BYTES: usize = 3072;
+    const LABEL: usize = 256;
+    const NUMBER: usize = 32;
+
+    pub fn is_empty(&self) -> bool {
+        self.authors.is_empty() && self.series.is_empty() && self.genres.is_empty()
+    }
+
+    fn bytes(&self) -> usize {
+        self.authors
+            .iter()
+            .chain(&self.genres)
+            .map(String::len)
+            .sum::<usize>()
+            + self
+                .series
+                .iter()
+                .map(|s| s.name.len() + s.number.as_ref().map_or(0, String::len))
+                .sum::<usize>()
+    }
+
+    pub(crate) fn label_valid(value: &str) -> bool {
+        !value.is_empty()
+            && value.len() <= Self::LABEL
+            && value.trim() == value
+            && !value.chars().any(char::is_control)
+    }
+
+    pub fn valid(&self) -> bool {
+        self.authors.len() <= Self::AUTHORS
+            && self.series.len() <= Self::SERIES
+            && self.genres.len() <= Self::GENRES
+            && self.bytes() <= Self::BYTES
+            && self
+                .authors
+                .iter()
+                .chain(&self.genres)
+                .all(|s| Self::label_valid(s))
+            && self.series.iter().all(|s| {
+                Self::label_valid(&s.name)
+                    && s.number
+                        .as_ref()
+                        .is_none_or(|n| n.len() <= Self::NUMBER && Self::label_valid(n))
+            })
+    }
+
+    fn add_author(&mut self, name: String) {
+        if self.authors.len() < Self::AUTHORS
+            && Self::label_valid(&name)
+            && self.bytes() + name.len() <= Self::BYTES
+            && !self.authors.contains(&name)
+        {
+            self.authors.push(name);
+        }
+    }
+
+    pub(crate) fn add_genre(&mut self, value: &str) {
+        let value = value.trim();
+        if self.genres.len() < Self::GENRES
+            && Self::label_valid(value)
+            && self.bytes() + value.len() <= Self::BYTES
+            && !self.genres.iter().any(|g| g == value)
+        {
+            self.genres.push(value.to_owned());
+        }
+    }
+
+    pub(crate) fn add_series(&mut self, name: String, number: Option<&str>) {
+        if !Self::label_valid(&name) {
+            return;
+        }
+        let number = number
+            .map(str::trim)
+            .filter(|n| n.len() <= Self::NUMBER && Self::label_valid(n));
+        let bytes = self.bytes() + number.map_or(0, str::len);
+        if let Some(found) = self.series.iter_mut().find(|s| s.name == name) {
+            if found.number.is_none() && bytes <= Self::BYTES {
+                found.number = number.map(str::to_owned);
+            }
+        } else if self.series.len() < Self::SERIES && bytes + name.len() <= Self::BYTES {
+            self.series.push(Series {
+                name,
+                number: number.map(str::to_owned),
+            });
+        }
+    }
+
+    fn byline(&mut self) -> String {
+        if self.authors.len() == 1 {
+            self.authors.pop().unwrap()
+        } else {
+            self.authors.join(", ")
+        }
+    }
+
+    /// The EPUB parser exposes only one creator and no series. Re-read the
+    /// package via its own archive handle, never chapters or the cover, and
+    /// fall back to the basic metadata when the package exceeds the budget.
+    fn epub(book: &mut EpubBook<File>) -> Self {
+        let mut opf = Vec::new();
+        if book
+            .read_resource_into_with_hard_cap("", &mut opf, 128 * 1024)
+            .is_ok()
+        {
+            return Self::from_opf(&opf);
+        }
+        let mut tags = Self::default();
+        for subject in &book.metadata().subjects {
+            tags.add_genre(subject);
+        }
+        tags
+    }
+
+    fn from_opf(opf: &[u8]) -> Self {
+        use quick_xml::events::Event;
+        #[derive(Default)]
+        struct Collection {
+            series: Series,
+            other: bool,
+        }
+        let mut collections = BTreeMap::<String, Collection>::new();
+        let mut calibre = Series::default();
+        let mut tags = Self::default();
+        let mut inside = false;
+        let mut reader = quick_xml::Reader::from_reader(opf);
+        while let Ok(event) = reader.read_event() {
+            let tag = match &event {
+                Event::Eof => break,
+                Event::End(t) if t.local_name().as_ref() == b"metadata" => break,
+                Event::Start(t) if t.local_name().as_ref() == b"metadata" => {
+                    inside = true;
+                    continue;
+                }
+                Event::Start(t) | Event::Empty(t) if inside => t,
+                _ => continue,
+            };
+            let attr = |name: &[u8]| {
+                let a = tag
+                    .attributes()
+                    .flatten()
+                    .find(|a| a.key.local_name().as_ref() == name)?;
+                if a.value.len() > Self::LABEL {
+                    return None;
+                }
+                a.unescape_value().ok().map(|s| s.trim().to_owned())
+            };
+            let mut value = || {
+                if matches!(event, Event::Empty(_)) {
+                    return None;
+                }
+                let raw = reader.read_text(tag.name()).ok()?;
+                if raw.len() > 1024 {
+                    return None;
+                }
+                let text = raw.trim();
+                match text
+                    .strip_prefix("<![CDATA[")
+                    .and_then(|t| t.strip_suffix("]]>"))
+                {
+                    Some(s) => Some(s.trim().to_owned()),
+                    None => Some(quick_xml::escape::unescape(text).ok()?.into_owned()),
+                }
+            };
+            match tag.local_name().as_ref() {
+                b"creator" if matches!(attr(b"role").as_deref(), None | Some("aut")) => {
+                    if let Some(name) = value() {
+                        tags.add_author(name);
+                    }
+                }
+                b"subject" => {
+                    if let Some(subject) = value() {
+                        tags.add_genre(&subject);
+                    }
+                }
+                b"meta" => match attr(b"name").as_deref() {
+                    Some("calibre:series") => calibre.name = attr(b"content").unwrap_or_default(),
+                    Some("calibre:series_index") => calibre.number = attr(b"content"),
+                    _ => {
+                        let Some(property) = attr(b"property") else {
+                            continue;
+                        };
+                        let id = match property.as_str() {
+                            "belongs-to-collection" => attr(b"id").unwrap_or_default(),
+                            "collection-type" | "group-position" => {
+                                let Some(reference) = attr(b"refines") else {
+                                    continue;
+                                };
+                                let Some(id) = reference.strip_prefix('#') else {
+                                    continue;
+                                };
+                                id.to_owned()
+                            }
+                            _ => continue,
+                        };
+                        if collections.len() == Self::SERIES && !collections.contains_key(&id) {
+                            continue;
+                        }
+                        let Some(text) = value() else { continue };
+                        let collection = collections.entry(id).or_default();
+                        match property.as_str() {
+                            "belongs-to-collection" => collection.series.name = text,
+                            "collection-type" => collection.other = text != "series",
+                            _ => collection.series.number = Some(text),
+                        }
+                    }
+                },
+                _ => {}
+            }
+        }
+        tags.add_series(calibre.name, calibre.number.as_deref());
+        for collection in collections.into_values().filter(|c| !c.other) {
+            tags.add_series(collection.series.name, collection.series.number.as_deref());
+        }
+        tags
+    }
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Metadata {
     pub id: String,
     pub title: String,
     pub author: String,
+    #[serde(default, skip_serializing_if = "BookTags::is_empty")]
+    pub tags: BookTags,
     pub language: String,
     pub chapters: Vec<String>,
     pub contents: Vec<ContentsEntry>,
+}
+
+impl Metadata {
+    /// Some exports leave both the byline and title empty. Use the same
+    /// conservative fallback for the catalog preview and the opened book.
+    fn with_filename_fallback(mut self, path: &Path) -> Self {
+        if !self.title.trim().is_empty() && !self.author.trim().is_empty() {
+            return self;
+        }
+        let stem = path.file_stem().unwrap_or_default().to_string_lossy();
+        let stem = if path
+            .extension()
+            .is_some_and(|e| e.eq_ignore_ascii_case("zip"))
+        {
+            stem.rsplit_once('.').map_or(&*stem, |(base, _)| base)
+        } else {
+            &stem
+        };
+        let mut title = stem;
+        if let Some((byline, name)) = numbered_filename(stem) {
+            title = name;
+            if self.author.trim().is_empty() {
+                for author in byline.split(',') {
+                    self.tags.add_author(author.trim().to_owned());
+                }
+                self.author = self.tags.byline();
+            }
+        }
+        if self.title.trim().is_empty() {
+            self.title = title.to_owned();
+        }
+        self
+    }
+}
+
+/// Split an explicit volume suffix from its title. A series with an
+/// arbitrary trailing number or a publication year is not enough.
+pub(crate) fn split_title_volume(title: &str) -> Option<(&str, &str)> {
+    let (rest, number) = title.trim_end().rsplit_once(char::is_whitespace)?;
+    let rest = rest.trim_end();
+    let (base, marker) = rest.rsplit_once(char::is_whitespace).unwrap_or(("", rest));
+    matches!(
+        marker.trim_end_matches('.').to_lowercase().as_str(),
+        "том" | "книга" | "vol" | "volume" | "book"
+    )
+    .then(|| (base.trim_end(), number.trim_end_matches('.')))
+}
+
+pub(crate) fn roman(n: &str) -> Option<u32> {
+    // Match canonical spellings so words like MIX do not sort as volume 1009.
+    const TENS: [&str; 10] = ["", "X", "XX", "XXX", "XL", "L", "LX", "LXX", "LXXX", "XC"];
+    const ONES: [&str; 10] = ["", "I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX"];
+    let upper = n.to_ascii_uppercase();
+    for (i, prefix) in TENS.iter().enumerate().rev() {
+        if let Some(suffix) = upper.strip_prefix(prefix)
+            && let Some(j) = ONES.iter().position(|s| s == &suffix)
+            && i + j != 0
+        {
+            return Some((i * 10 + j) as u32);
+        }
+    }
+    None
+}
+
+// In NN.Series/NN[.NN].Author-Title-YYYY, keep the literal ordering prefix
+// so individual stories in a numbered anthology remain distinguishable.
+fn numbered_folder<'a>(path: &'a Path, stem: &'a str) -> Option<(&'a str, &'a str)> {
+    let (order, series) = path.parent()?.file_name()?.to_str()?.split_once('.')?;
+    let pair = |s: &str| s.len() == 2 && s.bytes().all(|b| b.is_ascii_digit());
+    let (volume, rest) = stem.split_once('.')?;
+    let series = series.trim();
+    if !pair(order) || !pair(volume) || !series.chars().any(char::is_alphabetic) {
+        return None;
+    }
+    let number = if rest.split_once('.').is_some_and(|(sub, _)| pair(sub)) {
+        &stem[..5]
+    } else {
+        volume
+    };
+    Some((series, number))
+}
+
+/// A numbered folder and a matching numbered filename together establish
+/// a local sequence. Ignore ordinary download IDs and loose publication years.
+pub(crate) fn numbered_fb2(path: &Path) -> Option<(&str, &str)> {
+    let extension = path.extension()?;
+    let stem = path.file_stem()?.to_str()?;
+    let stem = if extension.eq_ignore_ascii_case("zip") {
+        let (base, ext) = stem.rsplit_once('.')?;
+        ext.eq_ignore_ascii_case("fb2").then_some(base)?
+    } else if extension.eq_ignore_ascii_case("fb2") || extension.eq_ignore_ascii_case("fbz") {
+        stem
+    } else {
+        return None;
+    };
+    let series = numbered_folder(path, stem)?;
+    numbered_filename(stem)?;
+    Some(series)
+}
+
+/// Recognize "01.15.First Last, First Last-Title-with-dashes-1992".
+/// The filename alone is insufficient to infer a series.
+fn numbered_filename(stem: &str) -> Option<(&str, &str)> {
+    let (head, year) = stem.rsplit_once('-')?;
+    if year.len() != 4 || !(1000..=2999).contains(&year.parse::<u16>().ok()?) {
+        return None;
+    }
+    let (number, mut rest) = head.split_once('.')?;
+    let numeric = |s: &str| (1..=3).contains(&s.len()) && s.bytes().all(|b| b.is_ascii_digit());
+    if !numeric(number) {
+        return None;
+    }
+    if let Some((sub, suffix)) = rest.split_once('.')
+        && numeric(sub)
+    {
+        rest = suffix;
+    }
+    let (byline, title) = rest.split_once('-')?;
+    let title = title.trim();
+    if !title.chars().any(char::is_alphabetic) || !BookTags::label_valid(title) {
+        return None;
+    }
+    for name in byline.split(',') {
+        let name = name.trim();
+        let mut words = name.split_whitespace();
+        let starts_upper = |word: &str| word.starts_with(char::is_uppercase);
+        if !BookTags::label_valid(name)
+            || !words.next().is_some_and(starts_upper)
+            || !words.next_back().is_some_and(starts_upper)
+            || !name
+                .chars()
+                .all(|c| c.is_alphabetic() || matches!(c, ' ' | '.' | '\'' | '’'))
+        {
+            return None;
+        }
+    }
+    Some((byline, title))
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -300,7 +699,9 @@ pub struct DocumentLink {
 
 enum Source {
     Epub(Box<EpubBook<File>>),
-    Text(File),
+    Text(plain::Plain),
+    Opub(Box<opub::Book>),
+    Fb2(Box<fb2::Book>),
     MemoryText(String),
 }
 
@@ -312,10 +713,24 @@ pub struct Document {
     progress_weights: Option<Vec<u64>>,
 }
 
+/// Whether a filename is a candidate for the library, before validating its contents.
+pub fn is_book(path: &Path) -> bool {
+    path.extension().and_then(|e| e.to_str()).is_some_and(|e| {
+        ["epub", "opub", "txt", "fb2", "fbz"]
+            .iter()
+            .any(|ext| e.eq_ignore_ascii_case(ext))
+            || e.eq_ignore_ascii_case("zip")
+                && path
+                    .file_stem()
+                    .and_then(|s| Path::new(s).extension())
+                    .is_some_and(|stem| stem.eq_ignore_ascii_case("fb2"))
+    })
+}
+
 impl Document {
     /// Opens bounded UTF-8 text without requiring a mounted filesystem.
     pub fn from_text(title: &str, text: &str) -> Result<Self> {
-        if text.len() > MAX_CHAPTER_BYTES || title.len() > 1024 {
+        if text.len() > 1024 * 1024 || title.len() > 1024 {
             return Err(Error::Limit("TXT size or title"));
         }
         Ok(Self {
@@ -323,7 +738,8 @@ impl Document {
                 id: format!("{:x}", Sha256::digest(text.as_bytes())),
                 title: title.into(),
                 author: String::new(),
-                language: "und".into(),
+                tags: BookTags::default(),
+                language: plain::detect_language(text).into(),
                 chapters: vec!["text".into()],
                 contents: vec![],
             },
@@ -394,6 +810,7 @@ impl Document {
                 if book.chapter_count() > 4096 {
                     return Err(Error::Limit("spine entries"));
                 }
+                let mut tags = BookTags::epub(&mut book);
                 let meta = book.metadata();
                 let nav_base = book
                     .spine()
@@ -456,11 +873,17 @@ impl Document {
                 let metadata = Metadata {
                     id,
                     title: meta.title.clone(),
-                    author: meta.author.clone(),
+                    author: if tags.authors.is_empty() {
+                        meta.author.clone()
+                    } else {
+                        tags.byline()
+                    },
+                    tags,
                     language: meta.language.clone(),
                     chapters,
                     contents,
-                };
+                }
+                .with_filename_fallback(path);
                 let progress_weights = (0..metadata.chapters.len())
                     .map(|index| {
                         book.chapter_uncompressed_size(index)
@@ -476,30 +899,41 @@ impl Document {
                     progress_weights,
                 })
             }
+            Some("opub") => opub::Book::open(path, file, id),
+            Some("fb2") => fb2::Book::open(path, file, id, false),
+            Some("zip" | "fbz") if is_book(path) => fb2::Book::open(path, file, id, true),
             Some("txt") => {
-                if file.metadata()?.len() > MAX_CHAPTER_BYTES as u64 {
-                    return Err(Error::Limit("TXT size"));
-                }
+                let text = plain::Plain::open(file)?;
+                let weights = text.weights();
+                let chapters = (0..weights.len())
+                    .map(|i| {
+                        if i == 0 {
+                            "text".into()
+                        } else {
+                            format!("text-{i}")
+                        }
+                    })
+                    .collect();
                 Ok(Self {
                     metadata: Metadata {
                         id,
-                        title: path
-                            .file_stem()
-                            .unwrap_or_default()
-                            .to_string_lossy()
-                            .into_owned(),
+                        title: String::new(),
                         author: String::new(),
-                        language: "und".into(),
-                        chapters: vec!["text".into()],
+                        tags: BookTags::default(),
+                        language: text.language().into(),
+                        chapters,
                         contents: vec![],
-                    },
-                    source: Source::Text(file),
+                    }
+                    .with_filename_fallback(path),
+                    source: Source::Text(text),
                     path: Some(path.to_owned()),
                     supplemental: vec![],
-                    progress_weights: Some(vec![1]),
+                    progress_weights: Some(weights),
                 })
             }
-            _ => Err(Error::Document("supported formats: EPUB, TXT".into())),
+            _ => Err(Error::Document(
+                "supported formats: EPUB, OPUB, FB2, FB2.ZIP, FBZ, TXT".into(),
+            )),
         }
     }
 
@@ -598,6 +1032,7 @@ impl Document {
             .ok_or_else(|| Error::Document("chapter out of range".into()))?
             .clone();
         let mut blocks = Vec::new();
+        let mut warnings = Vec::new();
         let mut anchors = BTreeMap::new();
         let mut notes = Vec::new();
         let mut note_starts: Vec<Option<Locator>> = Vec::new();
@@ -606,15 +1041,31 @@ impl Document {
         let mut active_link = None::<(String, bool)>;
         match &mut self.source {
             Source::MemoryText(text) => text_blocks(text, &mut blocks),
-            Source::Text(file) => {
-                file.seek(SeekFrom::Start(0))?;
-                let mut text = String::new();
-                file.take((MAX_CHAPTER_BYTES + 1) as u64)
-                    .read_to_string(&mut text)?;
-                if text.len() > MAX_CHAPTER_BYTES {
-                    return Err(Error::Limit("TXT size"));
+            Source::Text(text) => text.chapter(index, &mut blocks)?,
+            Source::Fb2(_) | Source::Opub(_) => {
+                let mut chapter = Chapter {
+                    language: self.metadata.language.clone(),
+                    index,
+                    href: href.clone(),
+                    blocks,
+                    warnings,
+                    anchors,
+                    notes,
+                    links,
+                };
+                match &mut self.source {
+                    Source::Fb2(book) => book.chapter(&mut chapter)?,
+                    Source::Opub(book) => book.chapter(&mut chapter)?,
+                    _ => unreachable!(),
                 }
-                text_blocks(&text, &mut blocks);
+                Chapter {
+                    blocks,
+                    warnings,
+                    anchors,
+                    notes,
+                    links,
+                    ..
+                } = chapter;
             }
             Source::Epub(book) => {
                 let mut paragraph = Paragraph::default();
@@ -947,7 +1398,6 @@ impl Document {
         {
             return Err(Error::Limit("chapter images"));
         }
-        let mut warnings = Vec::new();
         let mut sizes = std::collections::BTreeMap::new();
         for block in &mut blocks {
             if let Block::Image(image) = block {
@@ -1164,15 +1614,47 @@ impl Document {
 
     /// The encoded cover image, if the book names one within the size cap.
     pub fn cover(&mut self) -> Option<Vec<u8>> {
+        self.cover_with_limit(image::Limits::ALONE.encoded)
+    }
+
+    fn cover_with_limit(&mut self, limit: usize) -> Option<Vec<u8>> {
+        if let Source::Opub(book) = &mut self.source {
+            return book.cover();
+        }
+        if let Source::Fb2(book) = &mut self.source {
+            return book.cover(limit);
+        }
         let Source::Epub(book) = &mut self.source else {
             return None;
         };
         let mut options = epub_stream::book::CoverImageOptions::default();
-        options.image.max_bytes = image::Limits::ALONE.encoded;
+        options.image.max_bytes = limit;
         let mut bytes = Vec::new();
         book.read_cover_image_into_with_options(&mut bytes, options)
             .ok()?
             .map(|_| bytes)
+    }
+
+    pub(crate) fn thumbnail(
+        &mut self,
+        bounds: image::Size,
+        levels: u16,
+    ) -> Option<image::GrayImage> {
+        // OPUB stores the grayscale raster directly. Avoid a round trip
+        // through PNG and the extra copies of the full-sized image.
+        let source = if let Source::Opub(book) = &mut self.source {
+            book.gray_cover()?
+        } else {
+            let limits = image::Limits {
+                encoded: 512 * 1024,
+                pixels: image::MAX_IMAGE_PIXELS,
+            };
+            image::decode_within(&self.cover_with_limit(limits.encoded)?, limits).ok()?
+        };
+        let size = source.size.fit(bounds.width, bounds.height).ok()?;
+        let mut thumbnail = source.resize(size).ok()?;
+        image::quantize(&mut thumbnail.pixels, size.width, levels).ok()?;
+        Some(thumbnail)
     }
 
     /// Reads an archive resource with an explicit size cap. Network URLs and
@@ -1182,6 +1664,12 @@ impl Document {
             return Err(Error::Document(
                 "external image resources are unsupported".into(),
             ));
+        }
+        if let Source::Opub(book) = &mut self.source {
+            return book.resource(href);
+        }
+        if let Source::Fb2(book) = &mut self.source {
+            return book.image(href);
         }
         let Source::Epub(book) = &mut self.source else {
             return Err(Error::Document("TXT has no archive resources".into()));
@@ -1210,8 +1698,8 @@ impl IdentifiedFile {
     pub(crate) fn cached(file: File, id: String) -> Self {
         Self { file, id }
     }
-    pub(crate) fn stamp(&self) -> Option<crate::library_cache::FileStamp> {
-        crate::library_cache::FileStamp::read(&self.file)
+    pub(crate) fn stamp(&self, path: &Path) -> Option<crate::library_cache::FileStamp> {
+        crate::library_cache::FileStamp::for_book(&self.file, path)
     }
     pub(crate) fn id(&self) -> &str {
         &self.id
@@ -1310,6 +1798,65 @@ fn flush(paragraph: &mut Paragraph, blocks: &mut Vec<Block>) {
         blocks.push(Block::Text(std::mem::take(paragraph)));
     } else {
         *paragraph = Paragraph::default();
+    }
+}
+
+#[cfg(test)]
+mod catalog_tests {
+    use super::*;
+
+    #[test]
+    fn reads_epub_creators_subjects_and_series_in_either_order() {
+        let xml = r##"<package><metadata>
+            <dc:creator>Лев &amp; Фёдор</dc:creator>
+            <dc:creator opf:role="trl">Редактор</dc:creator>
+            <dc:creator opf:role="aut">Анна</dc:creator>
+            <dc:subject>Сказки &amp; мифы</dc:subject>
+            <meta name="calibre:series_index" content="02.5"/>
+            <meta name="calibre:series" content="Мир &amp; ветер"/>
+            <meta refines="#a" property="group-position">3</meta>
+            <meta property="belongs-to-collection" id="a">Приключения</meta>
+            <meta refines="#a" property="collection-type">series</meta>
+            <meta property="belongs-to-collection" id="b">Собрание</meta>
+            <meta refines="#b" property="collection-type">set</meta>
+        </metadata><manifest><dc:creator>Чужой</dc:creator></manifest></package>"##;
+        let tags = BookTags::from_opf(xml.as_bytes());
+        assert!(tags.valid());
+        assert_eq!(tags.authors, ["Лев & Фёдор", "Анна"]);
+        assert_eq!(tags.genres, ["Сказки & мифы"]);
+        assert_eq!(
+            tags.series,
+            [
+                Series {
+                    name: "Мир & ветер".into(),
+                    number: Some("02.5".into())
+                },
+                Series {
+                    name: "Приключения".into(),
+                    number: Some("3".into())
+                },
+            ]
+        );
+    }
+
+    #[test]
+    fn tag_budgets_are_checked_during_parsing_and_cache_loading() {
+        let mut tags = BookTags::default();
+        for n in 1..=200 {
+            tags.add_author(format!("Автор {n}"));
+            tags.add_genre(&format!("Жанр {n}"));
+            tags.add_series(format!("Серия {n}"), None);
+        }
+        assert!(tags.valid());
+        assert_eq!(tags.authors.len(), 96);
+        assert_eq!(tags.genres.len(), 16);
+        assert_eq!(tags.series.len(), 8);
+        tags.authors.push("Следующий".into());
+        assert!(!tags.valid());
+        tags.authors = vec!["а".repeat(100); 16];
+        assert!(!tags.valid());
+        tags.authors = vec!["line\nbreak".into()];
+        assert!(!tags.valid());
     }
 }
 

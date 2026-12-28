@@ -53,6 +53,11 @@ pub enum Command {
         x: u16,
         y: u16,
     },
+    /// Swipe between two points in the current reader view.
+    Drag {
+        from: (u16, u16),
+        to: (u16, u16),
+    },
     /// Enter text into the open on-screen keyboard field.
     Type(String),
     /// Activate the entry of the open menu whose label starts with the text.
@@ -66,6 +71,10 @@ pub enum Command {
         path: String,
     },
     List(String),
+    /// Read-only OPUB inventory outside the application directory.
+    Card,
+    /// Save the reader state and hand the whole SD card to the USB host.
+    Storage,
     /// Print the start of a text file below the device data directory.
     Show(String),
     Remove(String),
@@ -122,6 +131,16 @@ fn parse(line: &str) -> Option<Command> {
                 y: y.parse().ok()?,
             }
         }
+        ("drag", points) => {
+            let mut fields = points.split(' ');
+            let mut point = || Some((fields.next()?.parse().ok()?, fields.next()?.parse().ok()?));
+            let from = point()?;
+            let to = point()?;
+            if fields.next().is_some() {
+                return None;
+            }
+            Command::Drag { from, to }
+        }
         ("type", text) if !text.is_empty() && !text.chars().any(char::is_control) => {
             Command::Type(text.into())
         }
@@ -143,6 +162,8 @@ fn parse(line: &str) -> Option<Command> {
             }
         }
         ("ls", "") => Command::List(String::new()),
+        ("card", "") => Command::Card,
+        ("storage", "") => Command::Storage,
         ("ls", directory) => Command::List(path(directory)?),
         ("cat", file) => Command::Show(path(file)?),
         ("rm", file) => Command::Remove(path(file)?),
@@ -237,6 +258,14 @@ mod tests {
     }
 
     #[test]
+    fn storage_requires_an_explicit_command_without_arguments() {
+        assert_eq!(
+            commands(b"storage\nfemto storage now\nfemto storage\r\n"),
+            [Command::Storage]
+        );
+    }
+
+    #[test]
     fn arguments_are_bounded_and_paths_stay_relative() {
         assert_eq!(
             commands("femto power\nfemto update\nfemto swipe prev\n".as_bytes()),
@@ -282,6 +311,13 @@ mod tests {
             [Command::Type("http://host:80/a b".into())]
         );
         assert_eq!(
+            commands(b"femto drag 240 791 244 621\n"),
+            [Command::Drag {
+                from: (240, 791),
+                to: (244, 621)
+            }]
+        );
+        assert_eq!(
             commands(b"femto swipe up\nfemto swipe down\nfemto hold\nfemto switch\n"),
             [
                 Command::Slide { up: true },
@@ -315,6 +351,10 @@ mod tests {
             "femto ls ./x",
             "femto tap 70000 1",
             "femto tap 1",
+            "femto drag 0 100 200",
+            "femto drag 0 100 200 100 1",
+            "femto drag 0 -1 200 100",
+            "femto drag 1 100 65536 100",
             "femto type",
             "femto swipe",
             "femto swipe left",
@@ -323,6 +363,14 @@ mod tests {
             line.push(b'\n');
             assert_eq!(commands(&line), [], "{rejected}");
         }
+    }
+
+    #[test]
+    fn card_inventory_cannot_request_a_path_or_an_operation() {
+        assert_eq!(
+            commands(b"femto card\nfemto card ../\nfemto card rm x\nfemto card /sdcard\n"),
+            [Command::Card]
+        );
     }
 
     #[test]

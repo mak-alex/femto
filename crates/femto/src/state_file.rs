@@ -13,6 +13,11 @@ pub struct StateFile {
 }
 impl StateFile {
     pub fn acquire(path: &Path) -> Result<Self> {
+        Self::try_acquire(path)?.context("state file is in use or cannot be locked")
+    }
+
+    /// Only lock contention is recoverable. Never skip an invalid state or sidecar.
+    pub fn try_acquire(path: &Path) -> Result<Option<Self>> {
         let name = path.file_name().context("state path requires a filename")?;
         let parent = path
             .parent()
@@ -37,8 +42,11 @@ impl StateFile {
             metadata.is_file() && metadata.nlink() == 1,
             "state lock must be a regular file with one link"
         );
-        fs2::FileExt::try_lock_exclusive(&lock)
-            .context("state file is in use or cannot be locked")?;
+        match fs2::FileExt::try_lock_exclusive(&lock) {
+            Ok(()) => (),
+            Err(error) if error.kind() == io::ErrorKind::WouldBlock => return Ok(None),
+            Err(error) => return Err(error).context("cannot lock state file"),
+        }
         match fs::symlink_metadata(&path) {
             Ok(metadata) => anyhow::ensure!(
                 metadata.is_file() && metadata.nlink() == 1,
@@ -48,7 +56,7 @@ impl StateFile {
             Err(error) => return Err(error.into()),
         }
         // The sidecar stays in place: unlinking it could create two independently locked inodes.
-        Ok(Self { path, _lock: lock })
+        Ok(Some(Self { path, _lock: lock }))
     }
     pub fn path(&self) -> &Path {
         &self.path

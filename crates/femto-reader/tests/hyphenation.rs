@@ -27,6 +27,7 @@ fn canonical_accents_use_dictionary_breaks_with_original_source_offsets() {
         ("pt", "extraordinário"),
         ("de", "Überraschungen"),
         ("fr", "développement"),
+        ("ru", "Берёзовый"),
     ] {
         let composed = format!("{word} {word} {word}");
         let decomposed: String = composed.nfd().collect();
@@ -150,6 +151,7 @@ fn dictionary_breaks_fit_and_keep_source_locations_across_reflow() {
         ("it-IT", "straordinario"),
         ("nl-NL", "lettergrepen"),
         ("pt-BR", "extraordinário"),
+        ("RU-ru", "путешественник"),
     ] {
         let mut document =
             Document::from_text("Hyphenation", &format!("{word} {word} {word}")).unwrap();
@@ -188,6 +190,53 @@ fn dictionary_breaks_fit_and_keep_source_locations_across_reflow() {
         assert!(page.start <= position && page.end >= position);
     }
 }
+#[test]
+fn russian_hyphens_respect_stress_marks_alphabet_and_source_clusters() {
+    use femto_reader::layout::Hyphenation;
+    use unicode_segmentation::UnicodeSegmentation;
+    let fonts = fonts();
+    for (language, mode, word, prefix) in [
+        ("ru_RU", Hyphenation::Book, "«разъярённый»", Some("«разъ")),
+        (
+            "rus",
+            Hyphenation::Book,
+            "пере\u{301}нос",
+            Some("пере\u{301}"),
+        ),
+        ("und", Hyphenation::Russian, "Отступник", Some("От")),
+        ("ru", Hyphenation::Off, "Отступник", None),
+        // Latin e inside a Cyrillic word.
+        ("ru", Hyphenation::Book, "путешeственник", None),
+        ("ru", Hyphenation::Book, "путешественник42", None),
+    ] {
+        let mut doc = Document::from_text("Russian", word).unwrap();
+        doc.metadata.language = language.into();
+        let chapter = doc.chapter(0).unwrap();
+        let mut layout = config(116);
+        layout.hyphenation = mode;
+        let pages = paginate(&chapter, &fonts, layout).unwrap();
+        let first = &pages.pages[0].lines[0];
+        assert_eq!(first.hyphenated, prefix.is_some(), "{word}");
+        if let Some(prefix) = prefix {
+            assert_eq!(first.text, prefix);
+            assert_eq!(first.end.byte, prefix.len());
+            assert_eq!(
+                first.glyphs.last().unwrap().cluster,
+                prefix.grapheme_indices(true).next_back().unwrap().0
+            );
+        }
+        assert_eq!(
+            pages
+                .pages
+                .iter()
+                .flat_map(|p| &p.lines)
+                .map(|line| line.text.as_str())
+                .collect::<String>(),
+            word
+        );
+    }
+}
+
 #[test]
 fn hyphen_width_is_measured_and_unknown_languages_keep_emergency_breaks() {
     let fonts = fonts();

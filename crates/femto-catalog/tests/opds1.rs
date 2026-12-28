@@ -293,3 +293,69 @@ fn later_pages_join_the_listing_until_one_is_empty() {
     assert_eq!(ended.continuation(), None);
     assert_eq!(ended.publications().count(), 1);
 }
+
+#[test]
+fn nested_acquisitions_and_prices_are_not_direct_downloads() {
+    let xml = r#"<entry xmlns:opds="http://opds-spec.org/2010/catalog" xml:base="/library/">
+        <title>Образец</title>
+        <link href="borrow" type="application/epub+zip" rel="http://opds-spec.org/acquisition">
+            <opds:indirectAcquisition type="application/epub+zip"/>
+        </link>
+        <link href="pay" type="application/fb2+zip" rel="http://opds-spec.org/acquisition">
+            <opds:price currencycode="EUR">10</opds:price>
+        </link>
+        <link href="read" type="application/x-fictionbook+xml" rel="http://opds-spec.org/acquisition/open-access"/>
+    </entry>"#;
+    let catalog = Catalog::parse(xml.as_bytes(), "https://example.org/catalog").unwrap();
+    assert_eq!(catalog.title, "Образец");
+    assert_eq!(
+        catalog.publications[0].downloads().collect::<Vec<_>>(),
+        [(
+            femto_catalog::BookFormat::Fb2,
+            "https://example.org/library/read"
+        )]
+    );
+}
+
+#[test]
+fn templates_take_precedence_over_description_and_honor_nested_xml_base() {
+    let xml = r#"<feed xml:base="/catalog/" xmlns:opds="http://opds-spec.org/2010/catalog">
+        <link href="/old" type="application/opensearchdescription+xml" rel="search"/>
+        <link href="search?searchTerm={searchTerms}" type="application/atom+xml" rel="search"/>
+        <link href="sf" rel="http://opds-spec.org/facet" opds:facetGroup="Жанр" title="Фантастика"/>
+        <entry xml:base="books/">
+            <title>Коллекции</title>
+            <link href="all" type="application/atom+xml"/>
+        </entry>
+        <entry><title>Недавние</title><link href="latest" rel="subsection"/></entry>
+    </feed>"#;
+    let browser = Browser::new(Catalog::parse(xml.as_bytes(), "https://example.org/main").unwrap());
+    assert_eq!(browser.searches().count(), 1);
+    assert_eq!(
+        browser.search(0, "Ю").unwrap(),
+        Search::Feed("https://example.org/catalog/search?searchTerm=%D0%AE".into())
+    );
+    let dest = browser.destinations();
+    assert_eq!(dest[0].source, "https://example.org/catalog/books/all");
+    assert_eq!(dest[1].source, "https://example.org/catalog/latest");
+    assert_eq!(dest[2].section, Some("Жанр"));
+    assert_eq!(dest[2].label, "Фантастика");
+}
+
+#[test]
+fn flibusta_style_acquisitions_do_not_require_file_extensions() {
+    use femto_catalog::BookFormat;
+    let xml = r#"<feed><entry><title>Тест</title>
+        <link href="/b/1/fb2" rel="http://opds-spec.org/acquisition" type="application/fb2+zip"/>
+        <link href="/b/1/epub" rel="http://opds-spec.org/acquisition" type="application/epub+zip"/>
+        <link href="/b/1/mobi" rel="http://opds-spec.org/acquisition" type="application/x-mobipocket-ebook"/>
+    </entry></feed>"#;
+    let feed = Catalog::parse(xml.as_bytes(), "https://example.org/opds").unwrap();
+    assert_eq!(
+        feed.publications[0].downloads().collect::<Vec<_>>(),
+        [
+            (BookFormat::Fb2Zip, "https://example.org/b/1/fb2"),
+            (BookFormat::Epub, "https://example.org/b/1/epub")
+        ]
+    );
+}

@@ -266,6 +266,13 @@ impl Form for Catalog {
     fn set_text(&mut self, field: usize, value: String) {
         match field {
             0 => {
+                crate::catalog::update_profile(
+                    &self.url,
+                    &value,
+                    &mut self.username,
+                    &mut self.password,
+                    &mut self.allow_http,
+                );
                 self.url = value;
                 // Routing follows the address.
                 if !self.tailnet_origins.is_empty() {

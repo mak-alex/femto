@@ -64,3 +64,78 @@ fn oversized_single_write_is_rejected_before_storage_changes() {
     drop(staged);
     assert_eq!(fs::read_dir(root.path()).unwrap().count(), 0);
 }
+
+#[test]
+fn native_catalog_formats_are_validated_as_claimed_before_publication() {
+    let root = tempfile::tempdir().unwrap();
+    for (ext, bytes) in [
+        (
+            "fb2.zip",
+            include_bytes!("../../../tests/fixtures/russian.fb2.zip").as_slice(),
+        ),
+        (
+            "fb2",
+            "<FictionBook><body><section><p>Русский текст.</p></section></body></FictionBook>"
+                .as_bytes(),
+        ),
+        ("txt", "Привет, мир!".as_bytes()),
+    ] {
+        let mut staged = Staged::new(root.path()).unwrap();
+        staged.write_all(bytes).unwrap();
+        let ready = staged.validate_as(ext, || Ok(())).unwrap();
+        let id = ready.metadata.id.clone();
+        let file = ready
+            .publish(|source, dest| fs::hard_link(source, dest))
+            .unwrap();
+        assert_eq!(file, root.path().join(format!("book-{id}.{ext}")));
+        assert_eq!(fs::read(&file).unwrap(), bytes);
+        let mut document = femto_reader::document::Document::open(&file).unwrap();
+        assert_eq!(document.metadata.id, id);
+        document.chapter(0).unwrap();
+    }
+    for (ext, bytes) in [
+        ("txt", BOOK),
+        ("txt", b"  <!doctype HTML>"),
+        ("txt", b""),
+        ("fb2", BOOK),
+        ("fb2.zip", BOOK),
+        ("fb2", b"not a book"),
+        ("../bad", BOOK),
+    ] {
+        let mut staged = Staged::new(root.path()).unwrap();
+        staged.write_all(bytes).unwrap();
+        assert!(staged.validate_as(ext, || Ok(())).is_err(), "{ext}");
+    }
+    let mut cancelled = Staged::new(root.path()).unwrap();
+    cancelled.write_all(BOOK).unwrap();
+    assert!(
+        cancelled
+            .validate_as("epub", || Err(io::ErrorKind::ConnectionAborted.into()))
+            .is_err()
+    );
+    assert_eq!(fs::read_dir(root.path()).unwrap().count(), 3);
+}
+
+#[test]
+fn fictionbook_container_comes_from_the_validated_payload() {
+    let root = tempfile::tempdir().unwrap();
+    for (advertised, actual, bytes) in [
+        (
+            "fb2",
+            "fb2.zip",
+            include_bytes!("../../../tests/fixtures/russian.fb2.zip").as_slice(),
+        ),
+        (
+            "fb2.zip",
+            "fb2",
+            b"<FictionBook><body><section><p>Hello</p></section></body></FictionBook>",
+        ),
+    ] {
+        let mut staged = Staged::new(root.path()).unwrap();
+        staged.write_all(bytes).unwrap();
+        let ready = staged.validate_as(advertised, || Ok(())).unwrap();
+        let path = ready.publish(|src, dest| fs::hard_link(src, dest)).unwrap();
+        assert!(path.to_string_lossy().ends_with(actual));
+        assert_eq!(fs::read(path).unwrap(), bytes);
+    }
+}

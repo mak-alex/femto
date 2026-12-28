@@ -196,3 +196,25 @@ fn reserved_expansion_passes_every_encoded_byte_of_a_term() {
         );
     }
 }
+
+#[test]
+fn keyword_aliases_support_cyrillic_without_ambiguous_values() {
+    for template in [
+        "search{?q,author}",
+        "search?q={query}",
+        "search{?searchTerms}",
+    ] {
+        let url = browser(template).search_url(0, "Ёж &").unwrap();
+        assert!(url.ends_with("=%D0%81%D0%B6%20%26"), "{url}");
+    }
+    for template in [
+        "search?q=old{&query}",
+        "search{?q}#anchor",
+        "search?q={+query}",
+    ] {
+        assert!(
+            browser(template).search_url(0, "a&q=b").is_err(),
+            "{template}"
+        );
+    }
+}

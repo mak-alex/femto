@@ -32,11 +32,15 @@ mod network {
 
 use anyhow::Result;
 use clap::Parser;
+use femto_picco_board::{
+    input::Turn,
+    touch::{self, Gesture},
+};
 use femto_reader::{
     controller::{Action, Effect, Reader, ReaderStartup},
     layout::{Font, Fonts},
     state::{Library, ReaderState},
-    ui::ReaderUi,
+    ui::{Language, ReaderUi},
 };
 use minifb::{InputCallback, Key, MouseButton, MouseMode, Window, WindowOptions};
 use std::{cell::RefCell, collections::VecDeque, rc::Rc};
@@ -80,20 +84,77 @@ impl InputCallback for Keyboard {
 }
 use std::{
     path::PathBuf,
-    time::{SystemTime, UNIX_EPOCH},
+    time::{Instant, SystemTime, UNIX_EPOCH},
 };
+
+#[derive(Default)]
+struct Mouse {
+    down: bool,
+    start: Option<((u16, u16), Instant)>,
+    moved: bool,
+}
+
+impl Mouse {
+    // Wait for release so a drag never taps its starting point. Once the
+    // pointer leaves the window, ignore this press even if it comes back.
+    fn sample(
+        &mut self,
+        down: bool,
+        point: Option<(u16, u16)>,
+        size: (usize, usize),
+        now: Instant,
+    ) -> Option<Gesture> {
+        let was_down = std::mem::replace(&mut self.down, down);
+        let Some(point) = point else {
+            self.start = None;
+            return None;
+        };
+        if down && !was_down {
+            self.start = Some((point, now));
+            self.moved = false;
+            return None;
+        }
+        let (from, started) = self.start?;
+        self.moved |= from.0.abs_diff(point.0) > touch::TAP_SLOP
+            || from.1.abs_diff(point.1) > touch::TAP_SLOP;
+        let elapsed = now.duration_since(started).as_millis() as u64;
+        if down {
+            if !self.moved && elapsed >= touch::HOLD_MS {
+                self.start = None;
+                return Some(Gesture::Hold {
+                    x: from.0,
+                    y: from.1,
+                });
+            }
+            return None;
+        }
+        self.start = None;
+        // A normal mouse click can be shorter than the touch debounce time.
+        if !self.moved {
+            return Some(Gesture::Tap {
+                x: from.0,
+                y: from.1,
+            });
+        }
+        if !touch::CONTACT_MS.contains(&elapsed) {
+            return None;
+        }
+        touch::classify_swipe(size.0, size.1, from, point)
+    }
+}
 
 #[derive(Parser)]
 #[command(about = "Femto native e-paper reader simulator")]
 struct Args {
-    book: PathBuf,
+    #[arg(required_unless_present = "games")]
+    book: Option<PathBuf>,
     /// Offline StarDict .ifo file for selection lookup.
     #[arg(long)]
     dictionary: Option<PathBuf>,
     /// Directory of StarDict .ifo files for the dictionary chooser.
     #[arg(long, conflicts_with = "dictionary")]
     dictionary_directory: Option<PathBuf>,
-    /// Directory containing catalog.url and optional catalog-auth.json; downloads go here.
+    /// Directory for downloads and optional catalog.url, catalog.urls and catalog-auth.json.
     #[cfg(unix)]
     #[arg(long)]
     catalog_directory: Option<PathBuf>,
@@ -125,18 +186,46 @@ struct Args {
     #[cfg(unix)]
     #[arg(long, requires = "tailnet_directory")]
     tailnet_service_ca: Option<PathBuf>,
-    /// Directory to scan for the shared library chooser.
+    /// Book library root. The Games menu looks in its games/ subdirectory.
     #[arg(long)]
     library: Option<PathBuf>,
+    /// Show the home screen at startup, keeping the current reading position.
+    #[arg(long)]
+    home: bool,
+    /// Open the game shelf directly. A book is optional in this mode.
+    #[arg(long, requires = "library", conflicts_with = "home")]
+    games: bool,
     #[arg(long)]
     font: PathBuf,
     #[arg(long)]
     fallback_font: Vec<PathBuf>,
-    #[arg(long, default_value = "output/simulator.json")]
+    #[arg(
+        long,
+        default_value = "output/simulator.json",
+        default_value_if("games", "true", "output/simulator-games.json")
+    )]
     state: PathBuf,
+    /// Use separate numbered state and page indexes when the requested state is busy.
+    #[cfg(all(unix, not(target_os = "espidf")))]
+    #[arg(long)]
+    separate_state_if_busy: bool,
+    /// Override the reader UI and keyboard language for this launch (en or ru).
+    #[arg(long, value_parser = language)]
+    language: Option<Language>,
+    /// First-run language when Settings has no saved choice (en or ru).
+    #[arg(long, default_value = "en", value_parser = language)]
+    default_language: Language,
     #[arg(long, default_value_t = 4, value_parser = levels)]
     levels: u16,
 }
+fn language(value: &str) -> Result<Language, String> {
+    match value {
+        "en" => Ok(Language::English),
+        "ru" => Ok(Language::Russian),
+        _ => Err("language must be en or ru".into()),
+    }
+}
+
 fn levels(value: &str) -> Result<u16, String> {
     match value.parse() {
         Ok(value @ (2 | 4 | 256)) => Ok(value),
@@ -173,10 +262,57 @@ fn build_salt() -> Result<String> {
     ))
 }
 
+#[cfg(all(unix, not(target_os = "espidf")))]
+fn simulator_state(
+    path: &std::path::Path,
+    separate_if_busy: bool,
+) -> Result<state_file::StateFile> {
+    use state_file::StateFile;
+    if !separate_if_busy {
+        return StateFile::acquire(path);
+    }
+    if let Some(state) = StateFile::try_acquire(path)? {
+        return Ok(state);
+    }
+    let stem = path
+        .file_stem()
+        .ok_or_else(|| anyhow::anyhow!("missing state filename"))?;
+    for number in 2..=u32::MAX {
+        let mut name = stem.to_os_string();
+        name.push(format!("-{number}"));
+        if let Some(extension) = path.extension() {
+            name.push(".");
+            name.push(extension);
+        }
+        if let Some(state) = StateFile::try_acquire(&path.with_file_name(name))? {
+            return Ok(state);
+        }
+    }
+    anyhow::bail!("no free simulator state file")
+}
+
 fn main() -> Result<()> {
     let args = Args::parse();
     #[cfg(all(unix, not(target_os = "espidf")))]
-    let state_file = state_file::StateFile::acquire(&args.state)?;
+    let state_file = simulator_state(&args.state, args.separate_state_if_busy)?;
+    #[cfg(all(unix, not(target_os = "espidf")))]
+    let state = ReaderState::load(state_file.path())?;
+    #[cfg(not(all(unix, not(target_os = "espidf"))))]
+    let state = ReaderState::load(&args.state)?;
+    let language = args
+        .language
+        .or(state.ui_language)
+        .unwrap_or(args.default_language);
+    let ru = language == Language::Russian;
+    #[cfg(all(unix, not(target_os = "espidf")))]
+    if state_file.path().file_name() != args.state.file_name() {
+        let message = if ru {
+            "Файл состояния занят. Это окно сохраняет прогресс отдельно"
+        } else {
+            "State file in use. This window saves progress separately"
+        };
+        eprintln!("{message}: {}", state_file.path().display());
+    }
     #[cfg(all(unix, not(target_os = "espidf")))]
     let args = Args {
         state: state_file.path().to_owned(),
@@ -188,12 +324,15 @@ fn main() -> Result<()> {
         .into_iter()
         .map(Font::load)
         .collect::<femto_reader::Result<_>>()?;
-    let state = ReaderState::load(&args.state)?;
     state.layout.validate()?;
     let width = state.layout.width as usize;
     let height = state.layout.height as usize;
     let mut window = Window::new(
-        "Femto - Opening book",
+        if ru {
+            "Femto - Открытие книги"
+        } else {
+            "Femto - Opening book"
+        },
         width,
         height,
         WindowOptions::default(),
@@ -203,6 +342,7 @@ fn main() -> Result<()> {
     window.set_target_fps(30);
     let loading = vec![0x00ff_ffff; width * height];
     window.update_with_buffer(&loading, width, height)?;
+    let games_root = args.library.clone();
     #[cfg(unix)]
     let library_directory = args.library.or_else(|| args.catalog_directory.clone());
     #[cfg(not(unix))]
@@ -218,16 +358,30 @@ fn main() -> Result<()> {
     }
     let cached_root = library_directory.as_ref().filter(|directory| {
         args.book
-            .canonicalize()
-            .ok()
+            .as_ref()
+            .and_then(|path| path.canonicalize().ok())
             .zip(directory.canonicalize().ok())
             .is_some_and(|(book, root)| book.starts_with(root))
     });
-    let mut startup = if let Some(root) = cached_root {
-        ReaderStartup::from_cached_file(args.book, root, 4096, fonts, state)?
-    } else {
-        ReaderStartup::from_file(args.book, fonts, state)?
+    let mut startup = match (args.book, cached_root) {
+        (Some(book), Some(root)) => {
+            ReaderStartup::from_cached_file(book, root, 4096, fonts, state)?
+        }
+        (Some(book), None) => ReaderStartup::from_file(book, fonts, state)?,
+        (None, _) => {
+            let text = if ru {
+                "Переплёт\n\nЧтобы вернуться к приключениям, откройте раздел «Игры» на главной.\n\nЗначок часов отмечает действия, которые занимают ход. Открывайте карту, журнал и сумку в любое время."
+            } else {
+                "Adventures\n\nChoose Games on the home screen to return.\n\nActions marked with a clock take a turn. Browsing the map, journal and bag is free."
+            };
+            let welcome = femto_reader::document::Document::from_text("Femto", text)?;
+            ReaderStartup::from_document(welcome, fonts, state)?
+        }
     };
+    // Load saved page boundaries before laying out the resumed position.
+    startup.set_index_store(build_salt().ok().map(|salt| {
+        femto_reader::page_index::IndexStore::new(args.state.with_extension("index"), &salt)
+    }));
     loop {
         let cancelled = keyboard
             .borrow_mut()
@@ -240,21 +394,24 @@ fn main() -> Result<()> {
         if startup.step_for(std::time::Duration::from_millis(5))? {
             break;
         }
-        window.set_title(&format!(
-            "Femto - Opening book - {} pages indexed - Esc: cancel",
-            startup.indexed_pages()
-        ));
+        let pages = startup.indexed_pages();
+        let title = if ru {
+            format!("Femto - Открытие книги - Обработано страниц: {pages} - Esc: отмена")
+        } else {
+            format!("Femto - Opening book - {pages} pages indexed - Esc: cancel")
+        };
+        window.set_title(&title);
         window.update();
     }
     let mut reader = startup.finish()?;
     reader.record_position(SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs());
-    // Chapter page indexes are kept beside the state file, and not at all
-    // when nothing tells this build from another.
-    reader.set_index_store(build_salt().ok().map(|salt| {
-        femto_reader::page_index::IndexStore::new(args.state.with_extension("index"), &salt)
-    }));
     drop(loading);
     let mut ui = ReaderUi::default();
+    ui.set_language(language);
+    // Only an explicit --library opts into game files and save slots.
+    if let Some(root) = games_root {
+        ui.configure_games(root);
+    }
     if let Some(directory) = args.dictionary_directory {
         ui.configure_dictionaries(
             femto_reader::dictionary::discover(directory)?,
@@ -286,15 +443,22 @@ fn main() -> Result<()> {
     #[cfg(unix)]
     let tailnet = femto_catalog::tailnet::Factory::default();
     #[cfg(unix)]
-    let mut catalog = args
-        .catalog_directory
-        .as_ref()
-        .map(|path| {
-            catalog_menu::CatalogMenu::load_from(path)
-                .map_err(anyhow::Error::msg)?
-                .ok_or_else(|| anyhow::anyhow!("catalog directory has no catalog.url"))
-        })
-        .transpose()?;
+    let mut catalog = Some(if let Some(path) = args.catalog_directory.as_deref() {
+        catalog_menu::CatalogMenu::load_from(path)
+            .map_err(anyhow::Error::msg)?
+            .unwrap_or_else(|| catalog_menu::CatalogMenu::presets(path.to_owned()))
+    } else {
+        // Do not implicitly read a catalog authorization file next to an
+        // arbitrary book. Only --catalog-directory opts into credentials.
+        let directory = library_directory.clone().unwrap_or_else(|| {
+            args.state
+                .parent()
+                .filter(|p| !p.as_os_str().is_empty())
+                .unwrap_or_else(|| std::path::Path::new("."))
+                .to_owned()
+        });
+        catalog_menu::CatalogMenu::presets(directory)
+    });
     #[cfg(unix)]
     let mut catalog_jobs = catalog_menu::Jobs::default();
     #[cfg(unix)]
@@ -310,49 +474,37 @@ fn main() -> Result<()> {
         .transpose()?
         .unwrap_or_default();
     ui.set_library(library);
+    let mut initial_scan = None;
     if let Some(directory) = library_directory {
+        match femto_reader::state::LibraryScan::refresh(&directory, 4096) {
+            Ok(scan) => initial_scan = Some(scan),
+            Err(error) => eprintln!("Library scan unavailable: {error}"),
+        }
         ui.configure_library_scan(directory, 4096)?;
+    }
+    if args.games {
+        ui.choose(&mut reader, if ru { "Игры" } else { "Games" })?;
+    } else if args.home {
+        ui.open();
     }
     window.set_target_fps(30);
     let mut pixels = Vec::new();
     let mut dirty = true;
-    let mut mouse_down = false;
+    let mut mouse = Mouse::default();
     let mut error = None::<String>;
     let mut busy = false;
     while window.is_open() {
         if dirty {
             let frame = ui.render(&mut reader, args.levels)?;
             pixels = frame.into_iter().map(|v| u32::from(v) * 0x010101).collect();
-            let title = if let Some(message) = error.as_deref().or_else(|| ui.error_message()) {
-                format!("Femto - {message}")
-            } else if let Some(status) = ui.kosync_status() {
-                format!("Femto - KOReader sync - {status}")
-            } else if ui.is_dictionary_result() {
-                "Femto - Dictionary - Backspace: selection".into()
-            } else if ui.is_dictionary_opening() {
-                "Femto - Preparing dictionary".into()
-            } else if ui.is_preview_opening() {
-                "Femto - Opening link preview".into()
-            } else if let Some((page, count)) = ui.preview_page() {
-                format!("Femto - Link preview {page}/{count} - Enter: follow - Backspace: close")
-            } else if ui.is_editing() {
-                "Femto - Library search".into()
-            } else if ui.is_scanning() {
-                "Femto - Scanning library".into()
-            } else {
-                format!(
-                    "Femto - {} - {} - page {}/{} - Tab: menu",
-                    reader.document.metadata.title,
-                    reader.section_label(),
-                    reader.page_index() + 1,
-                    reader.page_count()
-                )
-            };
-            window.set_title(&title);
+            window.set_title(&window_title(&reader, &ui, ui.language(), error.as_deref()));
             dirty = false;
         }
         window.update_with_buffer(&pixels, width, height)?;
         let keys: Vec<_> = keyboard.borrow_mut().pressed.drain(..).collect();
+        if !keys.is_empty() {
+            mouse.start = None;
+        }
         for event in keys {
             if event == InputEvent::Key(Key::Q) && !ui.is_editing() {
                 save(&mut reader, &args.state)?;
@@ -372,11 +524,24 @@ fn main() -> Result<()> {
             )?;
         }
         let down = window.get_mouse_down(MouseButton::Left);
-        if down
-            && !mouse_down
-            && let Some((x, y)) = window.get_mouse_pos(MouseMode::Discard)
-        {
-            let result = ui.tap(&mut reader, x as u32, y as u32);
+        let point = window
+            .get_mouse_pos(MouseMode::Discard)
+            .filter(|_| window.is_active())
+            .map(|(x, y)| (x as u16, y as u16));
+        if let Some(event) = mouse.sample(down, point, (width, height), Instant::now()) {
+            use femto_reader::ui::Gesture::{Hold, SwipeDown, SwipeUp};
+            let result = match event {
+                Gesture::Home => ui.home(&mut reader),
+                Gesture::Back => ui.edge_back(&mut reader),
+                Gesture::Brightness(steps) => ui.adjust_brightness(&mut reader, steps),
+                Gesture::Warmth(steps) => ui.adjust_warmth(&mut reader, steps),
+                Gesture::Tap { x, y } => ui.tap(&mut reader, x.into(), y.into()),
+                Gesture::Swipe(turn) => ui.swipe(&mut reader, turn == Turn::Next),
+                Gesture::Slide { up } => {
+                    ui.gesture(&mut reader, if up { SwipeUp } else { SwipeDown })
+                }
+                Gesture::Hold { .. } => ui.gesture(&mut reader, Hold),
+            };
             apply_result(
                 result,
                 &mut reader,
@@ -386,7 +551,6 @@ fn main() -> Result<()> {
                 &mut error,
             )?;
         }
-        mouse_down = down;
         #[cfg(unix)]
         if let Some(manager) = &mut tailnet_manager {
             if let Some(event) = ui.take_tailnet_event() {
@@ -433,6 +597,14 @@ fn main() -> Result<()> {
                 dirty = true;
             }
         }
+        match ui.poll_initial_library(&reader, &mut initial_scan) {
+            Ok(Effect::Redraw) => dirty = true,
+            Ok(_) => {}
+            Err(error) => {
+                initial_scan = None;
+                eprintln!("Library scan interrupted: {error}");
+            }
+        }
         if ui.poll_scan() == Effect::Redraw {
             dirty = true;
         }
@@ -456,7 +628,14 @@ fn main() -> Result<()> {
         }
         // Index the rest of the chapter and the next one between inputs.
         if !ui.is_busy() {
-            reader.index_step()?;
+            if let Err(error) = reader.poll_book_index() {
+                ui.open();
+                ui.show_error(error.to_string());
+                dirty = true;
+            }
+            if !ui.is_game_open() {
+                reader.index_step()?;
+            }
         }
         // The busy mark appears and disappears with pending work.
         if ui.is_busy() != busy {
@@ -467,17 +646,79 @@ fn main() -> Result<()> {
     save(&mut reader, &args.state)
 }
 
+fn window_title(reader: &Reader, ui: &ReaderUi, language: Language, error: Option<&str>) -> String {
+    let label = |en: &'static str, ru: &'static str| match language {
+        Language::English => en,
+        Language::Russian => ru,
+    };
+    let title = if let Some(message) = error.or_else(|| ui.error_message()) {
+        message.to_owned()
+    } else if ui.is_game_open() {
+        label(
+            "Games — Enter to choose, Esc to go back",
+            "Игры — Enter для выбора, Esc для возврата",
+        )
+        .into()
+    } else if let Some(status) = ui.kosync_status() {
+        format!(
+            "{} - {status}",
+            label("KOReader sync", "Синхронизация KOReader")
+        )
+    } else if ui.is_dictionary_result() {
+        label(
+            "Dictionary - Backspace: selection",
+            "Словарь - Backspace: к выделению",
+        )
+        .into()
+    } else if ui.is_dictionary_opening() {
+        label("Preparing dictionary", "Подготовка словаря").into()
+    } else if ui.is_preview_opening() {
+        label("Opening link preview", "Открытие ссылки").into()
+    } else if let Some((page, count)) = ui.preview_page() {
+        match language {
+            Language::English => {
+                format!("Link preview {page}/{count} - Enter: follow - Backspace: close")
+            }
+            Language::Russian => {
+                format!("Просмотр ссылки {page}/{count} - Enter: перейти - Backspace: закрыть")
+            }
+        }
+    } else if ui.is_editing() && ui.is_catalog_open() {
+        label("OPDS catalog", "Каталог OPDS").into()
+    } else if ui.is_editing() {
+        label("Library search", "Поиск в библиотеке").into()
+    } else if ui.is_scanning() {
+        label("Scanning library", "Поиск книг").into()
+    } else {
+        let chapter = reader.position().chapter;
+        let chapters = reader.document.metadata.chapters.len();
+        let section = match language {
+            Language::English => reader.section_label(),
+            Language::Russian if chapter < chapters => format!("глава {}/{chapters}", chapter + 1),
+            Language::Russian => "приложение".into(),
+        };
+        format!(
+            "{} - {section} - {} {}/{} - Tab: {}",
+            reader.document.metadata.title,
+            label("page", "стр."),
+            reader.page_index() + 1,
+            reader.page_count(),
+            label("menu", "меню")
+        )
+    };
+    format!("Femto - {title}")
+}
+
 fn handle_key(reader: &mut Reader, ui: &mut ReaderUi, key: Key) -> femto_reader::Result<Effect> {
     match key {
         Key::Backspace if ui.is_editing() => Ok(ui.delete_char()),
-        Key::Enter if ui.is_editing() => Ok(ui.submit_search()),
+        Key::Enter if ui.is_editing() => Ok(ui.submit_edit(reader)),
         Key::Space if ui.is_editing() => Ok(Effect::Unchanged),
         Key::Tab | Key::Escape => {
             if ui.is_open() {
                 ui.back(reader)
             } else {
-                ui.open();
-                Ok(Effect::Redraw)
+                ui.select(reader)
             }
         }
         Key::Backspace => ui.back(reader),
@@ -503,9 +744,14 @@ fn apply_result(
         Ok(effect) => {
             *error = None;
             // The simulator persists the requested level without controlling a lamp.
-            ui.take_light_request();
+            let light_changed = ui.take_light_request();
             if effect != Effect::Unchanged {
                 *dirty = true;
+            }
+            // Game turns have their own saves and never advance the book.
+            if (light_changed || (effect != Effect::Unchanged && !ui.is_game_open()))
+                && !ui.focus_on_saved_page(reader)
+            {
                 save(reader, state)?;
             }
         }
@@ -519,6 +765,95 @@ fn apply_result(
 
 #[cfg(test)]
 mod tests {
+    #[cfg(all(unix, not(target_os = "espidf")))]
+    #[test]
+    fn separate_state_reuses_the_first_free_slot_and_never_unlocks_a_running_reader() {
+        let directory = tempfile::tempdir().unwrap();
+        let root = directory.path().canonicalize().unwrap();
+        let path = root.join("reader.test.json");
+        let first = simulator_state(&path, true).unwrap();
+        assert_eq!(first.path(), path);
+        assert!(simulator_state(&path, false).is_err());
+        let second = simulator_state(&path, true).unwrap();
+        let third = simulator_state(&path, true).unwrap();
+        assert_eq!(second.path(), root.join("reader.test-2.json"));
+        assert_eq!(third.path(), root.join("reader.test-3.json"));
+        assert_ne!(
+            first.path().with_extension("index"),
+            second.path().with_extension("index")
+        );
+        drop(second);
+        let reused = simulator_state(&path, true).unwrap();
+        assert_eq!(reused.path(), root.join("reader.test-2.json"));
+        drop(first);
+        assert_eq!(simulator_state(&path, true).unwrap().path(), path);
+    }
+
+    #[cfg(all(unix, not(target_os = "espidf")))]
+    #[test]
+    fn separate_state_refuses_unsafe_paths_even_in_secondary_slots() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("state.json");
+        let _first = simulator_state(&path, false).unwrap();
+        std::os::unix::fs::symlink(&path, directory.path().join("state-2.json")).unwrap();
+        assert!(simulator_state(&path, true).is_err());
+    }
+
+    #[cfg(all(unix, not(target_os = "espidf")))]
+    #[test]
+    fn simulator_accepts_russian_and_opt_in_secondary_state() {
+        let parse = |extra: &[&str]| {
+            Args::try_parse_from(
+                ["femto-simulator", "том 1.fb2.zip", "--font", "font.ttf"]
+                    .into_iter()
+                    .chain(extra.iter().copied()),
+            )
+        };
+        let defaults = parse(&[]).unwrap();
+        assert_eq!(defaults.default_language, Language::English);
+        assert_eq!(defaults.language, None);
+        assert!(!defaults.separate_state_if_busy);
+        let ru = parse(&["--language", "ru", "--separate-state-if-busy"]).unwrap();
+        assert_eq!(ru.language, Some(Language::Russian));
+        assert!(ru.separate_state_if_busy);
+        let ru = parse(&["--default-language", "ru"]).unwrap();
+        assert_eq!(ru.language, None);
+        assert_eq!(ru.default_language, Language::Russian);
+        assert!(parse(&["--language", "en"]).is_ok());
+        assert!(parse(&["--language", "wrong"]).is_err());
+    }
+
+    #[test]
+    fn games_startup_only_requires_a_library_and_font() {
+        use clap::Parser;
+        let parse = |extra: &[&str]| {
+            super::Args::try_parse_from(
+                ["femto-simulator", "--font", "font.ttf"]
+                    .into_iter()
+                    .chain(extra.iter().copied()),
+            )
+        };
+        assert!(
+            parse(&["--games", "--library", "root"])
+                .unwrap()
+                .book
+                .is_none()
+        );
+        assert!(parse(&["--games"]).is_err());
+        assert!(parse(&["--library", "root"]).is_err());
+        assert_eq!(
+            parse(&["--games", "--library", "root"]).unwrap().state,
+            std::path::Path::new("output/simulator-games.json")
+        );
+        assert_eq!(
+            parse(&["--games", "--library", "root", "--state", "mine.json"])
+                .unwrap()
+                .state,
+            std::path::Path::new("mine.json")
+        );
+        assert!(parse(&["--games", "--library", "root", "--home"]).is_err());
+    }
+
     #[cfg(unix)]
     #[test]
     fn tailnet_arguments_require_directory_and_numeric_endpoint_together() {
@@ -559,6 +894,78 @@ mod tests {
     use super::*;
     use femto_reader::document::Document;
 
+    #[test]
+    fn pointer_waits_for_release_and_distinguishes_edges_from_page_turns() {
+        use std::time::Duration;
+        let size = (480, 800);
+        let t = Instant::now();
+        let mut mouse = Mouse::default();
+        for (from, to, expected) in [
+            ((240, 799), (240, 630), Gesture::Home),
+            ((6, 799), (6, 630), Gesture::Home),
+            ((0, 420), (150, 420), Gesture::Back),
+            ((6, 420), (155, 370), Gesture::Back),
+            ((6, 420), (6, 370), Gesture::Warmth(1)),
+            ((6, 370), (6, 420), Gesture::Warmth(-1)),
+            ((6, 430), (8, 429), Gesture::Tap { x: 6, y: 430 }),
+            ((479, 420), (479, 370), Gesture::Brightness(1)),
+            ((479, 370), (479, 420), Gesture::Brightness(-1)),
+            ((479, 420), (340, 420), Gesture::Swipe(Turn::Next)),
+            ((120, 430), (260, 430), Gesture::Swipe(Turn::Previous)),
+            ((240, 430), (240, 320), Gesture::Slide { up: true }),
+            ((477, 430), (474, 428), Gesture::Tap { x: 477, y: 430 }),
+        ] {
+            assert_eq!(mouse.sample(true, Some(from), size, t), None);
+            let now = t + Duration::from_millis(200);
+            assert_eq!(mouse.sample(true, Some(to), size, now), None);
+            assert_eq!(mouse.sample(false, Some(to), size, now), Some(expected));
+            assert_eq!(mouse.sample(false, Some(to), size, now), None);
+        }
+    }
+
+    #[test]
+    fn interrupted_and_abandoned_drags_do_not_activate_the_control_underneath() {
+        use std::time::Duration;
+        let t = Instant::now();
+        let mut mouse = Mouse::default();
+        let mut sample =
+            |down, point, ms| mouse.sample(down, point, (480, 800), t + Duration::from_millis(ms));
+        let edge = Some((8, 300));
+        assert_eq!(sample(true, edge, 0), None);
+        assert_eq!(sample(true, None, 100), None);
+        assert_eq!(sample(true, edge, 150), None);
+        assert_eq!(sample(false, Some((170, 300)), 250), None);
+        assert_eq!(sample(true, edge, 300), None);
+        assert_eq!(sample(true, Some((90, 300)), 400), None);
+        assert_eq!(sample(false, edge, 550), None);
+        assert_eq!(sample(true, edge, 600), None);
+        assert_eq!(
+            sample(true, edge, 1200),
+            Some(Gesture::Hold { x: 8, y: 300 })
+        );
+        assert_eq!(sample(false, edge, 1230), None);
+    }
+
+    #[test]
+    fn a_one_frame_click_still_works_but_a_timed_out_swipe_is_ignored() {
+        use std::time::Duration;
+        let t = Instant::now();
+        let mut mouse = Mouse::default();
+        let size = (480, 800);
+        let start = Some((24, 32));
+        assert_eq!(mouse.sample(true, start, size, t), None);
+        assert_eq!(
+            mouse.sample(false, start, size, t + Duration::from_millis(33)),
+            Some(Gesture::Tap { x: 24, y: 32 })
+        );
+        let t = t + Duration::from_millis(100);
+        assert_eq!(mouse.sample(true, start, size, t), None);
+        assert_eq!(
+            mouse.sample(false, Some((160, 32)), size, t + Duration::from_secs(2)),
+            None
+        );
+    }
+
     fn complete_navigation(reader: &mut Reader, ui: &mut ReaderUi) {
         for _ in 0..16_384 {
             if !ui.is_navigating() {
@@ -567,6 +974,55 @@ mod tests {
             ui.poll_navigation(reader);
         }
         assert!(!ui.is_navigating());
+    }
+
+    #[test]
+    fn game_keys_and_saves_leave_the_reading_position_alone() {
+        let root = tempfile::tempdir().unwrap();
+        let games = root.path().join("games");
+        std::fs::create_dir(&games).unwrap();
+        let manifest = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+        let fixtures = manifest.join("../../tests/fixtures");
+        std::fs::copy(
+            manifest.join("../femto-rpg/tests/fixtures/Вий.fquest"),
+            games.join("story.fquest"),
+        )
+        .unwrap();
+        let mut reader = Reader::new(
+            Document::open(fixtures.join("sample.epub")).unwrap(),
+            Fonts::new(Font::load(fixtures.join("DejaVuSerif.ttf")).unwrap()),
+            ReaderState::default(),
+        )
+        .unwrap();
+        let position = reader.position();
+        let mut ui = ReaderUi::default();
+        ui.configure_library_scan(root.path().into(), 32).unwrap();
+        ui.configure_games(root.path().into());
+        ui.open();
+        ui.choose(&mut reader, "Games").unwrap();
+        assert!(ui.is_game_open());
+        assert!(window_title(&reader, &ui, Language::Russian, None).contains("Игры"));
+        let book_state = root.path().join("reader.json");
+        for key in [Key::Enter, Key::Enter, Key::Down, Key::Enter] {
+            let effect = handle_key(&mut reader, &mut ui, key);
+            let (mut dirty, mut error) = (false, None);
+            apply_result(
+                effect,
+                &mut reader,
+                &mut ui,
+                &book_state,
+                &mut dirty,
+                &mut error,
+            )
+            .unwrap();
+            assert!(dirty && error.is_none(), "{error:?}");
+        }
+        assert!(root.path().join(".saves").is_dir());
+        assert!(!book_state.exists());
+        handle_key(&mut reader, &mut ui, Key::Escape).unwrap();
+        handle_key(&mut reader, &mut ui, Key::Escape).unwrap();
+        assert!(!ui.is_game_open());
+        assert_eq!(reader.position(), position);
     }
 
     #[test]
@@ -579,6 +1035,10 @@ mod tests {
         )
         .unwrap();
         let mut ui = ReaderUi::default();
+        let title = window_title(&reader, &ui, Language::Russian, None);
+        assert!(
+            title.contains("глава 1/") && title.contains("стр. 1/") && title.ends_with("Tab: меню")
+        );
         handle_key(&mut reader, &mut ui, Key::Tab).unwrap();
         assert!(ui.is_open());
         let size = reader.state.layout.font_size;

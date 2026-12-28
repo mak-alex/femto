@@ -13,7 +13,12 @@ use crate::{
     Error, Result,
     document::Document,
     layout::{LayoutConfig, Locator},
+    library_cache::Catalog,
 };
+
+pub mod card;
+mod genre_overlay;
+mod series;
 
 const STATE_VERSION: u32 = 1;
 const MAX_STATE_BYTES: u64 = 4 * 1024 * 1024;
@@ -276,12 +281,12 @@ impl GestureAction {
 
 /// The reading controls that are not page turns, and their actions.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(from = "StoredGestures", into = "StoredGestures")]
 pub struct Gestures {
     pub swipe_up: GestureAction,
     pub swipe_down: GestureAction,
     pub hold: GestureAction,
     /// Moving a device's two-position switch either way.
-    #[serde(default = "switch_action")]
     pub switch: GestureAction,
 }
 fn switch_action() -> GestureAction {
@@ -290,10 +295,55 @@ fn switch_action() -> GestureAction {
 impl Default for Gestures {
     fn default() -> Self {
         Self {
-            swipe_up: GestureAction::Brighter,
-            swipe_down: GestureAction::Dimmer,
+            swipe_up: GestureAction::Nothing,
+            swipe_down: GestureAction::Nothing,
             hold: GestureAction::Frontlight,
             switch: switch_action(),
+        }
+    }
+}
+
+// Keep the original four JSON keys readable by earlier firmware. The marker
+// distinguishes the old default pair from a deliberate new assignment.
+// Explicit fields avoid buffering a flattened map on the device.
+#[derive(Serialize, Deserialize)]
+struct StoredGestures {
+    swipe_up: GestureAction,
+    swipe_down: GestureAction,
+    hold: GestureAction,
+    #[serde(default = "switch_action")]
+    switch: GestureAction,
+    #[serde(default)]
+    edge_brightness: bool,
+}
+
+impl From<StoredGestures> for Gestures {
+    fn from(saved: StoredGestures) -> Self {
+        let mut gestures = Self {
+            swipe_up: saved.swipe_up,
+            swipe_down: saved.swipe_down,
+            hold: saved.hold,
+            switch: saved.switch,
+        };
+        if !saved.edge_brightness
+            && saved.swipe_up == GestureAction::Brighter
+            && saved.swipe_down == GestureAction::Dimmer
+        {
+            gestures.swipe_up = GestureAction::Nothing;
+            gestures.swipe_down = GestureAction::Nothing;
+        }
+        gestures
+    }
+}
+
+impl From<Gestures> for StoredGestures {
+    fn from(gestures: Gestures) -> Self {
+        Self {
+            swipe_up: gestures.swipe_up,
+            swipe_down: gestures.swipe_down,
+            hold: gestures.hold,
+            switch: gestures.switch,
+            edge_brightness: true,
         }
     }
 }
@@ -316,6 +366,9 @@ impl Rotation {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct ReaderState {
     pub version: u32,
+    /// A missing preference keeps the frontend default, including on pre-language cards.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ui_language: Option<crate::ui::Language>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub dictionary_name: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -362,6 +415,7 @@ impl Default for ReaderState {
     fn default() -> Self {
         Self {
             version: STATE_VERSION,
+            ui_language: None,
             dictionary_name: None,
             remote_bindings: None,
             font_family: None,
@@ -613,12 +667,49 @@ pub struct LibraryMetadata {
     pub title: String,
     pub author: String,
     pub language: String,
+    #[serde(default)]
+    pub tags: crate::document::BookTags,
+}
+
+impl LibraryMetadata {
+    pub(crate) fn from_document(metadata: &crate::document::Metadata) -> Self {
+        Self {
+            id: metadata.id.clone(),
+            title: metadata.title.chars().take(256).collect(),
+            author: metadata.author.chars().take(256).collect(),
+            language: metadata.language.chars().take(32).collect(),
+            tags: metadata.tags.clone(),
+        }
+    }
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct LibraryEntry {
     pub path: PathBuf,
     pub metadata: LibraryMetadata,
+}
+
+impl LibraryEntry {
+    /// Apply a query already normalized by [`library_key`].
+    pub fn matches_key(&self, query: &str) -> bool {
+        let metadata = &self.metadata;
+        let contains = |text: &str| library_key(text).contains(query);
+        query.is_empty()
+            || contains(&metadata.title)
+            || contains(&metadata.author)
+            || metadata.tags.authors.iter().any(|name| contains(name))
+            || metadata
+                .tags
+                .series
+                .iter()
+                .any(|series| contains(&series.name))
+            || metadata
+                .tags
+                .genres
+                .iter()
+                .any(|genre| contains(genre) || contains(crate::genres::russian(genre)))
+            || contains(&self.path.to_string_lossy())
+    }
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -631,18 +722,25 @@ pub struct Library {
 
 /// Cooperative folder scan. Dropping the scanner cancels without publishing partial results.
 pub struct LibraryScan {
+    root: PathBuf,
     library: Library,
     directories: Vec<fs::ReadDir>,
+    card: Option<card::Walk>,
     limit: usize,
     visited: usize,
     done: bool,
     cache: Option<crate::library_cache::Cache>,
     hashing: Option<(PathBuf, crate::document::FileHash)>,
     cache_hits: usize,
+    incremental: bool,
     traversal_failed: bool,
 }
 
 impl LibraryScan {
+    pub(crate) fn scanned_books(&self) -> usize {
+        self.library.entries.len()
+    }
+
     pub fn new(root: impl AsRef<Path>, limit: usize) -> Result<Self> {
         if !(1..=4096).contains(&limit) {
             return Err(Error::Limit("library limit"));
@@ -650,26 +748,38 @@ impl LibraryScan {
         let root = fs::canonicalize(root)?;
         Ok(Self {
             library: Library::default(),
-            directories: vec![fs::read_dir(root)?],
+            directories: vec![fs::read_dir(&root)?],
+            root,
+            card: None,
             limit,
             visited: 0,
             done: false,
             cache: None,
             hashing: None,
             cache_hits: 0,
+            incremental: false,
             traversal_failed: false,
         })
     }
     /// Uses a disposable metadata index in the library root. Each book's bytes
     /// are hashed before reuse; timestamps alone never authorize a cache hit.
     pub fn cached(root: impl AsRef<Path>, limit: usize) -> Result<Self> {
-        let mut scan = Self::new(&root, limit)?;
-        let root = fs::canonicalize(root)?;
-        let (cache, warning) = crate::library_cache::Cache::open(&root, limit);
+        let mut scan = Self::new(root, limit)?;
+        let (cache, warning) = crate::library_cache::Cache::open(&scan.root, limit);
         scan.cache = Some(cache);
+        scan.card = card::mount(&scan.root).map(card::Walk::new);
         if let Some(warning) = warning {
             scan.library.record_error(warning);
         }
+        Ok(scan)
+    }
+    /// Update the catalog without reading books whose path, size and
+    /// modification time still match. New or changed files are hashed, and
+    /// FB2 metadata can be read from the description alone. Use [`Self::cached`]
+    /// to verify all file contents, including edits that preserve timestamps.
+    pub fn refresh(root: impl AsRef<Path>, limit: usize) -> Result<Self> {
+        let mut scan = Self::cached(root, limit)?;
+        scan.incremental = true;
         Ok(scan)
     }
     pub fn cache_hits(&self) -> usize {
@@ -681,7 +791,7 @@ impl LibraryScan {
         self.cache.as_ref()?.resume_hint(state)
     }
 
-    /// Keeps only entries verified before cancellation; the disk cache is unchanged.
+    /// Keeps only entries encountered before cancellation; the disk cache is unchanged.
     pub fn cancel(mut self) -> Library {
         self.library.truncated = true;
         self.library.entries.sort_by(|a, b| a.path.cmp(&b.path));
@@ -697,26 +807,43 @@ impl LibraryScan {
         self.step_for(std::time::Duration::ZERO)
     }
 
-    /// Batches hash reads within the budget. Parsing and filesystem calls can exceed it.
+    /// Batch directory entries on refresh or hash reads within the budget.
+    /// Yield before starting a new hash. One filesystem call or parse can exceed it.
     pub fn step_for(&mut self, budget: std::time::Duration) -> Result<Option<Library>> {
+        if budget.is_zero() || !self.incremental || self.hashing.is_some() {
+            return self.step_once(budget);
+        }
+        let start = std::time::Instant::now();
+        loop {
+            let result = self.step_once(std::time::Duration::ZERO)?;
+            if result.is_some() || self.hashing.is_some() || start.elapsed() >= budget {
+                return Ok(result);
+            }
+        }
+    }
+
+    fn step_once(&mut self, budget: std::time::Duration) -> Result<Option<Library>> {
         if self.done {
             return Err(Error::Document("library scan already completed".into()));
         }
         if let Some((path, hashing)) = &mut self.hashing {
             match hashing.step_for(budget) {
-                Ok(Some(file)) => {
+                Ok(Some(mut file)) => {
                     let (path, _) = self.hashing.take().unwrap();
-                    if let Some(cache) = &mut self.cache {
-                        cache.remember_stamp(&path, file.stamp());
-                    }
-                    if let Some(metadata) = self
-                        .cache
-                        .as_ref()
-                        .and_then(|cache| cache.get(&path, file.id()))
+                    let stamp = file.stamp(&path);
+                    let cache = self.cache.as_mut().expect("hashing a cached scan");
+                    if let Some((metadata, catalog)) = cache.get(&path, file.id(), self.incremental)
                     {
+                        cache.remember(&path, stamp, catalog);
                         self.cache_hits += 1;
                         self.library.entries.push(LibraryEntry { path, metadata });
+                    } else if self.incremental
+                        && let Some(metadata) = file.preview(&path)
+                    {
+                        cache.remember(&path, stamp, Catalog::Preview);
+                        self.library.entries.push(LibraryEntry { path, metadata });
                     } else {
+                        cache.remember(&path, stamp, Catalog::Full);
                         let result = Document::from_identified(&path, file);
                         self.record_book(path, result);
                     }
@@ -730,8 +857,24 @@ impl LibraryScan {
             }
             return Ok(None);
         }
+        // Prioritize the user's Femto books. On Picco, continue the same
+        // cancellable scan with read-only books elsewhere on the card.
+        if self.directories.is_empty()
+            && !self.library.truncated
+            && let Some(walk) = self.card.as_mut()
+        {
+            match walk.step() {
+                Ok(card::Step::Book(entry)) => self.scan_book(entry.path(), &entry),
+                Ok(card::Step::Limit) => self.library.truncated = true,
+                Ok(card::Step::Done) => self.card = None,
+                Ok(card::Step::Skip | card::Step::Folder(_)) => (),
+                Err(error) => self.record_traversal_error(format!("SD: {error}")),
+            }
+            return Ok(None);
+        }
         if self.directories.is_empty() || self.library.truncated {
             self.directories.clear();
+            self.card = None;
             self.done = true;
             // Stable title sorting retains path order for equivalent titles.
             self.library.entries.sort_by(|a, b| a.path.cmp(&b.path));
@@ -746,6 +889,7 @@ impl LibraryScan {
                 self.library
                     .record_error(format!("library cache save failed: {error}"));
             }
+            self.library.apply_catalog_metadata(&self.root);
             return Ok(Some(std::mem::take(&mut self.library)));
         }
         let Some(entry) = self.directories.last_mut().unwrap().next() else {
@@ -801,28 +945,33 @@ impl LibraryScan {
                     }
                 }
             }
-        } else if kind.is_file()
-            && path
-                .extension()
-                .and_then(|e| e.to_str())
-                .is_some_and(|e| e.eq_ignore_ascii_case("epub") || e.eq_ignore_ascii_case("txt"))
-        {
-            if self.library.entries.len() >= self.limit {
-                self.library.truncated = true;
-                return Ok(None);
-            }
-            if self.cache.is_some() {
-                match File::open(&path) {
-                    Ok(file) => self.hashing = Some((path, crate::document::FileHash::new(file))),
-                    Err(error) => self
-                        .library
-                        .record_error(format!("{}: {error}", path.display())),
-                }
-            } else {
-                self.read_book(path);
-            }
+        } else if kind.is_file() && crate::document::is_book(&path) {
+            self.scan_book(path, &entry);
         }
         Ok(None)
+    }
+    fn scan_book(&mut self, path: PathBuf, entry: &fs::DirEntry) {
+        if self.library.entries.len() >= self.limit {
+            self.library.truncated = true;
+            return;
+        }
+        if let Some(cache) = &self.cache {
+            if self.incremental
+                && let Some(metadata) = cache.unchanged(&path, entry)
+            {
+                self.cache_hits += 1;
+                self.library.entries.push(LibraryEntry { path, metadata });
+                return;
+            }
+            match File::open(&path) {
+                Ok(file) => self.hashing = Some((path, crate::document::FileHash::new(file))),
+                Err(error) => self
+                    .library
+                    .record_error(format!("{}: {error}", path.display())),
+            }
+        } else {
+            self.read_book(path);
+        }
     }
     fn record_traversal_error(&mut self, error: String) {
         self.traversal_failed = true;
@@ -836,12 +985,7 @@ impl LibraryScan {
         match result {
             Ok(document) => self.library.entries.push(LibraryEntry {
                 path,
-                metadata: LibraryMetadata {
-                    id: document.metadata.id,
-                    title: document.metadata.title.chars().take(256).collect(),
-                    author: document.metadata.author.chars().take(256).collect(),
-                    language: document.metadata.language.chars().take(32).collect(),
-                },
+                metadata: LibraryMetadata::from_document(&document.metadata),
             }),
             Err(error) => self
                 .library
@@ -851,6 +995,13 @@ impl LibraryScan {
 }
 
 impl Library {
+    // Keep imports and cross-book inferences out of the raw metadata cache.
+    // They can change even when every book in the snapshot is a cache hit.
+    fn apply_catalog_metadata(&mut self, root: &Path) {
+        genre_overlay::apply(root, self);
+        series::apply(&mut self.entries);
+    }
+
     /// Loads cached metadata without traversing the library or hashing books.
     /// Entries remain hints until the selected file is opened and checked.
     pub fn load_cached(root: impl AsRef<Path>, limit: usize) -> Result<Self> {
@@ -863,6 +1014,7 @@ impl Library {
         if let Some(warning) = warning {
             library.record_error(warning);
         }
+        library.apply_catalog_metadata(&root);
         Ok(library)
     }
     pub fn scan(root: impl AsRef<Path>) -> Result<Self> {
@@ -902,11 +1054,7 @@ impl Library {
         let query = library_key(query);
         self.entries
             .iter()
-            .filter(|entry| {
-                library_key(&entry.metadata.title).contains(&query)
-                    || library_key(&entry.metadata.author).contains(&query)
-                    || library_key(&entry.path.to_string_lossy()).contains(&query)
-            })
+            .filter(|entry| entry.matches_key(&query))
             .collect()
     }
 
@@ -924,12 +1072,16 @@ impl Library {
 /// The form in which library text is searched and ordered. Lowercasing writes
 /// a capital sigma as ς at the end of a word and as σ elsewhere; both become
 /// σ, so that a piece of a text matches it wherever the piece ends.
-pub(crate) fn library_key(text: &str) -> String {
+pub fn library_key(text: &str) -> String {
     text.nfc()
         .collect::<String>()
         .to_lowercase()
         .nfc()
-        .map(|letter| if letter == 'ς' { 'σ' } else { letter })
+        .map(|letter| match letter {
+            'ς' => 'σ',
+            'ё' => 'е',
+            other => other,
+        })
         .collect()
 }
 
@@ -982,6 +1134,7 @@ mod tests {
                     title: "A Cafe\u{301} and Ångström".into(),
                     author: "Zoë".into(),
                     language: "en".into(),
+                    tags: Default::default(),
                 },
             }],
             ..Library::default()
@@ -1008,6 +1161,7 @@ mod tests {
                     title: "① ﬃ Straße İ".into(),
                     author: String::new(),
                     language: "de".into(),
+                    tags: Default::default(),
                 },
             }],
             ..Library::default()
@@ -1030,6 +1184,7 @@ mod tests {
                     title: title.into(),
                     author: String::new(),
                     language: "el".into(),
+                    tags: Default::default(),
                 },
             }],
             ..Library::default()

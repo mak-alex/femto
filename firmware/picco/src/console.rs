@@ -4,6 +4,7 @@ use std::{
     fs,
     io::Write,
     path::{Path, PathBuf},
+    time::Duration,
 };
 
 /// File commands are confined to the device data directory.
@@ -42,9 +43,19 @@ impl Console {
         let driver_ready = unsafe {
             if sys::usb_serial_jtag_is_driver_installed() {
                 true
+            } else if sys::esp_reset_reason() == sys::esp_reset_reason_t_ESP_RST_INT_WDT {
+                // A diagnostic driver must not keep the reader in a reset loop.
+                // Leave the polling log available until the next normal boot.
+                false
             } else {
+                // ESP32-S3 USB_SERIAL_JTAG_INT_ENA_REG. The ROM can leave
+                // BUS_RESET enabled (observed 0x204). IDF 5.5.2 ORs in RX
+                // before attaching an ISR that only handles RX and TX. Mask
+                // inherited sources first. Keep raw FIFO status intact.
+                const INT_ENA: *mut u32 = 0x6003_8010 as *mut u32;
+                INT_ENA.write_volatile(0);
                 let mut config = sys::usb_serial_jtag_driver_config_t {
-                    tx_buffer_size: 256,
+                    tx_buffer_size: 2048,
                     // Holds one upload chunk between acknowledgements.
                     rx_buffer_size: 2 * CHUNK_BYTES as u32,
                 };
@@ -69,6 +80,49 @@ impl Console {
         }
     }
 
+    pub fn timing(&self, message: std::fmt::Arguments<'_>) {
+        if self.enabled && unsafe { sys::usb_serial_jtag_is_connected() } {
+            let ms = unsafe { sys::esp_timer_get_time() } / 1000;
+            let line = format!("I ({ms}) femto_picco: {message}\r\n");
+            // The reader never waits for a host to drain timing reports.
+            unsafe { sys::usb_serial_jtag_write_bytes(line.as_ptr().cast(), line.len(), 0) };
+        }
+    }
+
+    /// Queue the complete reply together. In IDF 5.5.2 the VFS writes one
+    /// byte at a time, silently dropping a tail on a full ring. O_NONBLOCK
+    /// only affects input. The driver enqueues a whole buffer or none of it.
+    pub fn status(
+        &self,
+        page: usize,
+        pages: usize,
+        menu: bool,
+        (books, hits, elapsed, scanning): (usize, usize, Duration, bool),
+        progress: Option<(u32, u64, Duration)>,
+    ) {
+        use std::fmt::Write as _;
+        let mut reply = String::with_capacity(512);
+        if let Some((bytes, total, time)) = progress {
+            let _ = write!(
+                reply,
+                "FB2 background: {bytes}/{total} bytes in {} ms\r\n",
+                time.as_millis()
+            );
+        }
+        crate::heap_lines("usb status", |line| {
+            let _ = write!(reply, "{line}\r\n");
+        });
+        let _ = write!(
+            reply,
+            "USB library: books={books} hits={hits} ms={} scanning={scanning}\r\n\
+             USB status: page={page} pages={pages} menu={menu}\r\n",
+            elapsed.as_millis()
+        );
+        // Only a live request can get here. Allow a few USB frames for
+        // a previous packet to drain; the host can retry this query.
+        unsafe { sys::usb_serial_jtag_write_bytes(reply.as_ptr().cast(), reply.len(), 4) };
+    }
+
     pub fn poll(&mut self) -> Option<Command> {
         if !self.enabled {
             return None;
@@ -85,6 +139,19 @@ impl Console {
             }
         }
         None
+    }
+
+    /// The storage handoff resets the serial controller. Let this one reply
+    /// drain before restarting, with a bounded wait if the host disappears.
+    pub fn storage_reply(&self, error: Option<&str>) {
+        let reply = match error {
+            Some(reason) => format!("USB storage: error {reason}\r\n"),
+            None => "USB storage: ready\r\n".to_string(),
+        };
+        unsafe {
+            sys::usb_serial_jtag_write_bytes(reply.as_ptr().cast(), reply.len(), 10);
+            sys::usb_serial_jtag_wait_tx_done(20);
+        }
     }
 
     /// Runs a file command to completion and reports the outcome on the console.
@@ -133,7 +200,8 @@ fn show(file: &Path) -> Result<(), String> {
     let mut file = fs::File::open(file).map_err(|e| e.to_string())?;
     let len = file.metadata().map_err(|e| e.to_string())?.len();
     let skipped = len.saturating_sub(SHOWN);
-    file.seek(SeekFrom::Start(skipped)).map_err(|e| e.to_string())?;
+    file.seek(SeekFrom::Start(skipped))
+        .map_err(|e| e.to_string())?;
     // A start inside the file is most likely inside a line.
     let whole = usize::from(skipped > 0);
     for line in std::io::BufReader::new(file).split(b'\n').skip(whole) {
@@ -201,6 +269,31 @@ fn put(len: u32, crc: u32, path: &Path) -> Result<(), String> {
         let _ = fs::remove_file(&partial);
     }
     published
+}
+
+/// A fixed read-only query. File commands remain confined to ROOT.
+pub fn dump_card() {
+    let report = femto_reader::state::card::inventory(Path::new("/sdcard"));
+    let mut out = std::io::stdout().lock();
+    let Ok(bytes) = serde_json::to_vec(&report) else {
+        let _ = writeln!(out, "USB card: end");
+        return;
+    };
+    let _ = writeln!(
+        out,
+        "USB card: begin {} {:08x}",
+        bytes.len(),
+        crc32(0, &bytes)
+    );
+    for row in bytes.chunks(64) {
+        use std::fmt::Write as _;
+        let mut line = String::with_capacity(2 * row.len());
+        for byte in row {
+            let _ = write!(line, "{byte:02x}");
+        }
+        let _ = writeln!(out, "USB card: {line}");
+    }
+    let _ = writeln!(out, "USB card: end");
 }
 
 /// Writes the framebuffer as hexadecimal lines for host-side inspection.

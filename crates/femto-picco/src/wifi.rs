@@ -161,6 +161,69 @@ impl Saved {
     }
 }
 
+/// Radio power is independent of the user's saved permission to connect.
+/// All times are monotonic milliseconds, including time spent joining.
+#[derive(Default)]
+pub struct StationPower {
+    last_active: Option<u64>,
+    retry_after: u64,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Demand {
+    Idle,
+    Settings,
+    Network,
+    Hotspot,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PowerAction {
+    None,
+    Start,
+    Stop,
+}
+
+impl StationPower {
+    pub fn running(&self) -> bool {
+        self.last_active.is_some()
+    }
+
+    /// Commit a transition only after the driver acknowledged it.
+    pub fn started(&mut self, now: u64) {
+        self.last_active = Some(now);
+        self.retry_after = 0;
+    }
+
+    pub fn stopped(&mut self) {
+        *self = Self::default();
+    }
+
+    pub fn failed(&mut self, now: u64) {
+        self.retry_after = now.saturating_add(5_000);
+    }
+
+    pub fn poll(&mut self, now: u64, saved: &Saved, demand: Demand) -> PowerAction {
+        // A temporary AP owns the modem and restores the previous mode on exit.
+        if demand == Demand::Hotspot {
+            return PowerAction::None;
+        }
+        let wanted = saved.enabled()
+            && (demand == Demand::Settings || (demand == Demand::Network && !saved.is_empty()));
+        if let Some(last_active) = &mut self.last_active {
+            if wanted || now < *last_active {
+                *last_active = now;
+            }
+            if now >= self.retry_after && (!saved.enabled() || now - *last_active >= 60_000) {
+                return PowerAction::Stop;
+            }
+        } else if wanted && now >= self.retry_after {
+            return PowerAction::Start;
+        }
+        PowerAction::None
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Action {
     None,
@@ -262,6 +325,13 @@ impl Retry {
     }
     pub fn is_online(&self) -> bool {
         self.phase == Phase::Online
+    }
+    pub fn is_retrying(&self) -> bool {
+        match self.phase {
+            Phase::Waiting => self.next != 0,
+            Phase::Connecting => self.attempts > 1,
+            _ => false,
+        }
     }
     pub fn label(&self) -> &'static str {
         match self.phase {

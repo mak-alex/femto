@@ -294,3 +294,131 @@ fn an_entry_larger_than_the_buffer_it_asked_for_is_refused() {
     let listed = zip.get_entry("more").unwrap().clone();
     assert!(zip.read_file(&listed, &mut [0; 4]).is_err());
 }
+
+#[cfg(not(target_os = "espidf"))]
+#[test]
+fn desktop_reads_a_single_large_xhtml_novel_but_keeps_the_archive_cap() {
+    let root = tempfile::tempdir().unwrap();
+    let file = root.path().join("novel.epub");
+    let sample = include_bytes!("../../../tests/fixtures/sample.epub");
+    let mut zip = StreamingZip::new(Cursor::new(sample.as_slice())).unwrap();
+    let mut entries: Vec<_> = zip.entries().cloned().collect();
+    entries.sort_by_key(|entry| entry.local_header_offset);
+    for (size, readable) in [(1_350_000, true), (2_100_000, false)] {
+        let items:Vec<_>=entries.iter().map(|entry|{
+            if entry.filename=="EPUB/one.xhtml" {
+                let xml=format!("<html xmlns=\"http://www.w3.org/1999/xhtml\"><body>{}<p>Конец</p></body></html>",format!("<p>{}</p>","я".repeat(250)).repeat(size/506));
+                stored(&entry.filename,xml.as_bytes())
+            } else {
+                let mut buf=vec![0;entry.uncompressed_size as usize];
+                zip.read_file(entry,&mut buf).unwrap();
+                stored(&entry.filename,&buf)
+            }
+        }).collect();
+        std::fs::write(&file, archive(&items)).unwrap();
+        let mut book = femto_reader::document::Document::open(&file).unwrap();
+        let result = book.chapter(0);
+        if readable {
+            let chapter = result.unwrap();
+            assert!(
+                matches!(chapter.blocks.last(),Some(femto_reader::document::Block::Text(p)) if p.text=="Конец")
+            );
+        } else {
+            assert!(result.is_err());
+        }
+    }
+}
+
+#[test]
+fn selecting_the_active_omnibus_in_recent_keeps_its_worker_unless_the_file_changed() {
+    use femto_reader::{
+        controller::Reader,
+        document::Document,
+        layout::{Font, Fonts},
+        state::Library,
+        ui::ReaderUi,
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("omnibus.fb2.zip");
+    let write = |letter: char| {
+        let section = format!(
+            "<section><p>{}</p></section>",
+            letter.to_string().repeat(16_000)
+        );
+        let xml = format!(
+            "<FictionBook><body>{}</body></FictionBook>",
+            section.repeat(70)
+        );
+        let crc = crc32fast::hash(xml.as_bytes()).to_le_bytes();
+        let mut bytes = archive(&[stored("a.fb2", xml.as_bytes())]);
+        bytes[14..18].copy_from_slice(&crc);
+        let central = 30 + "a.fb2".len() + xml.len();
+        bytes[central + 16..central + 20].copy_from_slice(&crc);
+        std::fs::write(&path, bytes).unwrap();
+    };
+    write('a');
+    let library = Library::scan_cached(dir.path(), 32).unwrap();
+    assert_eq!(library.entries.len(), 1, "{:?}", library.errors);
+    let mut ui = ReaderUi::default();
+    ui.configure_library_scan(dir.path().into(), 32).unwrap();
+    ui.set_library(library);
+    let mut reader = Reader::new(
+        Document::from_text("start", "sample").unwrap(),
+        Fonts::new(
+            Font::from_bytes(include_bytes!("../../../tests/fixtures/DejaVuSerif.ttf").to_vec())
+                .unwrap(),
+        ),
+        Default::default(),
+    )
+    .unwrap();
+    ui.open_library();
+    ui.select(&mut reader).unwrap();
+    ui.select(&mut reader).unwrap();
+    while ui.is_opening() {
+        ui.poll_open(&mut reader);
+    }
+    assert!(reader.document.indexing_book());
+    ui.turn(&mut reader, true).unwrap();
+    reader.record_position(10);
+    let position = reader.position();
+    let id = reader.document.metadata.id.clone();
+    let recent = |ui: &mut ReaderUi, reader: &mut Reader| {
+        ui.open_library();
+        ui.turn(reader, true).unwrap();
+        ui.select(reader).unwrap();
+        ui.select(reader).unwrap();
+    };
+    recent(&mut ui, &mut reader);
+    assert!(!ui.is_opening() && !ui.is_open());
+    assert!(reader.document.indexing_book());
+    assert_eq!(reader.position(), position);
+
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while reader.document.indexing_book() {
+        reader.poll_book_index().unwrap();
+        assert!(std::time::Instant::now() < until);
+        std::thread::sleep(std::time::Duration::from_millis(1));
+    }
+    recent(&mut ui, &mut reader);
+    assert!(!ui.is_opening() && !ui.is_open());
+    assert!(!reader.document.indexing_book());
+    assert_eq!(reader.position(), position);
+
+    let modified = std::fs::metadata(&path).unwrap().modified().unwrap();
+    std::fs::remove_file(&path).unwrap();
+    recent(&mut ui, &mut reader);
+    assert!(ui.is_open() && !ui.is_opening());
+    write('b');
+    std::fs::File::options()
+        .write(true)
+        .open(&path)
+        .unwrap()
+        .set_modified(modified)
+        .unwrap();
+    recent(&mut ui, &mut reader);
+    assert!(ui.is_opening());
+    while ui.is_opening() {
+        ui.poll_open(&mut reader);
+    }
+    assert_ne!(reader.document.metadata.id, id);
+}

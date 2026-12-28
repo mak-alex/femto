@@ -1,5 +1,5 @@
 //! Bounded HTTP/1 catalog requests over caller-supplied LAN or tailnet streams.
-use crate::{Catalog, MAX_FEED_BYTES, deadline::Limit};
+use crate::{BookFormat, Catalog, MAX_FEED_BYTES, deadline::Limit};
 use std::{
     collections::BTreeSet,
     io::{self, BufRead, BufReader, Read, Write},
@@ -292,7 +292,7 @@ pub struct Download {
 enum Kind {
     Feed,
     Description,
-    Epub,
+    Book(BookFormat),
     /// Any content up to the caller's limit, from an offset the caller
     /// already holds.
     File {
@@ -305,7 +305,7 @@ impl Kind {
         match self {
             Self::Feed => MAX_FEED_BYTES,
             Self::Description => 64 * 1024,
-            Self::Epub => MAX_EPUB_BYTES,
+            Self::Book(_) => MAX_EPUB_BYTES,
             Self::File { limit, .. } => limit,
         }
     }
@@ -318,9 +318,11 @@ impl Kind {
     }
     fn accept(self) -> &'static str {
         match self {
-            Self::Feed => "application/opds+json, application/json, application/atom+xml",
+            Self::Feed => {
+                "application/opds+json, application/json, application/atom+xml, application/opds-publication+json, application/xml, text/xml"
+            }
             Self::Description => "application/opensearchdescription+xml, application/xml, text/xml",
-            Self::Epub => "application/epub+zip, application/octet-stream",
+            Self::Book(format) => format.accept(),
             Self::File { .. } => "*/*",
         }
     }
@@ -367,7 +369,37 @@ pub fn download_epub(
     auth: Option<&crate::auth::BasicAuth>,
     output: &mut impl Write,
 ) -> Result<Download, Error> {
-    receive(transport, source, wait, cancelled, auth, Kind::Epub, output)
+    download_book(
+        transport,
+        source,
+        BookFormat::Epub,
+        wait,
+        cancelled,
+        auth,
+        output,
+    )
+}
+
+/// Stream the selected format through the same bounded authenticated request
+/// path as EPUB. The caller validates the staged file with its book decoder.
+pub fn download_book(
+    transport: &mut impl Transport,
+    source: &str,
+    format: BookFormat,
+    wait: Limit,
+    cancelled: Arc<AtomicBool>,
+    auth: Option<&crate::auth::BasicAuth>,
+    output: &mut impl Write,
+) -> Result<Download, Error> {
+    receive(
+        transport,
+        source,
+        wait,
+        cancelled,
+        auth,
+        Kind::Book(format),
+        output,
+    )
 }
 
 pub fn fetch(

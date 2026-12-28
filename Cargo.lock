@@ -781,6 +781,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "encoding_rs"
+version = "0.8.35"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "75030f3c4f45dafd7586dd6780965a8c7e8e285a5ecb86713e63a79c5b2766f3"
+dependencies = [
+ "cfg-if",
+]
+
+[[package]]
 name = "envy"
 version = "0.4.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -862,6 +871,7 @@ dependencies = [
  "femto-catalog",
  "femto-kosync",
  "femto-microlink",
+ "femto-picco-board",
  "femto-reader",
  "fs2",
  "httparse",
@@ -946,9 +956,13 @@ dependencies = [
 name = "femto-reader"
 version = "0.1.0"
 dependencies = [
+ "base64",
+ "crc32fast",
+ "encoding_rs",
  "epub-stream",
  "esp-idf-sys",
  "femto-remote",
+ "femto-rpg",
  "hypher",
  "png",
  "quick-xml",
@@ -975,6 +989,16 @@ name = "femto-remote"
 version = "0.1.0"
 dependencies = [
  "hidreport",
+]
+
+[[package]]
+name = "femto-rpg"
+version = "0.1.0"
+dependencies = [
+ "crc32fast",
+ "serde",
+ "serde_json",
+ "tempfile",
 ]
 
 [[package]]

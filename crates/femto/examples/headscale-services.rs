@@ -175,7 +175,7 @@ fn main() -> anyhow::Result<()> {
         feed.source == url.join("/catalog/feed.json")?.as_str(),
         "catalog redirect source mismatch"
     );
-    let acquisition = catalog::acquisition_url(&feed, 1, 1)?;
+    let acquisition = catalog::acquisition_url(&feed, 1, 1, femto_catalog::BookFormat::Epub)?;
     ensure!(
         acquisition == url.join("/books/book.epub")?.as_str(),
         "relative acquisition resolution mismatch"

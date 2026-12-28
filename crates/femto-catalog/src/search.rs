@@ -93,11 +93,14 @@ pub fn described_url(description: &[u8], source: &str, query: &str) -> Result<St
     opensearch_url(&crate::atom::search_template(description)?, source, query)
 }
 
-struct Keyword<'a>(&'a str);
+struct Keyword<'a> {
+    name: &'a str,
+    value: &'a str,
+}
 impl Context for Keyword<'_> {
     fn visit<V: Visitor>(&self, visitor: V) -> V::Result {
-        if visitor.var_name().as_str() == "query" {
-            visitor.visit_string(self.0)
+        if visitor.var_name().as_str() == self.name {
+            visitor.visit_string(self.value)
         } else {
             visitor.visit_undefined()
         }
@@ -115,6 +118,25 @@ impl Write for Bounded {
 }
 
 impl Link {
+    pub(crate) fn is_search(&self) -> bool {
+        if !self.has_relation("search") || self.indirect {
+            return false;
+        }
+        let kind = self
+            .media_type
+            .as_deref()
+            .unwrap_or_default()
+            .split(';')
+            .next()
+            .unwrap_or_default()
+            .trim();
+        if self.templated {
+            return (kind.is_empty() && self.href.contains("{searchTerms"))
+                || crate::browser::is_feed_type(kind);
+        }
+        self.resolved.is_some() && kind.eq_ignore_ascii_case(OPENSEARCH)
+    }
+
     /// Resolve a keyword search as far as possible without the network.
     pub fn search(&self, source: &str, query: &str) -> Result<Search> {
         check_query(query)?;
@@ -127,7 +149,9 @@ impl Link {
         if !self.has_relation("search") || self.indirect {
             return Err(Error::Field("search link"));
         }
-        if self.href.contains("{searchTerms") {
+        if self.href.contains("{searchTerms")
+            && (kind.is_empty() || crate::browser::is_feed_type(kind))
+        {
             return opensearch_url(&self.href, source, query).map(Search::Feed);
         }
         if kind.eq_ignore_ascii_case(OPENSEARCH) {
@@ -144,13 +168,10 @@ impl Link {
         if !self.has_relation("search")
             || !self.templated
             || self.indirect
-            || !self.media_type.as_deref().is_some_and(|kind| {
-                kind.split(';')
-                    .next()
-                    .unwrap_or("")
-                    .trim()
-                    .eq_ignore_ascii_case("application/opds+json")
-            })
+            || !self
+                .media_type
+                .as_deref()
+                .is_some_and(crate::browser::is_feed_type)
         {
             return Err(Error::Field("search link"));
         }
@@ -159,10 +180,11 @@ impl Link {
         }
         let template =
             UriTemplateStr::new(&self.href).map_err(|_| Error::Field("search template"))?;
-        if !template.variables().any(|v| v.as_str() == "query") {
-            return Err(Error::Field("search query variable"));
-        }
-        let context = Keyword(query);
+        let name = ["query", "q", "searchTerms"]
+            .into_iter()
+            .find(|name| template.variables().any(|v| v.as_str() == *name))
+            .ok_or(Error::Field("search query variable"))?;
+        let context = Keyword { name, value: query };
         let expanded = template
             .expand::<UriSpec, _>(&context)
             .map_err(|_| Error::Field("search expansion"))?;
@@ -174,7 +196,9 @@ impl Link {
             return Err(Error::Limit("search URL"));
         }
         // A fragment is never sent to the server. Duplicate or truncated keywords are ambiguous.
-        let mut keywords = url.query_pairs().filter(|(key, _)| key == "query");
+        let mut keywords = url
+            .query_pairs()
+            .filter(|(key, _)| matches!(key.as_ref(), "query" | "q" | "searchTerms"));
         if url.fragment().is_some()
             || keywords.next().is_none_or(|(_, value)| value != query)
             || keywords.next().is_some()

@@ -10,7 +10,8 @@ use esp_idf_svc::{
     io::vfs::MountedFatfs,
 };
 
-pub type Storage = MountedFatfs<Fatfs<SdCardDriver<SdMmcHostDriver<'static>>>>;
+pub type Card = SdCardDriver<SdMmcHostDriver<'static>>;
+pub type Storage = MountedFatfs<Fatfs<Card>>;
 
 const _: () = assert!(
     esp_idf_svc::sys::FF_FS_EXFAT == 1,
@@ -18,7 +19,7 @@ const _: () = assert!(
 );
 
 #[allow(clippy::too_many_arguments)]
-pub fn mount(
+pub fn raw_card(
     slot: SDMMC1<'static>,
     cmd: Gpio42<'static>,
     clk: Gpio41<'static>,
@@ -27,7 +28,7 @@ pub fn mount(
     d2: Gpio44<'static>,
     d3: Gpio43<'static>,
     cd: Gpio38<'static>,
-) -> Result<Storage, String> {
+) -> Result<Card, String> {
     let host = SdMmcHostDriver::new_4bits(
         slot,
         cmd,
@@ -50,6 +51,10 @@ pub fn mount(
         card.card().csd.capacity,
         card.card().csd.sector_size
     );
+    Ok(card)
+}
+
+pub fn mount(card: Card) -> Result<Storage, String> {
     let fat = Fatfs::new_sdcard(0, card).map_err(|e| e.to_string())?;
     MountedFatfs::mount(fat, "/sdcard", 8).map_err(|e| e.to_string())
 }

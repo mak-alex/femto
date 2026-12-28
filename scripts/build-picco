@@ -23,6 +23,11 @@ case "${FEMTO_PICCO_BLUETOOTH:-0}" in
     ;;
   *) echo 'FEMTO_PICCO_BLUETOOTH must be 0 or 1' >&2; exit 2 ;;
 esac
+case "${FEMTO_PICCO_RUSSIAN:-0}" in
+  0) ;;
+  1) femto_features+=(--features russian); femto_output="$femto_output-ru" ;;
+  *) echo 'FEMTO_PICCO_RUSSIAN must be 0 or 1' >&2; exit 2 ;;
+esac
 if [[ -n "${FEMTO_PICCO_OUTPUT:-}" ]]; then
   case "$FEMTO_PICCO_OUTPUT" in
     /*) femto_output="$FEMTO_PICCO_OUTPUT" ;;

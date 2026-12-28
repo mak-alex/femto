@@ -1,0 +1,50 @@
+#!/usr/bin/env bash
+# Usage: scripts/run-simulator [BOOK] [--library DIRECTORY] [simulator options]
+set -euo pipefail
+
+root=$(cd -- "$(dirname -- "$0")/.." && pwd)
+library="$root/output/books"
+language=()
+book=
+games=false
+args=()
+while (( $# )); do
+    case "$1" in
+        --library) library=${2:?--library requires a directory}; shift ;;
+        --library=*) library=${1#*=} ;;
+        --language) language=(--language "${2:?--language requires en or ru}"); shift ;;
+        --language=*) language=(--language "${1#*=}") ;;
+        --games) games=true; args+=("$1") ;;
+        -*) args+=("$1") ;;
+        *) if [[ -z $book && ${#args[@]} == 0 ]]; then book=$1; else args+=("$1"); fi ;;
+    esac
+    shift
+done
+[[ $library == /* ]] || library="$PWD/$library"
+if [[ -z $book && $games == false ]]; then
+    shopt -s nullglob nocaseglob globstar
+    for candidate in "$library"/**/*.fb2 "$library"/**/*.{fb2.zip,fbz,epub,opub,txt}; do
+        if [[ -f $candidate && ! -L $candidate ]]; then
+            book=$candidate
+            break
+        fi
+    done
+    : "${book:=$root/tests/fixtures/sample.epub}"
+elif [[ -n $book && $book != /* ]]; then
+    book="$PWD/$book"
+fi
+
+cd -- "$root"
+mkdir -p output/books
+if command -v rustup >/dev/null; then
+    cargo_bin=$(rustup which --toolchain stable cargo)
+    export PATH="${cargo_bin%/*}:$PATH"
+fi
+# Use the same X11 backend as the simulator smoke tests when available.
+if [[ -n ${DISPLAY:-} ]]; then
+    unset WAYLAND_DISPLAY
+fi
+exec cargo run --locked --features desktop --bin femto-simulator -- \
+    ${book:+"$book"} --library "$library" --default-language ru "${language[@]}" --separate-state-if-busy \
+    --font tests/fixtures/DejaVuSerif.ttf --fallback-font tests/fixtures/DejaVuSans.ttf \
+    "${args[@]}"

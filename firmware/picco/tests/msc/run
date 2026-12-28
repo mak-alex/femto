@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+# Run real TinyUSB control + bulk transfers against a RAM microSD on the host.
+set -euo pipefail
+cd "$(dirname "$0")"
+usb=../../../../vendor/tinyusb/src
+work="$(mktemp -d)"
+trap 'rm -rf -- "$work"' EXIT
+# test.c supplies the ESP-IDF APIs used by the component.
+mkdir -p "$work"/{esp_private,hal}
+touch "$work"/{esp_attr,esp_mac,esp_pm,esp_private/usb_phy,esp_system,esp_timer,hal/usb_serial_jtag_ll,sdmmc_cmd}.h
+"${CC:-cc}" -std=gnu17 -O2 -Wall -Wextra -Wno-unused-parameter -I. -I"$work" -I"$usb" \
+    test.c "$usb"/{tusb,common/tusb_fifo,device/usbd,device/usbd_control,class/msc/msc_device}.c \
+    -o "$work"/test
+"$work"/test

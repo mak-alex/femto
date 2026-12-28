@@ -50,6 +50,7 @@ pub struct Reader {
     links: Vec<DocumentLink>,
     /// Rendered reading pages, so prepared and recently shown pages need no rasterization.
     frames: Vec<(FrameKey, Vec<u8>)>,
+    home_cover: Option<HomeCover>,
     /// Rendered menu cells by text, size and levels, most recently used last.
     /// Menus redraw mostly unchanged rows on every selection change.
     cells: std::sync::Mutex<Vec<(CellKey, Vec<u8>)>>,
@@ -57,6 +58,14 @@ pub struct Reader {
     /// Index of the following chapter, built while idle: the pagination it
     /// follows and the job.
     ahead: Option<(u64, PageIndexer)>,
+}
+
+/// Only the final, dithered thumbnail survives a redraw. Remember a missing
+/// cover too, so selecting another menu item never retries SD access.
+struct HomeCover {
+    size: crate::image::Size,
+    levels: u16,
+    image: Option<crate::image::GrayImage>,
 }
 
 /// Indexes a chapter for display: recorded page bounds are reused, and
@@ -86,12 +95,14 @@ fn block_at(chapter: &Chapter, share: f64) -> usize {
 }
 
 /// How a menu cell's text is set.
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq)]
 pub(crate) enum CellStyle {
     /// Small text from the top-left corner, for dense grids and status lines.
     Compact,
     /// A label of the given pixel size, centered vertically.
     Label { size: u32, bold: bool },
+    /// The sample in the text panel must update with each book preference.
+    BookLabel(crate::state::BookTypography, &'static str),
 }
 
 /// Everything a rendered reading page depends on besides the fonts, which are
@@ -218,7 +229,11 @@ impl OpeningPhase {
             },
         })
     }
-    fn read_document(&mut self, budget: std::time::Duration) -> Result<Option<Document>> {
+    fn read_document(
+        &mut self,
+        budget: std::time::Duration,
+        state: &ReaderState,
+    ) -> Result<Option<Document>> {
         match self {
             Self::Cached {
                 path,
@@ -230,15 +245,19 @@ impl OpeningPhase {
                 let file = file
                     .take()
                     .ok_or_else(|| Error::Document("cached opening already consumed".into()))?;
-                if file.stamp() != *stamp {
+                if stamp.is_none() || file.stamp(path) != *stamp {
                     *self = Self::Hashing {
                         path: path.clone(),
                         file: file.into_hash(),
                         cache_root: Some((root.clone(), *limit)),
                     };
-                    return self.read_document(budget);
+                    return self.read_document(budget, state);
                 }
-                Ok(Some(Document::from_identified(path, file)?))
+                let chapter = state
+                    .books
+                    .get(file.id())
+                    .map_or(0, |book| book.position.chapter);
+                Ok(Some(Document::interactive(path, file, chapter)?))
             }
             Self::Hashing {
                 path,
@@ -248,9 +267,15 @@ impl OpeningPhase {
                 let Some(file) = file.step_for(budget)? else {
                     return Ok(None);
                 };
-                let stamp = file.stamp();
-                let document = Document::from_identified(path, file)?;
-                if let Some((root, limit)) = cache_root {
+                let stamp = file.stamp(path);
+                let chapter = state
+                    .books
+                    .get(file.id())
+                    .map_or(0, |book| book.position.chapter);
+                let document = Document::interactive(path, file, chapter)?;
+                if !document.indexing_book()
+                    && let Some((root, limit)) = cache_root
+                {
                     // This index is disposable; failure to persist it must not
                     // prevent reading the successfully opened document.
                     let _ = crate::library_cache::Cache::record_open(
@@ -397,7 +422,7 @@ impl ReaderStartup {
         if let OpeningPhase::Indexing(job) = &mut self.phase {
             return job.indexer.step(&self.fonts);
         }
-        if let Some(document) = self.phase.read_document(budget)? {
+        if let Some(document) = self.phase.read_document(budget, &self.state)? {
             self.phase = OpeningPhase::Indexing(Box::new(prepare_opening(
                 document,
                 &self.state,
@@ -431,6 +456,7 @@ impl ReaderStartup {
             history: Vec::new(),
             links,
             frames: Vec::new(),
+            home_cover: None,
             cells: Default::default(),
             index_store: self.index_store,
             ahead: None,
@@ -478,6 +504,38 @@ fn prepare_opening(
 }
 
 impl BookOpening {
+    pub(crate) fn resumes_archive(&mut self, current: &Document) -> Result<bool> {
+        let OpeningPhase::Cached {
+            path,
+            file: Some(file),
+            stamp,
+            ..
+        } = &mut self.phase
+        else {
+            return Ok(false);
+        };
+        if current.source_path() != Some(path.as_path()) || current.metadata.id != file.id() {
+            return Ok(false);
+        }
+        match current.same_archive(file)? {
+            Some(true) => Ok(stamp.is_some() && file.stamp(path) == *stamp),
+            Some(false) => {
+                // The cached ID is stale. Let read_document rehash this file.
+                *stamp = None;
+                Ok(false)
+            }
+            None => Ok(false),
+        }
+    }
+
+    /// The selected file, including before synchronous archive parsing starts.
+    pub fn path(&self) -> Option<&std::path::Path> {
+        match &self.phase {
+            OpeningPhase::Hashing { path, .. } | OpeningPhase::Cached { path, .. } => Some(path),
+            OpeningPhase::Indexing(opening) => opening.document.source_path(),
+        }
+    }
+
     pub fn indexed_pages(&self) -> usize {
         match &self.phase {
             OpeningPhase::Hashing { .. } | OpeningPhase::Cached { .. } => 0,
@@ -516,6 +574,7 @@ impl Reader {
             history: Vec::new(),
             links,
             frames: Vec::new(),
+            home_cover: None,
             cells: Default::default(),
             index_store: None,
             ahead: None,
@@ -524,6 +583,32 @@ impl Reader {
 
     pub fn page(&self) -> &Page {
         self.pagination.page()
+    }
+
+    /// A lazy thumbnail for the current book. The retained pixels fit in
+    /// 64 KiB, regardless of the original cover or screen size.
+    pub fn home_cover(
+        &mut self,
+        width: u32,
+        height: u32,
+        levels: u16,
+    ) -> Option<&crate::image::GrayImage> {
+        if !(1..=65_536).contains(&width.checked_mul(height)?) || !matches!(levels, 2 | 4 | 256) {
+            return None;
+        }
+        let size = crate::image::Size { width, height };
+        if self
+            .home_cover
+            .as_ref()
+            .is_none_or(|c| c.size != size || c.levels != levels)
+        {
+            self.home_cover = Some(HomeCover {
+                size,
+                levels,
+                image: self.document.thumbnail(size, levels),
+            });
+        }
+        self.home_cover.as_ref()?.image.as_ref()
     }
 
     /// Records and reuses chapter page indexes from now on.
@@ -535,6 +620,20 @@ impl Reader {
     /// [`Self::page_count`] grows.
     pub fn is_indexed(&self) -> bool {
         self.pagination.is_complete()
+    }
+
+    /// Adopt a completed FictionBook index without moving the active page.
+    pub fn poll_book_index(&mut self) -> Result<bool> {
+        if !self.document.poll_book_index()? {
+            return Ok(false);
+        }
+        // Newly discovered note targets can resolve links in the visible section.
+        // A binary cover may also have appeared after the early sections.
+        self.home_cover = None;
+        self.links = self.document.chapter(self.position.chapter)?.links;
+        self.frames.clear();
+        self.ahead = None;
+        Ok(true)
     }
 
     /// One bounded step of background indexing: the rest of the visible
@@ -629,6 +728,10 @@ impl Reader {
         let mut job = self.begin_reflow(next.layout(self.state.layout))?;
         job.next_raster = next.text_raster;
         Ok(job)
+    }
+
+    pub(crate) fn has_back_history(&self) -> bool {
+        !self.history.is_empty()
     }
 
     /// Prepares cross-chapter navigation. Other actions use normal dispatch.
@@ -988,7 +1091,7 @@ impl Reader {
         if let OpeningPhase::Indexing(job) = &mut opening.phase {
             return job.indexer.step(&self.fonts);
         }
-        if let Some(document) = opening.phase.read_document(budget)? {
+        if let Some(document) = opening.phase.read_document(budget, &self.state)? {
             opening.phase = self.begin_open(document)?.phase;
         }
         Ok(false)
@@ -1025,6 +1128,7 @@ impl Reader {
         self.record_position(timestamp);
         typography.apply(&mut self.state);
         self.document = document;
+        self.home_cover = None;
         self.pagination = pagination;
         self.position = position;
         self.links = links;
@@ -1765,6 +1869,39 @@ impl Reader {
         Ok(pixels)
     }
 
+    /// Render the visible tail of the field with a cursor on the last line.
+    /// Editable text, especially a revealed password, must not be retained
+    /// by the menu cell cache.
+    pub(crate) fn input_lines(
+        &self,
+        value: &str,
+        width: u32,
+        lines: usize,
+        levels: u16,
+    ) -> Result<Vec<u8>> {
+        let size = 24;
+        let fonts = self.fonts.menu(value, false);
+        let mut rows = Vec::with_capacity(lines * width as usize * 36);
+        for range in fonts.input_rows(value, width - 76, size, lines) {
+            let mut text = String::new();
+            if rows.is_empty() && range.start > 0 {
+                text.push('…');
+            }
+            text.push_str(&value[range.clone()]);
+            if range.end == value.len() {
+                text.push('|');
+            }
+            rows.extend(self.rasterize_cell(
+                &text,
+                width,
+                36,
+                levels,
+                CellStyle::Label { size, bold: false },
+            )?);
+        }
+        Ok(rows)
+    }
+
     fn rasterize_cell(
         &self,
         text: &str,
@@ -1773,12 +1910,38 @@ impl Reader {
         levels: u16,
         style: CellStyle,
     ) -> Result<Vec<u8>> {
-        let (size, bold) = match style {
-            CellStyle::Compact => (18, false),
-            CellStyle::Label { size, bold } => (size, bold),
+        let (size, bold, fonts) = match style {
+            CellStyle::Compact => (18, false, self.fonts.menu(text, false)),
+            CellStyle::Label { size, bold } => (size, bold, self.fonts.menu(text, bold)),
+            CellStyle::BookLabel(book, _) => (book.font_size.round() as u32, false, &self.fonts),
         };
+        let weight = TextStyle {
+            bold,
+            ..TextStyle::default()
+        };
+        let (line_height, margin, raster_settings, hyphenation, language) = match style {
+            CellStyle::BookLabel(book, language) => (
+                book.line_height,
+                book.margin,
+                book.text_raster,
+                book.hyphenation,
+                language,
+            ),
+            _ => (
+                1.2,
+                20.min(width / 8),
+                Default::default(),
+                crate::layout::Hyphenation::Off,
+                "und",
+            ),
+        };
+        let fitting = ((height as f32 / (size as f32 * line_height)) as usize).max(1);
+        let mut label = text.to_owned();
+        if fitting == 1 && matches!(style, CellStyle::Label { .. }) {
+            fonts.elide_label(&mut label, width - 2 * margin, size, weight);
+        }
         let chapter = Chapter {
-            language: "und".into(),
+            language: language.into(),
             index: 0,
             href: String::new(),
             warnings: vec![],
@@ -1787,31 +1950,23 @@ impl Reader {
             links: vec![],
             blocks: vec![Block::Text(Paragraph {
                 list: None,
-                text: text.to_owned(),
                 spans: vec![Span {
                     language: None,
-                    range: 0..text.len(),
-                    style: TextStyle {
-                        bold,
-                        ..TextStyle::default()
-                    },
+                    range: 0..label.len(),
+                    style: weight,
                 }],
+                text: label,
             })],
         };
         let raster = |config: LayoutConfig| {
-            let pages = paginate(&chapter, &self.fonts, config)?;
+            let pages = paginate(&chapter, fonts, config)?;
             let page = pages
                 .pages
                 .first()
                 .ok_or(Error::Layout("menu cell has no page"))?;
-            let pixels = rasterize_display(
-                page,
-                &self.fonts,
-                config,
-                Default::default(),
-                levels,
-                |_| Err(Error::Document("menu resource".into())),
-            )?;
+            let pixels = rasterize_display(page, fonts, config, raster_settings, levels, |_| {
+                Err(Error::Document("menu resource".into()))
+            })?;
             let lines: Vec<_> = page
                 .lines
                 .iter()
@@ -1819,7 +1974,7 @@ impl Reader {
                 .collect();
             Ok::<_, Error>((pixels, lines, pages.pages.len()))
         };
-        let CellStyle::Label { .. } = style else {
+        if matches!(style, CellStyle::Compact) {
             let (pixels, _, pages) = raster(LayoutConfig {
                 width,
                 height,
@@ -1834,11 +1989,9 @@ impl Reader {
                 return Err(Error::Layout("menu row exceeds viewport"));
             }
             return Ok(pixels);
-        };
+        }
         // Lay the label out on a taller canvas, then cut the cell out around
         // the lines that fit, so every label shares one vertical alignment.
-        let line_height = 1.2;
-        let margin = 20.min(width / 8);
         let canvas = height.max((4.0 * size as f32 * line_height) as u32 + 2 * margin);
         let (pixels, lines, _) = raster(LayoutConfig {
             width,
@@ -1846,10 +1999,9 @@ impl Reader {
             margin,
             font_size: size as f32,
             line_height,
-            hyphenation: crate::layout::Hyphenation::Off,
+            hyphenation,
             footer: 0,
         })?;
-        let fitting = ((height as f32 / (size as f32 * line_height)) as usize).max(1);
         let shown = &lines[..lines.len().min(fitting)];
         // Center the span from the first line's capital height to the last
         // baseline; font ascent and descent are too uneven to center on.

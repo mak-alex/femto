@@ -1,10 +1,13 @@
 //! Bounded OPDS catalog projection, independent of network and reader frontends.
+mod acquisition;
 mod atom;
+pub use acquisition::BookFormat;
 pub mod auth;
 pub mod browser;
 pub mod deadline;
 pub mod http;
 mod json;
+mod memory;
 pub mod routing;
 pub mod search;
 #[cfg(all(feature = "tailnet", unix, not(target_os = "espidf")))]
@@ -17,6 +20,28 @@ use url::Url;
 pub const MAX_FEED_BYTES: usize = 512 * 1024;
 const MAX_LINKS: usize = 1024;
 const MAX_PUBLICATIONS: usize = 256;
+
+/// A short relative href can expand to the full length of the base URL on
+/// every entry. Bound those extra copies independently of the wire bytes.
+#[derive(Default)]
+struct LinkBudget {
+    count: usize,
+    expanded: usize,
+}
+
+impl LinkBudget {
+    fn charge(&mut self, resolved: &str) -> Result<()> {
+        self.count += 1;
+        if self.count > MAX_LINKS {
+            return Err(Error::Limit("links"));
+        }
+        self.expanded += resolved.len();
+        if self.expanded > MAX_FEED_BYTES {
+            return Err(Error::Limit("resolved links"));
+        }
+        Ok(())
+    }
+}
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
@@ -75,26 +100,6 @@ impl Link {
     pub fn has_relation(&self, relation: &str) -> bool {
         self.relations.iter().any(|r| r == relation)
     }
-    /// Only direct, explicitly unrestricted EPUB links are eligible for acquisition.
-    pub fn direct_epub(&self) -> Option<&str> {
-        if !self.indirect
-            && !self.templated
-            && self.media_type.as_deref().is_some_and(|t| {
-                t.split(';')
-                    .next()
-                    .unwrap_or("")
-                    .trim()
-                    .eq_ignore_ascii_case("application/epub+zip")
-            })
-            && (self.has_relation("download")
-                || self.has_relation(atom::ACQUISITION)
-                || self.has_relation("http://opds-spec.org/acquisition/open-access"))
-        {
-            self.resolved.as_deref()
-        } else {
-            None
-        }
-    }
 }
 
 fn web_url(base: Option<&Url>, href: &str) -> Result<Url> {
@@ -106,7 +111,8 @@ fn web_url(base: Option<&Url>, href: &str) -> Result<Url> {
         None => Url::parse(href),
     }
     .map_err(|_| Error::Url)?;
-    if !matches!(url.scheme(), "http" | "https")
+    if url.as_str().len() > 4096
+        || !matches!(url.scheme(), "http" | "https")
         || url.host_str().is_none()
         || !url.username().is_empty()
         || url.password().is_some()
@@ -142,7 +148,9 @@ fn text(value: &Value) -> Result<String> {
         return Err(Error::Field("localized title"));
     }
     string(
-        map.get("und")
+        map.get("ru")
+            .or_else(|| map.get("ru-RU"))
+            .or_else(|| map.get("und"))
             .or_else(|| map.get("en"))
             .or_else(|| map.values().next())
             .unwrap(),
@@ -160,14 +168,13 @@ fn title(object: &Value) -> Result<String> {
 
 struct Parser {
     base: Url,
-    links: usize,
+    links: LinkBudget,
     publications: usize,
 }
 impl Parser {
     fn links(&mut self, object: &Value, key: &'static str, titled: bool) -> Result<Vec<Link>> {
         let values = array(object, key)?;
-        self.links += values.len();
-        if self.links > MAX_LINKS {
+        if self.links.count + values.len() > MAX_LINKS {
             return Err(Error::Limit("links"));
         }
         values
@@ -184,6 +191,7 @@ impl Parser {
                 } else {
                     web_url(Some(&self.base), &href).ok().map(String::from)
                 };
+                self.links.charge(resolved.as_deref().unwrap_or_default())?;
                 let relations = match v.get("rel") {
                     None => vec![],
                     Some(Value::String(s)) => vec![s.clone()],
@@ -203,15 +211,20 @@ impl Parser {
                     media_type: optional_string(v.get("type"), "type")?,
                     relations,
                     templated,
-                    indirect: v
-                        .get("properties")
-                        .is_some_and(|p| p.get("indirectAcquisition").is_some()),
+                    indirect: v.get("properties").is_some_and(|p| {
+                        p.get("indirectAcquisition").is_some()
+                            || p.get("price").is_some()
+                            || p.get("encrypted").is_some()
+                    }),
                 })
             })
             .collect()
     }
     fn publications(&mut self, object: &Value) -> Result<Vec<Publication>> {
-        let values = array(object, "publications")?;
+        self.books(array(object, "publications")?)
+    }
+
+    fn books(&mut self, values: &[Value]) -> Result<Vec<Publication>> {
         self.publications += values.len();
         if self.publications > MAX_PUBLICATIONS {
             return Err(Error::Limit("publications"));
@@ -256,24 +269,39 @@ impl Catalog {
         if bytes.len() > MAX_FEED_BYTES {
             return Err(Error::Limit("feed bytes"));
         }
+        let bytes = bytes.strip_prefix(b"\xef\xbb\xbf").unwrap_or(bytes);
         let base = web_url(None, source)?;
         // OPDS 1.x feeds are Atom documents; OPDS 2 feeds are JSON.
         if bytes.iter().find(|byte| !byte.is_ascii_whitespace()) == Some(&b'<') {
             return atom::parse(bytes, base, source);
         }
         let value = json::parse(bytes)?;
-        if !value.is_object()
-            || !["navigation", "publications", "groups"]
-                .iter()
-                .any(|k| value.get(k).is_some())
-        {
-            return Err(Error::Field("feed collection"));
-        }
         let mut parser = Parser {
             base,
-            links: 0,
+            links: LinkBudget::default(),
             publications: 0,
         };
+        // A standalone OPDS 2 publication has metadata and acquisition
+        // links at the root rather than a surrounding feed collection.
+        if !["navigation", "publications", "groups"]
+            .iter()
+            .any(|k| value.get(k).is_some())
+        {
+            let publications = parser.books(std::slice::from_ref(&value))?;
+            let book = &publications[0];
+            if !book.links.iter().any(Link::is_acquisition) {
+                return Err(Error::Field("feed collection"));
+            }
+            return Ok(Self {
+                source: source.into(),
+                title: book.title.clone(),
+                links: Vec::new(),
+                navigation: Vec::new(),
+                publications,
+                groups: Vec::new(),
+                facets: Vec::new(),
+            });
+        }
         let links = parser.links(&value, "links", false)?;
         if !links
             .iter()

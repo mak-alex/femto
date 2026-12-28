@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="ru">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Книги для Picco</title>
+<style>
+*{box-sizing:border-box}body{font:17px/1.45 system-ui;color:#18251e;margin:8vh auto;padding:0 24px;max-width:500px;background:#f8f8f2}
+header{display:flex;align-items:center;gap:10px;font-size:22px;font-weight:700;border-bottom:2px solid;padding-bottom:18px}
+h1{font:normal 40px/1.12 Georgia,serif;margin:40px 0 16px}
+button{display:block;width:100%;padding:16px;border-radius:12px;background:#164f3b;color:white;border:0;font:inherit;font-weight:600;margin:30px 0 14px}
+button:disabled{background:#59635c}small{color:#4a594f}progress{width:100%;accent-color:#164f3b}#results{overflow-wrap:anywhere}#results p{margin:0;padding:14px 0;border-top:1px solid #ccd3cc}
+</style>
+<header><svg width="30" height="30" viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M16 7Q10 3 2 4V25Q10 24 16 28Q22 24 30 25V4Q22 3 16 7V28"/></svg> Femto</header>
+<h1>Книги для Picco</h1>
+<p>Выберите книги на телефоне или компьютере. Они сохранятся на карте памяти читалки.</p>
+<input hidden id="files" type="file" multiple accept=".epub,.opub,.fb2,.fbz,.zip,.txt">
+<button id="send">Выбрать книги</button>
+<small>FB2, FB2.ZIP, FBZ, EPUB, OPUB и TXT до 128 МиБ каждый</small>
+<p id="status" aria-live="polite">Оставьте Wi-Fi включённым до конца передачи.</p>
+<progress hidden id="bar"></progress>
+<div id="results"></div>
+<script>
+const $=id=>document.getElementById(id),send=$('send'),files=$('files'),bar=$('bar');
+const en=document.documentElement.lang==='en';
+if(en){
+ document.title=document.querySelector('h1').textContent='Send books to Picco';
+ document.querySelector('p').textContent='Choose books on your phone or computer to save them to the reader’s SD card.';
+ send.textContent='Choose books';
+ document.querySelector('small').textContent='FB2, FB2.ZIP, FBZ, EPUB, OPUB and TXT up to 128 MiB each';
+ $('status').textContent='Keep Wi-Fi on until the transfer finishes.';
+}
+send.onclick=()=>files.click();
+function upload(file){
+ if(!file.size||file.size>134217728||!/[.](fb2([.]zip)?|fbz|epub|opub|txt)$/i.test(file.name))return en?'Check file format and size':'Проверьте формат и размер';
+ return new Promise(resolve=>{
+   const x=new XMLHttpRequest();
+   x.open('PUT','/book');
+   x.setRequestHeader('X-Book-Name',encodeURIComponent(file.name));
+   x.upload.onprogress=e=>bar.value=e.loaded/file.size;
+   x.onloadend=()=>resolve(en?
+     ({201:'Saved',400:'Check filename',409:'File already exists',500:'Could not write to SD card'})[x.status]||'Check your connection':
+     ({201:'Сохранено',400:'Проверьте имя файла',409:'Файл уже есть',500:'Ошибка записи на карту'})[x.status]||'Проверьте подключение');
+   x.send(file);
+ });
+}
+files.onchange=async()=>{
+ send.disabled=true; bar.hidden=false;
+ let i=0;
+ for(const file of files.files){
+   $('status').textContent=(en?'Sending ':'Передача ')+(++i)+(en?' of ':' из ')+files.files.length;
+   bar.value=0;
+   const row=document.createElement('p');
+   row.textContent=file.name+' · '+await upload(file);
+   $('results').prepend(row);
+ }
+ bar.hidden=true;files.value='';send.disabled=false;
+ $('status').textContent=en?'Check the results below. Tap Finish on the reader to refresh your library.':'Проверьте результат ниже. Нажмите «Завершить» на читалке, чтобы обновить библиотеку.';
+};
+</script>
+</html>

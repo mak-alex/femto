@@ -89,7 +89,7 @@ pub struct ConnectArgs {
     /// Local tailnet port for reply policy; zero allocates an ephemeral port.
     #[arg(long, default_value_t = 0, requires = "udp_probe_peer")]
     udp_probe_local_port: u16,
-    /// Fetch an OPDS 2 feed through the enrolled tailnet, then disconnect.
+    /// Fetch an OPDS 1.x or 2.0 feed through the enrolled tailnet, then disconnect.
     #[arg(long, requires = "udp_bind", conflicts_with_all = ["udp_probe_peer", "udp_echo_port"], value_parser = catalog_runtime::target)]
     opds_url: Option<String>,
     /// Private JSON Basic credential file scoped to the catalog origin.
@@ -98,13 +98,13 @@ pub struct ConnectArgs {
     /// Permit catalog Basic credentials over HTTP inside the encrypted tailnet.
     #[arg(long, requires = "opds_credentials")]
     opds_allow_http_auth: bool,
-    /// Download a selected direct EPUB into this new file after catalog retrieval.
+    /// Download an EPUB, FB2, FB2.ZIP or TXT into this new file.
     #[arg(long, requires = "opds_url")]
     opds_output: Option<PathBuf>,
     /// One-based publication number, including grouped publications.
     #[arg(long, default_value_t = 1, requires = "opds_output", value_parser = clap::value_parser!(u32).range(1..=256))]
     opds_publication: u32,
-    /// One-based eligible direct EPUB link in the selected publication.
+    /// One-based direct link matching the output format in the selected publication.
     #[arg(long, default_value_t = 1, requires = "opds_output", value_parser = clap::value_parser!(u32).range(1..=1024))]
     opds_acquisition: u32,
     /// Browse catalogs interactively through the enrolled tailnet.

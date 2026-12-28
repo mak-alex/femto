@@ -16,3 +16,10 @@ build-std = ["std", "panic_abort"]
 CARGO_WORKSPACE_DIR = { value = "", relative = true }
 MCU = "esp32s3"
 ESP_IDF_SYS_ROOT_CRATE = "femto-picco"
+# esp-idf-sys 0.38 doesn't watch extra_components. These scoped globs add
+# Cargo rerun-if-changed entries for the CMake file and its C sources.
+# Keep each path nested so the copy never replaces IDF's root CMakeLists.
+ESP_IDF_GLOB_MSC_BASE = { value = "components", relative = true }
+ESP_IDF_GLOB_MSC_COMPONENT = "femto_msc/*"
+ESP_IDF_GLOB_TINYUSB_BASE = { value = "../../vendor/tinyusb", relative = true }
+ESP_IDF_GLOB_TINYUSB_SOURCES = "src/**/*.[ch]"

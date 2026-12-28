@@ -1,6 +1,9 @@
 #[path = "host_http.rs"]
 mod host_http;
-use femto_catalog::http::{Transport, Url};
+use femto_catalog::{
+    BookFormat,
+    http::{Transport, Url},
+};
 pub use host_http::HostTransport;
 use host_http::remaining;
 use std::{
@@ -60,7 +63,7 @@ pub struct DownloadArgs {
     /// One-based publication number: top-level publications, then each group in order.
     #[arg(long, value_parser = clap::value_parser!(u32).range(1..=256))]
     publication: u32,
-    /// One-based direct EPUB link among the selected publication's eligible links.
+    /// One-based direct link matching the output extension within this publication.
     #[arg(long, default_value_t = 1, value_parser = clap::value_parser!(u32).range(1..=1024))]
     acquisition: u32,
     #[arg(long)]
@@ -101,6 +104,7 @@ pub fn download(args: DownloadArgs) -> anyhow::Result<()> {
         &catalog,
         args.publication as usize,
         args.acquisition as usize,
+        destination.format,
     )?;
     let result = destination.receive(&mut transport, source, deadline, cancelled, auth.as_ref())?;
     println!("{}", serde_json::to_string_pretty(&result)?);
@@ -111,6 +115,7 @@ pub(crate) fn acquisition_url(
     catalog: &femto_catalog::Catalog,
     publication: usize,
     acquisition: usize,
+    format: BookFormat,
 ) -> anyhow::Result<&str> {
     use anyhow::Context;
     let publication = publication
@@ -119,33 +124,66 @@ pub(crate) fn acquisition_url(
     let acquisition = acquisition
         .checked_sub(1)
         .context("acquisition number must be positive")?;
-    catalog
+    let book = catalog
         .publications
         .iter()
         .chain(catalog.groups.iter().flat_map(|group| &group.publications))
         .nth(publication)
-        .context("publication number out of range")?
-        .links
-        .iter()
-        .filter_map(|link| link.direct_epub())
-        .nth(acquisition)
-        .context("no direct unrestricted EPUB at the selected acquisition number")
+        .context("publication number out of range")?;
+    matching_link(book, format, acquisition).with_context(|| {
+        format!(
+            "no direct unrestricted {} at the selected acquisition number",
+            format.label()
+        )
+    })
+}
+
+fn matching_link(
+    book: &femto_catalog::Publication,
+    format: BookFormat,
+    index: usize,
+) -> Option<&str> {
+    let find = |wanted| {
+        book.links
+            .iter()
+            .filter_map(|link| link.direct_book())
+            .filter_map(|(kind, url)| (kind == wanted).then_some(url))
+            .nth(index)
+    };
+    // Preserve an explicit CLI filename: validate against its extension.
+    // A feed labelling a ZIP as XML remains available with --output *.fb2.zip.
+    find(format).or_else(|| match format {
+        BookFormat::Fb2Zip => find(BookFormat::Fb2),
+        BookFormat::Fb2 => find(BookFormat::Fb2Zip),
+        _ => None,
+    })
 }
 
 pub(crate) struct AcquisitionFile {
+    pub(crate) format: BookFormat,
     temporary: tempfile::NamedTempFile,
     parent: std::path::PathBuf,
     output: std::path::PathBuf,
 }
 impl AcquisitionFile {
     pub(crate) fn new(output: &std::path::Path) -> anyhow::Result<Self> {
-        anyhow::ensure!(
-            output
-                .extension()
-                .and_then(|e| e.to_str())
-                .is_some_and(|e| e.eq_ignore_ascii_case("epub")),
-            "download destination must have an .epub extension"
-        );
+        let name = output
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or("")
+            .to_ascii_lowercase();
+        let format = [
+            BookFormat::Epub,
+            BookFormat::Fb2,
+            BookFormat::Fb2Zip,
+            BookFormat::Txt,
+        ]
+        .into_iter()
+        .find(|kind| {
+            name.strip_suffix(kind.extension())
+                .is_some_and(|stem| stem.ends_with('.') && stem.len() > 1)
+        })
+        .ok_or_else(|| anyhow::anyhow!("choose a .epub, .fb2, .fb2.zip or .txt destination"))?;
         match std::fs::symlink_metadata(output) {
             Ok(_) => anyhow::bail!("download destination already exists"),
             Err(error) if error.kind() == io::ErrorKind::NotFound => (),
@@ -161,6 +199,7 @@ impl AcquisitionFile {
             .tempfile_in(parent)?;
         Ok(Self {
             temporary,
+            format,
             parent: parent.to_owned(),
             output: output.to_owned(),
         })
@@ -174,10 +213,10 @@ impl AcquisitionFile {
         auth: Option<&femto_catalog::auth::BasicAuth>,
     ) -> anyhow::Result<serde_json::Value> {
         use anyhow::Context;
-        use femto_reader::document::Document;
-        let result = femto_catalog::http::download_epub(
+        let result = femto_catalog::http::download_book(
             transport,
             source,
+            self.format,
             femto_catalog::deadline::Limit::Until(deadline),
             cancelled.clone(),
             auth,
@@ -186,13 +225,12 @@ impl AcquisitionFile {
         self.temporary.as_file_mut().flush()?;
         self.temporary.as_file().sync_all()?;
         remaining(deadline, &cancelled)?;
-        let mut document = Document::open_epub(self.temporary.path())
-            .context("downloaded EPUB validation failed")?;
-        document
-            .chapter(0)
-            .context("downloaded EPUB first chapter is unreadable")?;
-        let metadata = document.metadata.clone();
-        drop(document);
+        let metadata = femto_reader::download::validate_file(
+            self.temporary.reopen()?,
+            self.format.extension(),
+            || remaining(deadline, &cancelled).map(|_| ()),
+        )
+        .with_context(|| format!("downloaded {} validation failed", self.format.label()))?;
         remaining(deadline, &cancelled)?;
         self.temporary
             .persist_noclobber(&self.output)
@@ -202,38 +240,6 @@ impl AcquisitionFile {
             .sync_all()
             .context("book published but directory sync failed")?;
         Ok(serde_json::json!({"path":self.output,"bytes":result.bytes,"metadata":metadata}))
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn credential_files_are_private_bounded_and_do_not_echo_secrets() {
-        use std::os::unix::fs::{PermissionsExt, symlink};
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("credentials.json");
-        std::fs::write(&path, br#"{"username":"reader","password":"secret value"}"#).unwrap();
-        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).unwrap();
-        assert!(credentials(&path, "https://catalog.example/", false).is_ok());
-        assert!(credentials(&path, "http://catalog.example/", false).is_err());
-        assert!(credentials(&path, "http://catalog.example/", true).is_ok());
-        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o640)).unwrap();
-        assert!(credentials(&path, "https://catalog.example/", false).is_err());
-        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).unwrap();
-        let link = dir.path().join("link");
-        symlink(&path, &link).unwrap();
-        assert!(credentials(&link, "https://catalog.example/", false).is_err());
-        assert!(credentials(dir.path(), "https://catalog.example/", false).is_err());
-        std::fs::write(
-            &path,
-            br#"{"username":"reader","password":"secret value","secret value":1}"#,
-        )
-        .unwrap();
-        let error = credentials(&path, "https://catalog.example/", false).unwrap_err();
-        assert!(!error.to_string().contains("secret value"));
-        std::fs::write(&path, vec![b' '; 8193]).unwrap();
-        assert!(credentials(&path, "https://catalog.example/", false).is_err());
     }
 }
 
@@ -359,7 +365,7 @@ pub(crate) fn browse_transport<T: Transport>(
             );
         }
         print!(
-            "Enter catalog number, pN for book details, sN keywords to search, dN filename.epub to download, b for back, r to refresh, q to quit: "
+            "Enter catalog number, pN for book details, sN keywords to search, dN filename.{{epub|fb2|fb2.zip|txt}} to download, b for back, r to refresh, q to quit: "
         );
         io::stdout().flush()?;
         let Some(line) = read_line()? else {
@@ -399,13 +405,16 @@ pub(crate) fn browse_transport<T: Transport>(
                     .publications()
                     .nth(number)
                     .context("publication number out of range")?;
-                let source = publication
-                    .links
-                    .iter()
-                    .find_map(|link| link.direct_epub())
-                    .context("publication has no direct unrestricted EPUB")?;
+                let destination = AcquisitionFile::new(&output)?;
+                let source =
+                    matching_link(publication, destination.format, 0).with_context(|| {
+                        format!(
+                            "publication has no direct unrestricted {}",
+                            destination.format.label()
+                        )
+                    })?;
                 let operation = interrupts.begin();
-                AcquisitionFile::new(&output)?.receive(
+                destination.receive(
                     transport,
                     source,
                     args.deadline(args.download_timeout),
@@ -549,5 +558,37 @@ impl Operation<'_> {
 impl Drop for Operation<'_> {
     fn drop(&mut self) {
         self.0.idle.store(true, Ordering::SeqCst);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn credential_files_are_private_bounded_and_do_not_echo_secrets() {
+        use std::os::unix::fs::{PermissionsExt, symlink};
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("credentials.json");
+        std::fs::write(&path, br#"{"username":"reader","password":"secret value"}"#).unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).unwrap();
+        assert!(credentials(&path, "https://catalog.example/", false).is_ok());
+        assert!(credentials(&path, "http://catalog.example/", false).is_err());
+        assert!(credentials(&path, "http://catalog.example/", true).is_ok());
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o640)).unwrap();
+        assert!(credentials(&path, "https://catalog.example/", false).is_err());
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).unwrap();
+        let link = dir.path().join("link");
+        symlink(&path, &link).unwrap();
+        assert!(credentials(&link, "https://catalog.example/", false).is_err());
+        assert!(credentials(dir.path(), "https://catalog.example/", false).is_err());
+        std::fs::write(
+            &path,
+            br#"{"username":"reader","password":"secret value","secret value":1}"#,
+        )
+        .unwrap();
+        let error = credentials(&path, "https://catalog.example/", false).unwrap_err();
+        assert!(!error.to_string().contains("secret value"));
+        std::fs::write(&path, vec![b' '; 8193]).unwrap();
+        assert!(credentials(&path, "https://catalog.example/", false).is_err());
     }
 }

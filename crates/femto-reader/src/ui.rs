@@ -6,15 +6,30 @@ use crate::{
     },
     state::{Library, LibraryScan},
 };
-use std::{
-    collections::{BTreeSet, HashSet},
-    path::PathBuf,
-};
+use std::{collections::BTreeSet, path::PathBuf};
 use unicode_segmentation::UnicodeSegmentation;
+
+mod bookmarks;
+mod focus;
+mod games;
+mod home;
+mod keyboard;
+mod language;
+mod library_view;
+mod shelves;
+mod typography;
+mod workshop;
+pub use language::Language;
+use shelves::{Group, Kind, Menu};
+#[cfg(test)]
+mod tests;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Panel {
     Root,
+    Games,
+    Workshop,
+    WorkshopText,
     /// Tools for the open book that are used less often than the root rows.
     Book,
     Fonts,
@@ -22,6 +37,8 @@ enum Panel {
     Rotation,
     Catalog,
     CatalogSearch,
+    CatalogUrl,
+    CatalogName,
     /// A list of rows supplied by the device frontend.
     Device,
     /// Editing the text of one device row.
@@ -35,6 +52,7 @@ enum Panel {
     /// Asks which position to keep when two devices have both moved.
     SyncConflict,
     Bookmarks,
+    BookmarkName(crate::layout::Locator),
     Clippings,
     Clipping(usize),
     ClippingDelete,
@@ -48,12 +66,17 @@ enum Panel {
     Typography,
     /// Device preferences and connections.
     Settings,
+    Language,
     Remote,
     Light,
     Power,
     Refresh,
     Library,
     Books,
+    Filter(Kind),
+    Groups(Kind),
+    Members(Kind, usize),
+    EditGenres,
     /// The books, listed to choose one for deletion.
     Delete,
     /// Confirming deletion of the library entry at this index.
@@ -72,6 +95,7 @@ impl Panel {
         Some(match self {
             Self::Root | Self::SyncConflict => return None,
             Self::Book
+            | Self::Games
             | Self::Contents
             | Self::Bookmarks
             | Self::Library
@@ -84,6 +108,7 @@ impl Panel {
                 Self::Book
             }
             Self::Device
+            | Self::Language
             | Self::Tailnet
             | Self::Update
             | Self::Power
@@ -91,14 +116,19 @@ impl Panel {
             | Self::Refresh
             | Self::DictionaryChooser
             | Self::Remote => Self::Settings,
+            Self::Workshop => Self::Games,
+            Self::WorkshopText => Self::Workshop,
             Self::DeviceText(_) => Self::Device,
+            Self::BookmarkName(_) => Self::Bookmarks,
             Self::Fonts => Self::Typography,
             Self::Gestures => Self::Settings,
-            Self::CatalogSearch => Self::Catalog,
+            Self::CatalogSearch | Self::CatalogUrl | Self::CatalogName => Self::Catalog,
             Self::Books | Self::Recent | Self::Folders | Self::Search | Self::Errors => {
                 Self::Library
             }
-            Self::Delete => Self::Library,
+            Self::Groups(_) | Self::Delete | Self::EditGenres => Self::Library,
+            Self::Filter(_) => Self::Books,
+            Self::Members(kind, _) => Self::Groups(kind),
             Self::DeleteConfirm(_) => Self::Delete,
             Self::Results => Self::Search,
             Self::Folder(_) => Self::Folders,
@@ -114,12 +144,13 @@ impl Panel {
 }
 #[derive(Clone, Copy)]
 enum Command {
+    Game(games::Action),
+    Workshop(usize),
     Kosync(KosyncEvent),
     Catalog(CatalogEvent),
     DeviceOpen,
     DeviceRow(usize),
-    /// Switch the keyboard between lower case, upper case and symbols.
-    Layer,
+    Key(keyboard::Action),
     Tailnet(TailnetEvent),
     Sleep,
     Update,
@@ -128,10 +159,17 @@ enum Command {
     CycleGesture(Gesture),
     Rotation(crate::state::Rotation),
     IdleSleep(crate::state::IdleSleep),
+    Language(Language),
     FullRefresh(u8),
     Resume,
+    Home,
+    ApplyFilter(usize),
     Rescan,
+    VerifyBooks,
+    ExportInpx,
     Noop,
+    NameBookmark,
+    FocusReading,
     ClipPage,
     DeleteClipping(usize),
     ToggleHighlight(usize),
@@ -322,15 +360,21 @@ impl Setting {
         }
         layout
     }
-    fn label(self, state: &crate::state::ReaderState) -> String {
-        match self {
-            Self::Brightness => format!("Brightness {}", state.frontlight.brightness),
-            Self::Warmth => format!("Warmth {}", state.frontlight.warmth),
-            Self::TextSize => format!("Text size {:.0}", state.layout.font_size),
-            Self::LineSpacing => format!("Line spacing {:.2}", state.layout.line_height),
-            Self::Margin => format!("Margins {}", state.layout.margin),
-            Self::Stroke => format!("Stroke weight +{:.1}", state.text_raster.stroke),
-            Self::Coverage => format!("Edge darkness {}", self.position(state)),
+    fn label(self, state: &crate::state::ReaderState, language: Language) -> String {
+        let labels = language.labels();
+        let text = match self {
+            Self::Brightness => format!("{} {}", labels.brightness, state.frontlight.brightness),
+            Self::Warmth => format!("{} {}", labels.warmth, state.frontlight.warmth),
+            Self::TextSize => format!("{} {:.0}", labels.text_size, state.layout.font_size),
+            Self::LineSpacing => format!("{} {:.2}", labels.line_spacing, state.layout.line_height),
+            Self::Margin => format!("{} {}", labels.margins, state.layout.margin),
+            Self::Stroke => format!("{} +{:.1}", labels.stroke, state.text_raster.stroke),
+            Self::Coverage => format!("{} {}", labels.coverage, self.position(state)),
+        };
+        if language == Language::Russian && matches!(self, Self::LineSpacing | Self::Stroke) {
+            text.replace('.', ",")
+        } else {
+            text
         }
     }
 }
@@ -361,18 +405,13 @@ pub enum DeviceRowKind {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum DeviceEvent {
     Open,
+    /// Show the separate workshop hotspot confirmation page.
+    Workshop,
     Back,
     Activate(usize),
     /// The text entered for a [`DeviceRowKind::Text`] row.
     Text(usize, String),
 }
-
-const KEY_LAYERS: [&str; 3] = [
-    "abcdefghijklmnopqrstuvwxyz0123456789",
-    "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789",
-    ".,-_@:/?!#$%&*+=()'\";<>[]{}\\|~^`äöüé",
-];
-const LAYER_LABELS: [&str; 3] = ["ABC", "#+=", "abc"];
 
 /// What a menu row shows beside its label.
 enum Control {
@@ -408,8 +447,29 @@ pub enum UpdateStep {
 pub enum CatalogEvent {
     Open,
     Search,
+    AddSource,
+    SetName,
     Activate(usize),
     Back,
+}
+
+/// Explicit row semantics. Catalog labels and book titles are untrusted.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum CatalogIcon {
+    Source,
+    Add,
+    Manage,
+    Search,
+    Follow,
+    Publication,
+    Download,
+    Back,
+    #[default]
+    Info,
+    Wifi,
+    Delete,
+    Edit,
+    Open,
 }
 
 fn rows_clean(text: &str) -> String {
@@ -438,8 +498,36 @@ pub enum TailnetEvent {
     Renew,
 }
 
+/// Navigation only. The library owns all large lists and invalidates this
+/// return point when they are rebuilt.
+struct BookOrigin {
+    panel: Panel,
+    selected: usize,
+    remembered: Vec<(Panel, usize)>,
+    from_home: Option<Panel>,
+    library_from_settings: bool,
+    reading_tools: bool,
+}
+
+enum OpenRequest {
+    Download(PathBuf),
+    Started(Box<BookOpening>),
+}
+
+#[derive(Default, PartialEq, Eq)]
+enum ScanMode {
+    #[default]
+    Manual,
+    Home,
+    Download,
+}
+
 #[derive(Default)]
 pub struct ReaderUi {
+    language: Language,
+    games_root: Option<PathBuf>,
+    games: Option<Box<games::Games>>,
+    workshop: Option<Box<workshop::Studio>>,
     word_origin: Option<(
         String,
         crate::layout::Locator,
@@ -463,10 +551,16 @@ pub struct ReaderUi {
     preview_return: Option<Panel>,
     reflow: Option<Reflowing>,
     reflow_return: Option<Panel>,
-    opening: Option<BookOpening>,
+    opening: Option<OpenRequest>,
+    book_origin: Option<BookOrigin>,
     panel: Option<Panel>,
     /// The row last activated in each panel, restored when Back returns there.
     remembered: Vec<(Panel, usize)>,
+    /// A library panel reached directly from Home.
+    from_home: Option<Panel>,
+    library_from_settings: bool,
+    /// Root keeps the reading toolbar as the parent of its controls.
+    reading_tools: bool,
     rotation_available: bool,
     rotation_request: Option<crate::state::Rotation>,
     tailnet_available: bool,
@@ -476,14 +570,20 @@ pub struct ReaderUi {
     catalog_event: Option<CatalogEvent>,
     catalog_title: String,
     catalog_rows: Vec<String>,
+    catalog_icons: Vec<CatalogIcon>,
     catalog_query: String,
     catalog_busy: bool,
     device_available: bool,
+    device_from_workshop: bool,
     device_event: Option<DeviceEvent>,
     device_title: String,
     device_rows: Vec<DeviceRow>,
     device_text: String,
-    keyboard_layer: usize,
+    keyboard: keyboard::State,
+    bookmark_name: String,
+    bookmark_owner: String,
+    from_marks: bool,
+    focus_line: Option<usize>,
     kosync_available: bool,
     kosync_event: Option<KosyncEvent>,
     kosync_status: String,
@@ -496,7 +596,10 @@ pub struct ReaderUi {
     device_status: Option<String>,
     battery: Option<u8>,
     library: Library,
+    book_list: shelves::BookList,
     folders: Vec<PathBuf>,
+    groups: Vec<Group>,
+    results: Vec<usize>,
     light_request: bool,
     sleep_available: bool,
     sleep_request: bool,
@@ -513,9 +616,35 @@ pub struct ReaderUi {
     query: String,
     scan_root: Option<(PathBuf, usize)>,
     scan: Option<LibraryScan>,
+    scan_started: Option<std::time::Instant>,
+    scan_mode: ScanMode,
+    last_scan: (usize, std::time::Duration),
 }
 
 impl ReaderUi {
+    pub fn language(&self) -> Language {
+        self.language
+    }
+
+    /// Choose the menu language and the initial on-screen keyboard layout.
+    pub fn set_language(&mut self, language: Language) {
+        if self.language != language {
+            self.book_origin = None;
+        }
+        self.language = language;
+        if let Some(panel @ (Panel::Groups(_) | Panel::Members(_, _) | Panel::Filter(_))) =
+            self.panel
+        {
+            self.panel = panel
+                .parent()
+                .filter(|p| matches!(p, Panel::Groups(_)))
+                .or(Some(panel));
+            self.prepare_shelf(panel);
+            self.selected = 0;
+        }
+        self.keyboard = keyboard::State::new(self.language);
+    }
+
     pub fn set_kosync_available(&mut self, available: bool) {
         self.kosync_available = available;
     }
@@ -627,15 +756,16 @@ impl ReaderUi {
         };
         let result = (|| -> Result<bool> {
             if !self.word_context_matches(reader) {
-                return Err(crate::Error::Document("word selection expired".into()));
+                return Err(crate::Error::Document(
+                    self.language.labels().expired_selection.into(),
+                ));
             }
             if !dictionary.prepare_step()? {
                 return Ok(false);
             }
-            let pending = self
-                .word_pending
-                .as_ref()
-                .ok_or_else(|| crate::Error::Document("word selection expired".into()))?;
+            let pending = self.word_pending.as_ref().ok_or_else(|| {
+                crate::Error::Document(self.language.labels().expired_selection.into())
+            })?;
             pending.validate_document(&mut reader.document)?;
             let definitions = dictionary.lookup(&pending.text)?;
             let mut bytes = 0usize;
@@ -651,7 +781,7 @@ impl ReaderUi {
                 rows.extend(excerpt_rows(&definition.text));
             }
             if rows.len() == 1 {
-                rows.push("No definition found".into());
+                rows.push(self.language.labels().no_definition.into());
             }
             self.dictionary_rows = rows;
             Ok(true)
@@ -670,7 +800,7 @@ impl ReaderUi {
             Err(error) => {
                 self.panel = Some(Panel::WordPreview);
                 self.selected = 0;
-                self.show_error(error.to_string());
+                self.show_error(self.language.error(error));
                 Effect::Redraw
             }
         }
@@ -709,7 +839,7 @@ impl ReaderUi {
                     return Err(error);
                 }
                 self.open();
-                self.show_error(error.to_string());
+                self.show_error(self.language.error(error));
                 Ok(Effect::Redraw)
             }
         }
@@ -735,7 +865,7 @@ impl ReaderUi {
             self.preview = None;
             self.preview_return = None;
             self.panel = Some(Panel::Root);
-            self.show_error("Link preview is stale".into());
+            self.show_error(self.language.labels().stale_preview.into());
         }
         Effect::Redraw
     }
@@ -762,7 +892,7 @@ impl ReaderUi {
                         if self.panel.is_none() {
                             self.panel = Some(Panel::Root);
                         }
-                        self.show_error(error.to_string());
+                        self.show_error(self.language.error(error));
                     }
                 }
                 Effect::Redraw
@@ -814,12 +944,43 @@ impl ReaderUi {
         self.catalog_event.take()
     }
     pub fn is_catalog_open(&self) -> bool {
-        matches!(self.panel, Some(Panel::Catalog | Panel::CatalogSearch))
+        matches!(
+            self.panel,
+            Some(Panel::Catalog | Panel::CatalogSearch | Panel::CatalogUrl | Panel::CatalogName)
+        )
+    }
+    /// Return from Wi-Fi setup without a second catalog request.
+    pub fn return_to_catalog(&mut self) {
+        self.device_text.clear();
+        self.device_rows.clear();
+        self.panel = Some(Panel::Catalog);
+        self.error = None;
+        self.selected = 0;
+    }
+    pub fn open_catalog_name(&mut self, initial: &str) {
+        self.open_catalog_search();
+        self.panel = Some(Panel::CatalogName);
+        for c in initial.chars() {
+            if self.type_char(c) == Effect::Unchanged {
+                break;
+            }
+        }
+    }
+    pub fn open_catalog_url(&mut self, initial_url: &str) {
+        self.open_catalog_search();
+        self.panel = Some(Panel::CatalogUrl);
+        self.keyboard = keyboard::State::new(Language::English);
+        for c in initial_url.chars() {
+            if self.type_char(c) == Effect::Unchanged {
+                break;
+            }
+        }
     }
     pub fn open_catalog_search(&mut self) {
         self.preview = None;
         self.panel = Some(Panel::CatalogSearch);
         self.catalog_query.clear();
+        self.keyboard = keyboard::State::new(self.language);
         self.selected = 0;
         self.error = None;
     }
@@ -846,14 +1007,28 @@ impl ReaderUi {
                 .collect::<String>()
         };
         let title = clean(title);
+        if !self.is_device_open() {
+            self.device_from_workshop = self.panel == Some(Panel::Workshop);
+        }
         if !matches!(self.panel, Some(Panel::Device)) || self.device_title != title {
-            self.selected = 0;
+            // Focus the first action after passive instructions. Keep
+            // longer views on page one even in landscape.
+            self.selected = rows
+                .iter()
+                .take(4)
+                .position(|row| !matches!(row.kind, DeviceRowKind::Info))
+                .unwrap_or(0);
         }
         self.device_title = title;
         self.device_rows = rows
             .into_iter()
             .map(|row| DeviceRow {
-                label: clean(&row.label),
+                label: match row.label.split_once('\n') {
+                    Some((name, caption)) if matches!(row.kind, DeviceRowKind::Submenu) => {
+                        format!("{}\n{}", clean(name), clean(caption))
+                    }
+                    _ => clean(&row.label),
+                },
                 kind: row.kind,
             })
             .collect();
@@ -866,6 +1041,13 @@ impl ReaderUi {
         if self.is_device_open() {
             self.device_rows.clear();
             self.device_text.clear();
+            if std::mem::take(&mut self.device_from_workshop) {
+                // A browser session may have added new campaigns to the shelf.
+                self.workshop = None;
+                self.enter_workshop();
+                self.selected = usize::from(self.device_available);
+                return;
+            }
             self.panel = Some(Panel::Device);
             self.leave();
         }
@@ -891,12 +1073,31 @@ impl ReaderUi {
     }
     /// Shows the current panel's parent with the row that led here selected.
     fn leave(&mut self) {
+        if matches!(self.panel, Some(Panel::Filter(_))) {
+            self.book_list.dismiss_filter();
+        }
         if std::mem::take(&mut self.shortcut) {
             self.panel = None;
             self.error = None;
             return;
         }
-        self.panel = self.panel.and_then(Panel::parent);
+        self.panel = if self.panel == Some(Panel::Clippings) && std::mem::take(&mut self.from_marks)
+        {
+            Some(Panel::Bookmarks)
+        } else if self.from_home.is_some() && self.panel == self.from_home {
+            self.from_home = None;
+            Some(Panel::Root)
+        } else if self.panel == Some(Panel::Library)
+            && std::mem::take(&mut self.library_from_settings)
+        {
+            Some(Panel::Settings)
+        } else if self.panel == Some(Panel::Search)
+            && std::mem::take(&mut self.book_list.search_from_list)
+        {
+            Some(Panel::Books)
+        } else {
+            self.panel.and_then(Panel::parent)
+        };
         self.selected = self
             .remembered
             .iter()
@@ -913,16 +1114,47 @@ impl ReaderUi {
         if self.panel.is_none() {
             self.open();
         }
-        let entries = self.entries(reader);
-        let Some(index) = entries.iter().position(|(text, _)| text.starts_with(label)) else {
+        if self.panel == Some(Panel::Books) {
+            if let Some(kind) = [Kind::Series, Kind::Genres]
+                .into_iter()
+                .find(|kind| kind.filter_title(self.language) == label)
+            {
+                return self.book_header(reader, shelves::Header::Filter(kind));
+            }
+            if let Some(tab) = self
+                .book_list
+                .tabs()
+                .iter()
+                .copied()
+                .find(|tab| tab.label(self.language) == label)
+            {
+                return self.book_header(reader, shelves::Header::Sort(tab));
+            }
+            if label == self.language.labels().search {
+                return self.book_header(reader, shelves::Header::Search);
+            }
+        }
+        let entries = self.rows(reader);
+        let found = (0..entries.len()).find_map(|i| {
+            let (text, command) = entries.get(i)?;
+            text.starts_with(label).then_some((i, command))
+        });
+        // The USB console historically addressed both sets of commands by
+        // label from the same root. Keep those routes when the UI is split.
+        let Some((index, command)) = found.or_else(|| self.other_root_command(reader, label))
+        else {
             return Err(crate::Error::Document(format!("no menu entry {label:?}")));
         };
         self.selected = index;
-        self.activate(reader, entries[index].1)
+        self.activate(reader, command)
     }
     /// Bytes the field being edited accepts.
     fn text_limit(&self) -> usize {
         match self.panel {
+            Some(Panel::CatalogUrl) => 4096,
+            Some(Panel::CatalogName) => 96,
+            Some(Panel::WorkshopText) => 2048,
+            Some(Panel::EditGenres) => 3072,
             Some(Panel::DeviceText(index)) => match self.device_rows.get(index) {
                 Some(DeviceRow {
                     kind: DeviceRowKind::Text { limit, .. },
@@ -935,7 +1167,12 @@ impl ReaderUi {
     }
     fn edit_query(&mut self) -> &mut String {
         match self.panel {
-            Some(Panel::CatalogSearch) => &mut self.catalog_query,
+            Some(Panel::WorkshopText) => &mut self.workshop.as_mut().unwrap().text,
+            Some(Panel::EditGenres) => &mut self.book_list.genre_editor.as_mut().unwrap().text,
+            Some(Panel::BookmarkName(_)) => &mut self.bookmark_name,
+            Some(Panel::CatalogSearch | Panel::CatalogUrl | Panel::CatalogName) => {
+                &mut self.catalog_query
+            }
             Some(Panel::DeviceText(_)) => &mut self.device_text,
             _ => &mut self.query,
         }
@@ -958,8 +1195,27 @@ impl ReaderUi {
         if rows.len() > 2048 {
             return Err(crate::Error::Limit("catalog menu rows"));
         }
-        self.catalog_rows = rows.iter().map(|row| rows_clean(row)).collect();
+        // One optional line break separates a book/source from its byline.
+        // Keep the same per-row bound even if the server sent more lines.
+        self.catalog_icons.clear();
+        self.catalog_rows = rows
+            .iter()
+            .map(|row| {
+                let mut split = false;
+                row.chars()
+                    .filter(|&c| {
+                        !c.is_control() || (c == '\n' && !std::mem::replace(&mut split, true))
+                    })
+                    .take(256)
+                    .collect()
+            })
+            .collect();
         Ok(())
+    }
+    pub fn set_catalog_icons(&mut self, icons: impl IntoIterator<Item = CatalogIcon>) {
+        self.catalog_icons.clear();
+        self.catalog_icons
+            .extend(icons.into_iter().take(self.catalog_rows.len()));
     }
     /// The selected row of the catalog list, while that list is showing.
     pub fn catalog_position(&self) -> Option<usize> {
@@ -979,7 +1235,7 @@ impl ReaderUi {
     /// Entries on one page of a menu.
     pub fn menu_items(&self, reader: &Reader) -> usize {
         crate::menu::Geometry::new(reader.state.layout.width, reader.state.layout.height)
-            .map_or(1, |geometry| geometry.items)
+            .map_or(1, |grid| self.list_items(&grid))
     }
 
     /// Offers the e-paper full-refresh interval.
@@ -1016,16 +1272,27 @@ impl ReaderUi {
         if self.is_busy() {
             return Ok(Effect::Unchanged);
         }
+        if self.panel == Some(Panel::Games) {
+            return self.game_swipe(reader, next);
+        }
+        if self.panel == Some(Panel::Workshop) {
+            return Ok(self.workshop_swipe(reader, next));
+        }
         if matches!(
             self.panel,
             None | Some(Panel::SelectWord | Panel::LinkPreview)
         ) || self.is_editing()
+            || self.home_active(reader)
         {
             return self.turn(reader, next);
         }
-        let items =
-            crate::menu::Geometry::new(reader.state.layout.width, reader.state.layout.height)?
-                .items;
+        if let Some(info) = &mut self.book_list.details {
+            return Ok(info.turn(next));
+        }
+        let items = self.list_items(&crate::menu::Geometry::new(
+            reader.state.layout.width,
+            reader.state.layout.height,
+        )?);
         let (entries, selected) = self.menu(reader);
         let page = selected / items;
         let last = entries.len().saturating_sub(1) / items;
@@ -1037,6 +1304,7 @@ impl ReaderUi {
         if target == page {
             return Ok(Effect::Unchanged);
         }
+        self.book_list.focus = None;
         self.selected = target * items;
         Ok(Effect::Redraw)
     }
@@ -1052,47 +1320,61 @@ impl ReaderUi {
         if !anywhere && (self.is_busy() || self.panel.is_some()) {
             return Ok(Effect::Unchanged);
         }
-        let light = &mut reader.state.frontlight;
-        let (level, limit, up) = match action {
-            Nothing => return Ok(Effect::Unchanged),
+        match action {
+            Nothing => Ok(Effect::Unchanged),
             Invert => {
                 reader.state.inverted = !reader.state.inverted;
-                return Ok(Effect::Redraw);
+                Ok(Effect::Redraw)
             }
             Light => {
-                light.toggle();
-                self.light_request = true;
-                // Only the light's own controls show its level.
-                return Ok(if self.panel == Some(Panel::Light) {
-                    Effect::Redraw
-                } else {
-                    Effect::Unchanged
-                });
+                reader.state.frontlight.toggle();
+                Ok(self.request_light())
             }
-            Brighter => (&mut light.brightness, 10, true),
-            Dimmer => (&mut light.brightness, 10, false),
-            Warmer => (&mut light.warmth, 9, true),
-            Cooler => (&mut light.warmth, 9, false),
+            Brighter => self.adjust_brightness(reader, 1),
+            Dimmer => self.adjust_brightness(reader, -1),
+            Warmer => self.adjust_warmth(reader, 1),
+            Cooler => self.adjust_warmth(reader, -1),
             Frontlight => {
                 self.open();
                 self.panel = Some(Panel::Light);
                 self.shortcut = true;
-                return Ok(Effect::Redraw);
+                Ok(Effect::Redraw)
             }
-            Bookmark => return self.navigate(reader, Action::ToggleBookmark),
-            Menu => {
-                self.open();
-                return Ok(Effect::Redraw);
-            }
-        };
-        let next = if up {
-            (*level + 1).min(limit)
+            Bookmark => self.navigate(reader, Action::ToggleBookmark),
+            Menu => self.select(reader),
+        }
+    }
+
+    /// The right edge controls brightness independently of page gestures.
+    pub fn adjust_brightness(&mut self, reader: &mut Reader, steps: i8) -> Result<Effect> {
+        let light = &mut reader.state.frontlight;
+        let next = light.brightness.saturating_add_signed(steps).min(10);
+        if self.is_busy() || light.brightness == next {
+            return Ok(Effect::Unchanged);
+        }
+        light.set_brightness(next);
+        Ok(self.request_light())
+    }
+
+    /// The left edge adjusts warmth even when the light is switched off.
+    pub fn adjust_warmth(&mut self, reader: &mut Reader, steps: i8) -> Result<Effect> {
+        let light = &mut reader.state.frontlight;
+        let next = light.warmth.saturating_add_signed(steps).min(9);
+        if self.is_busy() || light.warmth == next {
+            return Ok(Effect::Unchanged);
+        }
+        light.warmth = next;
+        Ok(self.request_light())
+    }
+
+    /// Only the light panel displays the levels and needs a refresh.
+    fn request_light(&mut self) -> Effect {
+        self.light_request = true;
+        if self.panel == Some(Panel::Light) {
+            Effect::Redraw
         } else {
-            level.saturating_sub(1)
-        };
-        self.light_request |= next != *level;
-        *level = next;
-        Ok(Effect::Unchanged)
+            Effect::Unchanged
+        }
     }
     /// The image left on an e-paper panel while the device sleeps.
     /// The page shown while asleep: the book's cover, or its title, author
@@ -1107,12 +1389,12 @@ impl ReaderUi {
         let mut lines = wrap(&metadata.title, 3);
         lines.extend(wrap(&metadata.author, 2));
         if let Some(percent) = reader.book_progress_percent() {
-            lines.push(format!("~{percent}% read"));
+            lines.push(match self.language {
+                Language::English => format!("~{percent}% read"),
+                Language::Russian => format!("Прочитано ~{percent}%"),
+            });
         }
-        lines.extend([
-            String::new(),
-            "Sleeping. Hold the power button to wake.".into(),
-        ]);
+        lines.extend([String::new(), self.language.labels().wake.into()]);
         if lines.len() < 8 {
             lines.insert(0, String::new());
         }
@@ -1250,7 +1532,7 @@ impl ReaderUi {
         if !(1..=4096).contains(&limit) {
             return Err(crate::Error::Limit("library limit"));
         }
-        if self.is_scanning() {
+        if self.is_scanning() || self.panel == Some(Panel::EditGenres) {
             self.scan = None;
             self.open_library();
         }
@@ -1258,12 +1540,35 @@ impl ReaderUi {
         Ok(())
     }
     pub fn rescan_library(&mut self) -> Result<Effect> {
+        self.start_scan(false)
+    }
+    /// Refresh the library after an acquisition without losing the result
+    /// panel, which offers to open this book or keep browsing the catalog.
+    pub fn rescan_after_download(&mut self) -> Result<Effect> {
+        // A second completed download can arrive after the directory iterator
+        // has passed its entry. A fresh pass sees both files. Release the old
+        // directory handles and metadata before allocating the next cache.
+        if self.scan_mode == ScanMode::Download {
+            self.scan = None;
+        }
+        let effect = self.start_scan(false)?;
+        self.scan_mode = ScanMode::Download;
+        Ok(effect)
+    }
+    fn start_scan(&mut self, verify: bool) -> Result<Effect> {
         let (root, limit) = self
             .scan_root
             .as_ref()
-            .ok_or_else(|| crate::Error::Document("No library folder configured".into()))?;
-        let scan = LibraryScan::cached(root, *limit)?;
+            .ok_or_else(|| crate::Error::Document(self.language.labels().no_library.into()))?;
+        let started = std::time::Instant::now();
+        let scan = if verify {
+            LibraryScan::cached(root, *limit)?
+        } else {
+            LibraryScan::refresh(root, *limit)?
+        };
         self.scan = Some(scan);
+        self.scan_started = Some(started);
+        self.scan_mode = ScanMode::Manual;
         self.error = None;
         Ok(Effect::Unchanged)
     }
@@ -1281,6 +1586,7 @@ impl ReaderUi {
             return Ok(Effect::Unchanged);
         }
         let reflow = reader.begin_rotation(rotation)?;
+        self.book_list.details = None;
         Ok(self.start_reflow(reflow))
     }
     pub fn resize(&mut self, reader: &Reader, delta: f32) -> Result<Effect> {
@@ -1344,7 +1650,7 @@ impl ReaderUi {
                     if self.panel.is_none() {
                         self.panel = Some(Panel::Typography);
                     }
-                    self.show_error(error.to_string());
+                    self.show_error(self.language.error(error));
                 }
                 Effect::Redraw
             }
@@ -1353,54 +1659,128 @@ impl ReaderUi {
     pub fn is_opening(&self) -> bool {
         self.opening.is_some()
     }
+    /// The catalog frontend hands the file to the regular cancellable book
+    /// worker. The UI event itself does no filesystem access or parsing.
+    pub fn open_download(&mut self, path: PathBuf) -> Result<()> {
+        if self.panel != Some(Panel::Catalog) || self.is_busy() {
+            return Err(crate::Error::Document(
+                self.language.labels().entry_unavailable.into(),
+            ));
+        }
+        self.error = None;
+        self.opening = Some(OpenRequest::Download(path));
+        Ok(())
+    }
+    fn begin_file(&self, reader: &Reader, path: &std::path::Path) -> Result<BookOpening> {
+        match &self.scan_root {
+            // The new file has no cached identity yet. Keep a single writer
+            // to the library cache and give the foreground open priority.
+            _ if self.refreshing_downloads() => reader.begin_open_file(path),
+            Some((root, limit)) => reader.begin_open_cached_file(path, root, *limit),
+            None => reader.begin_open_file(path),
+        }
+    }
+    /// Lets an e-paper frontend show the wait message before a long first poll.
+    pub fn opening_path(&self) -> Option<&std::path::Path> {
+        match self.opening.as_ref()? {
+            OpenRequest::Download(path) => Some(path),
+            OpenRequest::Started(job) => job.path(),
+        }
+    }
+    fn opening_failed(&mut self, error: crate::Error) -> Effect {
+        if !self.is_catalog_open() {
+            self.open_library();
+        }
+        self.show_error(self.language.error(error));
+        Effect::Redraw
+    }
     pub fn poll_open(&mut self, reader: &mut Reader) -> Effect {
-        let Some(mut opening) = self.opening.take() else {
-            return Effect::Unchanged;
+        let mut opening = match self.opening.take() {
+            None => return Effect::Unchanged,
+            Some(OpenRequest::Started(job)) => job,
+            Some(OpenRequest::Download(path)) => match self.begin_file(reader, &path) {
+                Ok(job) => Box::new(job),
+                Err(error) => return self.opening_failed(error),
+            },
         };
         let result = reader.step_open_for(&mut opening, std::time::Duration::from_millis(5));
         match result {
             Ok(false) => {
-                self.opening = Some(opening);
+                self.opening = Some(OpenRequest::Started(opening));
                 Effect::Unchanged
             }
-            Ok(true) => match reader.finish_open(opening) {
+            Ok(true) => match reader.finish_open(*opening) {
                 Ok(()) => {
-                    self.panel = None;
+                    self.enter_book();
                     self.error = None;
                     Effect::Redraw
                 }
-                Err(error) => {
-                    self.open_library();
-                    self.show_error(error.to_string());
-                    Effect::Redraw
-                }
+                Err(error) => self.opening_failed(error),
             },
-            Err(error) => {
-                self.open_library();
-                self.show_error(error.to_string());
-                Effect::Redraw
-            }
+            Err(error) => self.opening_failed(error),
         }
     }
     pub fn is_scanning(&self) -> bool {
         self.scan.is_some()
     }
+    pub fn scanning_books(&self) -> Option<usize> {
+        self.scan.as_ref().map(LibraryScan::scanned_books)
+    }
+    /// Current count, books reused and wall time for the last completed scan.
+    pub fn scan_stats(&self) -> (usize, usize, std::time::Duration) {
+        (
+            self.library.entries.len(),
+            self.last_scan.0,
+            self.last_scan.1,
+        )
+    }
+    fn refreshing_downloads(&self) -> bool {
+        self.scan_mode == ScanMode::Download && self.is_scanning()
+    }
+
     pub fn poll_scan(&mut self) -> Effect {
+        // The device polls here before servicing the book. Let opening and
+        // page turns use the card without another slice of directory I/O.
+        let download = self.refreshing_downloads();
+        if download && (self.is_opening() || self.is_navigating() || self.is_reflowing()) {
+            return Effect::Unchanged;
+        }
         let Some(scan) = &mut self.scan else {
             return Effect::Unchanged;
         };
         match scan.step_for(std::time::Duration::from_millis(5)) {
             Ok(None) => Effect::Unchanged,
             Ok(Some(library)) => {
+                let hits = scan.cache_hits();
                 self.scan = None;
-                self.set_library(library);
-                self.open_library();
+                // A downloaded book returns to an independent OPDS panel.
+                // Local shelf indices, by contrast, expire on replacement.
+                let selected = self.selected;
+                let origin = self
+                    .book_origin
+                    .take()
+                    .filter(|o| o.panel == Panel::Catalog);
+                self.replace_scanned_library(library);
+                self.book_origin = origin;
+                if let Some(start) = self.scan_started.take() {
+                    self.last_scan = (hits, start.elapsed());
+                }
+                if download {
+                    self.selected = selected;
+                    if self.panel.is_none() || self.is_catalog_open() || self.is_device_open() {
+                        return Effect::Unchanged;
+                    }
+                } else if self.scan_mode == ScanMode::Manual {
+                    self.open_library();
+                }
                 Effect::Redraw
             }
             Err(error) => {
                 self.scan = None;
-                self.open_library();
-                self.show_error(error.to_string());
+                if self.scan_mode == ScanMode::Manual {
+                    self.open_library();
+                }
+                self.show_error(self.language.error(error));
                 Effect::Redraw
             }
         }
@@ -1408,12 +1788,26 @@ impl ReaderUi {
     pub fn is_editing(&self) -> bool {
         matches!(
             self.panel,
-            Some(Panel::Search | Panel::CatalogSearch | Panel::DeviceText(_))
+            Some(
+                Panel::Search
+                    | Panel::EditGenres
+                    | Panel::WorkshopText
+                    | Panel::CatalogSearch
+                    | Panel::CatalogUrl
+                    | Panel::CatalogName
+                    | Panel::DeviceText(_)
+                    | Panel::BookmarkName(_)
+            )
         )
     }
     pub fn query(&self) -> &str {
         match self.panel {
-            Some(Panel::CatalogSearch) => &self.catalog_query,
+            Some(Panel::WorkshopText) => &self.workshop.as_ref().unwrap().text,
+            Some(Panel::EditGenres) => &self.book_list.genre_editor.as_ref().unwrap().text,
+            Some(Panel::BookmarkName(_)) => &self.bookmark_name,
+            Some(Panel::CatalogSearch | Panel::CatalogUrl | Panel::CatalogName) => {
+                &self.catalog_query
+            }
             Some(Panel::DeviceText(_)) => &self.device_text,
             _ => &self.query,
         }
@@ -1425,13 +1819,24 @@ impl ReaderUi {
         {
             return Effect::Unchanged;
         }
-        self.edit_query().push(character);
+        if self.panel == Some(Panel::WorkshopText) {
+            self.workshop.as_mut().unwrap().insert_char(character);
+        } else {
+            self.edit_query().push(character);
+        }
         self.error = None;
         Effect::Redraw
     }
     pub fn delete_char(&mut self) -> Effect {
         if !self.is_editing() {
             return Effect::Unchanged;
+        }
+        if self.panel == Some(Panel::WorkshopText) {
+            if !self.workshop.as_mut().unwrap().erase_char() {
+                return Effect::Unchanged;
+            }
+            self.error = None;
+            return Effect::Redraw;
         }
         let Some((offset, _)) = self.query().grapheme_indices(true).next_back() else {
             return Effect::Unchanged;
@@ -1441,11 +1846,20 @@ impl ReaderUi {
         Effect::Redraw
     }
     pub fn submit_search(&mut self) -> Effect {
-        if !self.is_editing() {
+        if self.panel == Some(Panel::WorkshopText) {
+            return self.submit_workshop();
+        }
+        if !self.is_editing()
+            || matches!(self.panel, Some(Panel::BookmarkName(_) | Panel::EditGenres))
+        {
             return Effect::Unchanged;
         }
-        if matches!(self.panel, Some(Panel::CatalogSearch)) {
-            self.catalog_event = Some(CatalogEvent::Search);
+        if self.is_catalog_open() {
+            self.catalog_event = Some(match self.panel {
+                Some(Panel::CatalogUrl) => CatalogEvent::AddSource,
+                Some(Panel::CatalogName) => CatalogEvent::SetName,
+                _ => CatalogEvent::Search,
+            });
             return Effect::Redraw;
         }
         if let Some(Panel::DeviceText(index)) = self.panel {
@@ -1457,6 +1871,7 @@ impl ReaderUi {
             self.selected = index;
             return Effect::Redraw;
         }
+        self.prepare_shelf(Panel::Results);
         self.panel = Some(Panel::Results);
         self.selected = 0;
         self.error = None;
@@ -1473,10 +1888,26 @@ impl ReaderUi {
         self.error = Some(error);
     }
     pub fn set_library(&mut self, library: Library) {
+        self.book_origin = None;
+        if self.panel == Some(Panel::EditGenres) {
+            self.open_library();
+        }
         self.scan = None;
         self.library = library;
+        self.book_list = shelves::BookList::default();
+        self.groups = Vec::new();
+        self.results = Vec::new();
+        if let Some(panel) = self.panel {
+            self.prepare_shelf(panel);
+        }
         self.list_folders();
         self.selected = 0;
+    }
+    fn replace_scanned_library(&mut self, library: Library) {
+        let previous = std::mem::take(&mut self.book_list);
+        self.set_library(library);
+        self.book_list
+            .restore_filters(&self.library, self.language, previous);
     }
     fn list_folders(&mut self) {
         self.folders = self
@@ -1490,24 +1921,38 @@ impl ReaderUi {
     }
     /// Deletes the file of a library entry other than the open book.
     fn delete_book(&mut self, reader: &Reader, index: usize) -> Result<()> {
-        let entry = self
-            .library
-            .entries
-            .get(index)
-            .ok_or_else(|| crate::Error::Document("library entry unavailable".into()))?;
+        let entry = self.library.entries.get(index).ok_or_else(|| {
+            crate::Error::Document(self.language.labels().entry_unavailable.into())
+        })?;
         if entry.metadata.id == reader.document.metadata.id {
-            return Err(crate::Error::Document("this book is open".into()));
+            return Err(crate::Error::Document(
+                self.language.labels().book_open.into(),
+            ));
         }
-        let (root, limit) = self
-            .scan_root
-            .as_ref()
-            .ok_or_else(|| crate::Error::Document("library folder unavailable".into()))?;
+        let (root, limit) = self.scan_root.as_ref().ok_or_else(|| {
+            crate::Error::Document(self.language.labels().library_unavailable.into())
+        })?;
         crate::library_cache::Cache::delete_book(root, &entry.path, *limit)?;
         self.library.entries.remove(index);
+        self.book_origin = None;
+        self.book_list = shelves::BookList::default();
+        self.groups.clear();
+        self.prepare_shelf(Panel::Delete);
         self.list_folders();
         Ok(())
     }
     pub fn open_library(&mut self) {
+        self.games = None;
+        if let Some(s) = self.workshop.as_mut() {
+            s.trial = None;
+        }
+        self.book_origin = None;
+        self.reading_tools = false;
+        self.from_home = None;
+        self.library_from_settings = false;
+        self.book_list.details = None;
+        self.book_list.genre_editor = None;
+        self.book_list.dismiss_filter();
         self.preview = None;
         self.panel = Some(Panel::Library);
         self.selected = 0;
@@ -1516,20 +1961,92 @@ impl ReaderUi {
     pub fn is_open(&self) -> bool {
         self.panel.is_some()
     }
-    /// Whether background work is pending. The view stays as it was when
-    /// the work began; frontends show [`Self::render`]'s busy mark for it.
+    /// Whether input must wait. The background OPDS refresh holds SD card
+    /// handles, but does not block reading or further catalog requests.
+    /// Check [`Self::is_scanning`] separately before handing off the card.
     pub fn is_busy(&self) -> bool {
+        self.foreground_work()
+            || self.is_scanning()
+                && !(self.refreshing_downloads()
+                    && (self.is_catalog_open()
+                        || self.is_device_open()
+                        || matches!(self.panel, None | Some(Panel::Root | Panel::Library))))
+    }
+    fn foreground_work(&self) -> bool {
         self.is_navigating()
             || self.is_reflowing()
             || self.is_opening()
             || self.is_preview_opening()
-            || self.is_scanning()
             || self.is_dictionary_opening()
             || self.catalog_busy
     }
+    fn enter_book(&mut self) {
+        self.book_origin = self
+            .panel
+            .take()
+            .filter(|p| p.has_book_cards() || *p == Panel::Catalog)
+            .map(|panel| BookOrigin {
+                panel,
+                selected: self.selected,
+                remembered: std::mem::take(&mut self.remembered),
+                from_home: self.from_home.take(),
+                library_from_settings: std::mem::take(&mut self.library_from_settings),
+                reading_tools: std::mem::take(&mut self.reading_tools),
+            });
+    }
+
+    /// Go straight to Home. Pending book operations still require Back to
+    /// cancel them; a card scan can finish on Home.
+    pub fn home(&mut self, reader: &mut Reader) -> Result<Effect> {
+        if self.is_scanning() && self.scan_mode == ScanMode::Manual {
+            self.scan_mode = ScanMode::Home;
+        }
+        if self.foreground_work()
+            || (self.panel == Some(Panel::Root) && !self.reading_tools && self.error.is_none())
+        {
+            return Ok(Effect::Unchanged);
+        }
+        self.activate(reader, Command::Home)
+    }
+
+    /// The edge gesture also leaves a book once its link history is exhausted.
+    pub fn edge_back(&mut self, reader: &mut Reader) -> Result<Effect> {
+        if !self.is_busy() && self.home_active(reader) && !self.reading_tools {
+            return self.activate(reader, Command::Open(Panel::Recent));
+        }
+        if self.is_busy()
+            || self.is_open()
+            || self.focus_line.is_some()
+            || reader.has_back_history()
+        {
+            return self.back(reader);
+        }
+        let Some(origin) = self.book_origin.take() else {
+            return self.home(reader);
+        };
+        self.panel = Some(origin.panel);
+        self.selected = origin.selected;
+        self.remembered = origin.remembered;
+        self.from_home = origin.from_home;
+        self.library_from_settings = origin.library_from_settings;
+        self.reading_tools = origin.reading_tools;
+        self.shortcut = false;
+        // Opening a book may have moved it to the top of Recent.
+        if origin.panel == Panel::Recent
+            && let Menu::Selection(library, order) = self.rows(reader)
+        {
+            self.selected = order
+                .iter()
+                .position(|&i| library.entries[i].metadata.id == reader.document.metadata.id)
+                .unwrap_or(0);
+        }
+        Ok(Effect::Redraw)
+    }
+
     pub fn back(&mut self, reader: &mut Reader) -> Result<Effect> {
-        // Back abandons pending work and leaves the view it started from.
-        if self.is_busy() {
+        // Back abandons the active operation, never the independent OPDS
+        // refresh. Otherwise a cancelled book open would lose the update.
+        if self.foreground_work() || (self.is_scanning() && !self.refreshing_downloads()) {
             if self.catalog_busy {
                 self.catalog_event = Some(CatalogEvent::Back);
             }
@@ -1543,18 +2060,31 @@ impl ReaderUi {
                 self.cancel_preview();
             }
             self.opening = None;
-            self.scan = None;
+            if !self.refreshing_downloads() {
+                self.scan = None;
+            }
             // Prepared indexes stay available for the next lookup.
             if let Some(dictionary) = self.dictionary_job.take().filter(|d| d.is_ready()) {
                 self.dictionary_cache = Some(dictionary);
             }
             return Ok(Effect::Redraw);
         }
+        if self.panel == Some(Panel::EditGenres) {
+            return self.finish_genre_edit(reader, false);
+        }
+        if self.book_list.details.take().is_some() {
+            return Ok(Effect::Redraw);
+        }
         let Some(panel) = self.panel else {
+            if self.focus_line.take().is_some() {
+                return Ok(Effect::Redraw);
+            }
             return self.navigate(reader, Action::Back);
         };
         match panel {
-            Panel::Catalog | Panel::CatalogSearch => {
+            Panel::Workshop | Panel::WorkshopText => return self.workshop_back(),
+            Panel::Games => return self.game_back(),
+            Panel::Catalog | Panel::CatalogSearch | Panel::CatalogUrl | Panel::CatalogName => {
                 self.catalog_event = Some(CatalogEvent::Back);
                 return Ok(Effect::Redraw);
             }
@@ -1597,6 +2127,16 @@ impl ReaderUi {
         Ok(Effect::Redraw)
     }
     pub fn open(&mut self) {
+        self.games = None;
+        if let Some(s) = self.workshop.as_mut() {
+            s.trial = None;
+        }
+        self.device_text.clear();
+        self.device_rows.clear();
+        self.preview_return = None;
+        self.book_list.details = None;
+        self.book_list.genre_editor = None;
+        self.book_list.dismiss_filter();
         if let Some(dictionary) = self.dictionary_job.take().filter(|d| d.is_ready()) {
             self.dictionary_cache = Some(dictionary);
         }
@@ -1607,6 +2147,11 @@ impl ReaderUi {
         self.clipping_delete = None;
         self.preview = None;
         self.remembered.clear();
+        self.focus_line = None;
+        self.from_marks = false;
+        self.from_home = None;
+        self.library_from_settings = false;
+        self.reading_tools = false;
         self.shortcut = false;
         self.panel = Some(Panel::Root);
         self.selected = 0;
@@ -1616,6 +2161,9 @@ impl ReaderUi {
         // Input waits for pending work; Back abandons it.
         if self.is_busy() {
             return Ok(Effect::Unchanged);
+        }
+        if let Some(info) = &mut self.book_list.details {
+            return Ok(info.turn(next));
         }
         if matches!(self.panel, Some(Panel::SelectWord)) {
             let changed = self.word_pan != next;
@@ -1630,7 +2178,20 @@ impl ReaderUi {
             return reader.turn_preview(self.preview.as_mut().expect("preview panel"), next);
         }
         if self.panel.is_none() {
+            if let Some(index) = self.focus_line {
+                return self.focus_turn(reader, next, index);
+            }
             return self.navigate(reader, if next { Action::Next } else { Action::Previous });
+        }
+        if self.panel == Some(Panel::Books) && self.selected == 0 {
+            let layout = &reader.state.layout;
+            let grid = crate::menu::Geometry::new(layout.width, layout.height)?;
+            if let Some(effect) = self
+                .book_list
+                .step_header(next, library_view::filters_height(&grid) > 0)
+            {
+                return Ok(effect);
+            }
         }
         let (entries, previous) = self.menu(reader);
         self.selected = if next {
@@ -1691,7 +2252,7 @@ impl ReaderUi {
                         if self.panel.is_none() {
                             self.open();
                         }
-                        self.show_error(error.to_string());
+                        self.show_error(self.language.error(error));
                     }
                 }
                 Effect::Redraw
@@ -1723,7 +2284,9 @@ impl ReaderUi {
         mut range: std::ops::Range<crate::layout::Locator>,
     ) -> Result<crate::clipping::Clipping> {
         if !self.word_context_matches(reader) {
-            return Err(crate::Error::Document("word selection expired".into()));
+            return Err(crate::Error::Document(
+                self.language.labels().expired_selection.into(),
+            ));
         }
         if let Some(pending) = &self.word_pending {
             pending.validate_document(&mut reader.document)?;
@@ -1744,11 +2307,26 @@ impl ReaderUi {
     pub fn tap(&mut self, reader: &mut Reader, x: u32, y: u32) -> Result<Effect> {
         // Input waits for pending work; Back abandons it.
         if self.is_busy() {
+            if self.catalog_busy && x < library_view::EDGE && y < 76 {
+                return self.back(reader);
+            }
             return Ok(Effect::Unchanged);
         }
         let layout = reader.state.layout;
         if x >= layout.width || y >= layout.height {
             return Ok(Effect::Unchanged);
+        }
+        if self.is_editing() {
+            return self.tap_keyboard(reader, x, y);
+        }
+        if self.home_active(reader) {
+            return self.home_tap(reader, x, y);
+        }
+        if self.panel == Some(Panel::Games) {
+            return self.game_tap(reader, x as usize, y as usize);
+        }
+        if self.panel == Some(Panel::Workshop) {
+            return self.workshop_tap(reader, x as usize, y as usize);
         }
         if matches!(self.panel, Some(Panel::SelectWord)) {
             if y >= layout.height.saturating_sub(32) {
@@ -1756,7 +2334,9 @@ impl ReaderUi {
             }
             let result = (|| -> Result<Option<crate::clipping::Clipping>> {
                 if !self.word_context_matches(reader) {
-                    return Err(crate::Error::Document("word selection expired".into()));
+                    return Err(crate::Error::Document(
+                        self.language.labels().expired_selection.into(),
+                    ));
                 }
                 let Some(range) = reader.word_at(x, y + if self.word_pan { 32 } else { 0 }) else {
                     return Ok(None);
@@ -1773,12 +2353,19 @@ impl ReaderUi {
                 Ok(None) => Ok(Effect::Unchanged),
                 Err(error) => {
                     self.back(reader)?;
-                    self.show_error(error.to_string());
+                    self.show_error(self.language.error(error));
                     Ok(Effect::Redraw)
                 }
             };
         }
         if self.panel.is_none() {
+            if self.focus_line.is_some() {
+                if (layout.width / 3..layout.width * 2 / 3).contains(&x) {
+                    self.focus_line = None;
+                    return Ok(Effect::Redraw);
+                }
+                return self.turn(reader, x >= layout.width * 2 / 3);
+            }
             if let Some(index) = reader.link_at(x, y) {
                 if reader.page_links()[index].noteref {
                     return self.preview_link(reader, index, None);
@@ -1789,17 +2376,31 @@ impl ReaderUi {
                 return self.navigate(reader, Action::Previous);
             }
             if x >= layout.width * 2 / 3 {
+                // A short tap here toggles the current position. Links and
+                // focus controls above keep their normal hit targets.
+                if layout.width - x <= 64 && y < 64 {
+                    return self.navigate(reader, Action::ToggleBookmark);
+                }
                 return self.navigate(reader, Action::Next);
             }
             let effect = reader.dispatch(Action::Tap { x, y })?;
             if effect == Effect::Menu {
-                self.open();
-                return Ok(Effect::Redraw);
+                return self.select(reader);
             }
             return Ok(effect);
         }
         let geometry = crate::menu::Geometry::new(layout.width, layout.height)?;
-        let row = geometry.row_at(y).unwrap();
+        let row = if let Some(sheet) = self.type_sheet(layout) {
+            if y < typography::HEADER && x >= layout.width - 116 {
+                return self.activate(reader, Command::Resume);
+            }
+            let Some(row) = sheet.row_at(y) else {
+                return Ok(Effect::Unchanged);
+            };
+            row
+        } else {
+            geometry.row_at(y).unwrap()
+        };
         if matches!(self.panel, Some(Panel::LinkPreview)) {
             if row == 0 || (row == geometry.rows - 1 && x < layout.width / 2) {
                 return self.back(reader);
@@ -1809,24 +2410,68 @@ impl ReaderUi {
             }
             return self.turn(reader, x >= layout.width / 2);
         }
+        if self.book_list.details.is_some() {
+            return self.tap_book_details(reader, x, y);
+        }
+        let shelf = self.panel.is_some_and(Panel::is_shelf);
+        if self.panel == Some(Panel::Books) {
+            self.book_list.focus = None;
+            if row == 0 {
+                if y >= library_view::tabs_top(geometry.row(0).1) {
+                    let tabs = self.book_list.tabs();
+                    let tab = tabs[(((x + 1) * tabs.len() as u32 - 1) / layout.width) as usize];
+                    return self.book_header(reader, shelves::Header::Sort(tab));
+                }
+                let right = (layout.width - x - 1) / library_view::EDGE;
+                if right == 1 {
+                    return self.book_header(reader, shelves::Header::Search);
+                }
+                if right == 2 && self.book_list.show_refresh {
+                    return self.activate(reader, Command::Rescan);
+                }
+            } else if y < geometry.row(1).0 + library_view::filters_height(&geometry) {
+                let (kind, end) = if x < layout.width / 2 {
+                    (Kind::Series, layout.width / 2)
+                } else {
+                    (Kind::Genres, layout.width)
+                };
+                if x >= end - library_view::CLEAR_WIDTH
+                    && self.book_list.filter_label(kind).is_some()
+                {
+                    return Ok(self.apply_filter(reader, kind, 0));
+                }
+                return self.book_header(reader, shelves::Header::Filter(kind));
+            }
+        }
         if row == 0 {
+            if shelf && self.panel != Some(Panel::Catalog) && x >= layout.width - library_view::EDGE
+            {
+                return self.activate(reader, Command::Resume);
+            }
             return self.back(reader);
         }
+        let items = self.list_items(&geometry);
         let (entries, selected) = self.menu(reader);
-        let index = if self.is_editing() {
-            geometry.keyboard()?;
-            geometry.key_at(x, row)
-        } else if row == geometry.rows - 1 {
-            let page = selected / geometry.items;
-            let next = if x < layout.width / 2 {
+        let index = if row == geometry.rows - 1 {
+            let page = selected / items;
+            let pages = entries.len().div_ceil(items);
+            let next = if shelf && let Some(index) = library_view::jump_page(x, layout.width, pages)
+            {
+                index
+            } else if x < layout.width / 2 {
                 page.saturating_sub(1)
             } else {
-                (page + 1).min(entries.len().saturating_sub(1) / geometry.items)
+                (page + 1).min(entries.len().saturating_sub(1) / items)
             };
-            self.selected = next * geometry.items;
+            self.selected = next * items;
             return Ok(Effect::Redraw);
         } else {
-            Some((selected / geometry.items) * geometry.items + row - 1)
+            let offset = if self.panel.is_some_and(Panel::has_book_cards) {
+                library_view::card_at(&geometry, items, y, self.panel == Some(Panel::Books))
+            } else {
+                row - 1
+            };
+            Some((selected / items) * items + offset)
         };
         let Some((index, command)) = index.and_then(|index| Some((index, entries.get(index)?.1)))
         else {
@@ -1834,6 +2479,21 @@ impl ReaderUi {
         };
         let moved = selected != index;
         self.selected = index;
+        if let Command::Book(i) = command
+            && x >= layout.width - library_view::EDGE
+        {
+            return self.show_book_details(reader, i);
+        }
+        if let Command::Reader(Action::Bookmark(index)) = command
+            && x >= layout.width - 80
+            && let Some(mark) = reader
+                .state
+                .books
+                .get(&reader.document.metadata.id)
+                .and_then(|b| b.bookmarks.get(index))
+        {
+            return self.name_bookmark(reader, mark.location);
+        }
         let command = match command {
             // One tap target per value across the row.
             Command::Step(setting) => Command::Set(
@@ -1870,21 +2530,38 @@ impl ReaderUi {
         }
         if self.panel.is_none() {
             self.open();
+            self.reading_tools = self.home_active(reader);
             return Ok(Effect::Redraw);
+        }
+        if self.panel == Some(Panel::Books)
+            && let Some(header) = self.book_list.focus
+        {
+            return self.book_header(reader, header);
         }
         let (entries, selected) = self.menu(reader);
         match entries.get(selected) {
             Some((_, command)) => {
                 self.selected = selected;
-                self.activate(reader, *command)
+                self.activate(reader, command)
             }
             None => Ok(Effect::Unchanged),
         }
     }
     fn activate(&mut self, reader: &mut Reader, command: Command) -> Result<Effect> {
         self.error = None;
+        self.book_list.focus = None;
+        self.book_list.details = None;
         self.remember();
         let result = match command {
+            Command::Workshop(row) => self.workshop_command(row),
+            Command::Game(action) => self.game_action(action),
+            Command::ApplyFilter(index) => {
+                if let Some(Panel::Filter(kind)) = self.panel {
+                    Ok(self.apply_filter(reader, kind, index))
+                } else {
+                    Ok(Effect::Unchanged)
+                }
+            }
             Command::Kosync(event) => {
                 self.kosync_event = Some(event);
                 if matches!(event, KosyncEvent::TakeRemote | KosyncEvent::KeepLocal) {
@@ -1909,6 +2586,9 @@ impl ReaderUi {
                 Ok(Effect::Redraw)
             }
             Command::Catalog(event) => {
+                if event == CatalogEvent::Open {
+                    self.remember();
+                }
                 self.catalog_event = Some(event);
                 Ok(Effect::Redraw)
             }
@@ -1921,7 +2601,7 @@ impl ReaderUi {
                     Ok(Effect::Redraw)
                 }
                 None => Err(crate::Error::Document(
-                    "dictionary choice no longer exists".into(),
+                    self.language.labels().dictionary_missing.into(),
                 )),
             },
             Command::Noop => Ok(Effect::Unchanged),
@@ -1959,16 +2639,16 @@ impl ReaderUi {
             })(),
             Command::LookupWord => (|| {
                 if !self.word_context_matches(reader) {
-                    return Err(crate::Error::Document("word selection expired".into()));
+                    return Err(crate::Error::Document(
+                        self.language.labels().expired_selection.into(),
+                    ));
                 }
-                let path = self
-                    .dictionary_path
-                    .as_ref()
-                    .ok_or_else(|| crate::Error::Document("no dictionary configured".into()))?;
-                let pending = self
-                    .word_pending
-                    .as_ref()
-                    .ok_or_else(|| crate::Error::Document("word selection expired".into()))?;
+                let path = self.dictionary_path.as_ref().ok_or_else(|| {
+                    crate::Error::Document(self.language.labels().no_dictionary.into())
+                })?;
+                let pending = self.word_pending.as_ref().ok_or_else(|| {
+                    crate::Error::Document(self.language.labels().expired_selection.into())
+                })?;
                 if pending.text.len() > 255 {
                     return Err(crate::Error::Limit("dictionary query bytes"));
                 }
@@ -1992,7 +2672,9 @@ impl ReaderUi {
                     self.selected = 0;
                     Ok(Effect::Redraw)
                 } else {
-                    Err(crate::Error::Document("word selection expired".into()))
+                    Err(crate::Error::Document(
+                        self.language.labels().expired_selection.into(),
+                    ))
                 }
             }
             Command::SaveWord => {
@@ -2003,9 +2685,9 @@ impl ReaderUi {
                 self.panel = Some(Panel::Clippings);
                 self.selected = 0;
                 (|| {
-                    let clipping = pending
-                        .filter(|_| matches)
-                        .ok_or_else(|| crate::Error::Document("word selection expired".into()))?;
+                    let clipping = pending.filter(|_| matches).ok_or_else(|| {
+                        crate::Error::Document(self.language.labels().expired_selection.into())
+                    })?;
                     clipping.validate_document(&mut reader.document)?;
                     reader.state.add_clipping(clipping)?;
                     Ok(Effect::Redraw)
@@ -2026,7 +2708,9 @@ impl ReaderUi {
                     self.selected = 0;
                     Ok(Effect::Redraw)
                 } else {
-                    Err(crate::Error::Document("clipping no longer exists".into()))
+                    Err(crate::Error::Document(
+                        self.language.labels().clipping_missing.into(),
+                    ))
                 }
             }
             Command::ConfirmClippingDelete => {
@@ -2039,7 +2723,7 @@ impl ReaderUi {
                         .remove_clipping(&clipping)
                         .map(|_| Effect::Redraw),
                     _ => Err(crate::Error::Document(
-                        "clipping confirmation expired".into(),
+                        self.language.labels().clipping_expired.into(),
                     )),
                 }
             }
@@ -2059,12 +2743,22 @@ impl ReaderUi {
                 })
             }
             Command::Rescan => self.rescan_library(),
-            Command::Character(character) => Ok(self.type_char(character)),
-            Command::Delete => Ok(self.delete_char()),
-            Command::Layer => {
-                self.keyboard_layer = (self.keyboard_layer + 1) % KEY_LAYERS.len();
-                Ok(Effect::Redraw)
+            Command::VerifyBooks => self.start_scan(true),
+            Command::ExportInpx => {
+                if let Some((root, _)) = &self.scan_root {
+                    crate::inpx::export(root, &self.library).map(|()| {
+                        self.error = Some(self.language.labels().inpx_saved.into());
+                        Effect::Redraw
+                    })
+                } else {
+                    Err(crate::Error::Document(
+                        self.language.labels().no_library.into(),
+                    ))
+                }
             }
+            Command::Character(character) => Ok(self.key_character(character)),
+            Command::Delete => Ok(self.delete_char()),
+            Command::Key(action) => Ok(self.key_action(action)),
             Command::DeviceOpen => {
                 self.device_event = Some(DeviceEvent::Open);
                 Ok(Effect::Redraw)
@@ -2077,7 +2771,7 @@ impl ReaderUi {
                     } else {
                         value.clone()
                     };
-                    self.keyboard_layer = 0;
+                    self.keyboard = keyboard::State::new(Language::English);
                     self.panel = Some(Panel::DeviceText(index));
                     self.selected = 0;
                     Ok(Effect::Redraw)
@@ -2110,6 +2804,12 @@ impl ReaderUi {
             }
             Command::IdleSleep(timeout) => {
                 reader.state.idle_sleep = timeout;
+                Ok(Effect::Redraw)
+            }
+            Command::Language(language) => {
+                reader.state.ui_language = Some(language);
+                self.set_language(language);
+                self.leave();
                 Ok(Effect::Redraw)
             }
             Command::Sleep => {
@@ -2162,7 +2862,13 @@ impl ReaderUi {
                 next.footer = if next.footer == 0 { STATUS_ROWS } else { 0 };
                 Ok(self.start_reflow(reader.begin_reflow(next)?))
             }
-            Command::Find => Ok(self.submit_search()),
+            Command::Find => Ok(self.submit_edit(reader)),
+            Command::FocusReading => {
+                self.panel = None;
+                self.focus_line = Some(0);
+                Ok(Effect::Redraw)
+            }
+            Command::NameBookmark => self.name_bookmark(reader, reader.position()),
             Command::Step(setting) => {
                 // Advance to the next value that the layout accepts, wrapping.
                 let current = setting.position(&reader.state);
@@ -2180,17 +2886,20 @@ impl ReaderUi {
             Command::Set(setting, position) => self.set(reader, setting, position),
             Command::Book(index) => match self.library.entries.get(index) {
                 Some(entry) => {
-                    let opening = if let Some((root, limit)) = &self.scan_root {
-                        reader.begin_open_cached_file(&entry.path, root, *limit)
-                    } else {
-                        reader.begin_open_file(&entry.path)
-                    };
-                    opening.map(|opening| {
-                        self.opening = Some(opening);
-                        Effect::Unchanged
+                    let opening = self.begin_file(reader, &entry.path);
+                    opening.and_then(|mut opening| {
+                        if opening.resumes_archive(&reader.document)? {
+                            self.enter_book();
+                            Ok(Effect::Redraw)
+                        } else {
+                            self.opening = Some(OpenRequest::Started(Box::new(opening)));
+                            Ok(Effect::Unchanged)
+                        }
                     })
                 }
-                None => Err(crate::Error::Document("library entry unavailable".into())),
+                None => Err(crate::Error::Document(
+                    self.language.labels().entry_unavailable.into(),
+                )),
             },
             Command::DeleteBook(index) => {
                 self.panel = Some(Panel::DeleteConfirm(index));
@@ -2199,17 +2908,60 @@ impl ReaderUi {
             }
             Command::ConfirmDeleteBook(index) => {
                 self.panel = Some(Panel::Delete);
-                self.selected = index;
+                self.selected = self.results.iter().position(|&i| i == index).unwrap_or(0);
                 self.delete_book(reader, index).map(|()| Effect::Redraw)
             }
             Command::Leave => self.back(reader),
+            Command::Home => {
+                self.open();
+                Ok(Effect::Redraw)
+            }
             Command::Resume => {
+                self.book_list.dismiss_filter();
                 self.panel = None;
                 Ok(Effect::Redraw)
             }
             Command::Open(panel) => {
+                if panel == Panel::Games {
+                    self.open_games();
+                }
+                if panel.is_shelf() || panel == Panel::Search {
+                    self.book_origin = None;
+                }
+                if panel == Panel::Clippings {
+                    self.from_marks = self.panel == Some(Panel::Bookmarks);
+                }
+                if panel == Panel::Library {
+                    self.library_from_settings = self.panel == Some(Panel::Settings);
+                }
+                if matches!(
+                    panel,
+                    Panel::Search
+                        | Panel::Books
+                        | Panel::Recent
+                        | Panel::Folders
+                        | Panel::Groups(_)
+                ) && self.panel == Some(Panel::Root)
+                {
+                    self.from_home = self.home_active(reader).then_some(panel);
+                }
+                if panel == Panel::Books {
+                    self.enter_book_list(reader);
+                }
+                if panel == Panel::Search {
+                    self.keyboard = keyboard::State::new(self.language);
+                    self.book_list.search_from_list = self.panel == Some(Panel::Books);
+                }
+                if matches!(panel, Panel::Groups(_) | Panel::Delete | Panel::Filter(_)) {
+                    self.prepare_shelf(panel);
+                }
                 self.panel = Some(panel);
                 self.selected = match panel {
+                    Panel::Filter(kind) => self.filter_position(kind),
+                    Panel::Language => Language::ALL
+                        .iter()
+                        .position(|&l| l == self.language)
+                        .unwrap_or(0),
                     // The update panel opens on its action, below the status.
                     Panel::Update => 1,
                     // The list of places opens on the one being read.
@@ -2250,7 +3002,7 @@ impl ReaderUi {
         match result {
             Ok(effect) => Ok(effect),
             Err(error) => {
-                self.error = Some(error.to_string());
+                self.show_error(self.language.error(error));
                 Ok(Effect::Redraw)
             }
         }
@@ -2259,99 +3011,131 @@ impl ReaderUi {
     /// The frontend and the reader can leave fewer entries than there were
     /// when the selection was made, so it is read only here, where it is
     /// kept within them.
-    fn menu(&self, reader: &Reader) -> (Vec<(String, Command)>, usize) {
-        let entries = self.entries(reader);
+    fn menu(&self, reader: &Reader) -> (Menu<'_>, usize) {
+        let entries = self.rows(reader);
         let selected = self.selected.min(entries.len().saturating_sub(1));
         (entries, selected)
     }
-    fn entries(&self, reader: &Reader) -> Vec<(String, Command)> {
+    fn fixed_entries(&self, reader: &Reader) -> Vec<(String, Command)> {
+        let labels = self.language.labels();
         match self.panel.unwrap_or(Panel::Root) {
+            Panel::Workshop => self.workshop_menu(),
+            Panel::Games => self.game_menu(reader),
             Panel::Kosync => {
-                let mut rows = vec![(self.kosync_status.clone(), Command::Noop)];
+                let mut rows = vec![(
+                    self.language.service_status(&self.kosync_status),
+                    Command::Noop,
+                )];
                 if !self.kosync_busy {
                     rows.extend([
+                        (labels.upload.into(), Command::Kosync(KosyncEvent::Push)),
+                        (labels.download.into(), Command::Kosync(KosyncEvent::Pull)),
                         (
-                            "Upload reading position".into(),
-                            Command::Kosync(KosyncEvent::Push),
+                            labels.check_account.into(),
+                            Command::Kosync(KosyncEvent::Auth),
                         ),
                         (
-                            "Download reading position".into(),
-                            Command::Kosync(KosyncEvent::Pull),
-                        ),
-                        ("Check account".into(), Command::Kosync(KosyncEvent::Auth)),
-                        (
-                            "Create account".into(),
+                            labels.create_account.into(),
                             Command::Kosync(KosyncEvent::Register),
                         ),
-                        ("Sync automatically".into(), Command::SyncAutomatically),
+                        (labels.sync_auto.into(), Command::SyncAutomatically),
                         (
-                            format!("If both moved: {}", reader.state.sync_conflict.label()),
+                            format!(
+                                "{}: {}",
+                                labels.sync_conflict,
+                                self.language.conflict(reader.state.sync_conflict)
+                            ),
                             Command::SyncConflict,
                         ),
                     ]);
                 }
                 rows
             }
-            Panel::Catalog => self
-                .catalog_rows
-                .iter()
-                .enumerate()
-                .map(|(index, label)| {
-                    (
-                        label.clone(),
-                        Command::Catalog(CatalogEvent::Activate(index)),
-                    )
-                })
-                .collect(),
+            Panel::Catalog => unreachable!("catalog rows are borrowed"),
+            Panel::Root if self.home_active(reader) => self.home_menu(),
             Panel::Root => [
-                ("Resume reading".into(), Command::Resume),
-                ("Contents".into(), Command::Open(Panel::Contents)),
-                ("Bookmarks".into(), Command::Open(Panel::Bookmarks)),
-                ("Library".into(), Command::Open(Panel::Library)),
+                (labels.resume.into(), Command::Resume),
+                (labels.contents.into(), Command::Open(Panel::Contents)),
+                (labels.bookmarks.into(), Command::Open(Panel::Bookmarks)),
+                (labels.library.into(), Command::Open(Panel::Library)),
             ]
             .into_iter()
             .chain(
                 self.catalog_available
-                    .then(|| ("Catalog".into(), Command::Catalog(CatalogEvent::Open))),
+                    .then(|| (labels.catalog.into(), Command::Catalog(CatalogEvent::Open))),
             )
             .chain([
-                ("Frontlight".into(), Command::Open(Panel::Light)),
-                ("Typography".into(), Command::Open(Panel::Typography)),
-                ("This book".into(), Command::Open(Panel::Book)),
-                ("Settings".into(), Command::Open(Panel::Settings)),
+                (labels.frontlight.into(), Command::Open(Panel::Light)),
+                (labels.typography.into(), Command::Open(Panel::Typography)),
+                (labels.book.into(), Command::Open(Panel::Book)),
+                (labels.settings.into(), Command::Open(Panel::Settings)),
             ])
             .chain(
                 self.sleep_available
-                    .then(|| ("Save and sleep".into(), Command::Sleep)),
+                    .then(|| (labels.sleep.into(), Command::Sleep)),
             )
             .chain(
                 self.device_status
                     .iter()
                     .map(|status| (status.clone(), Command::Noop)),
             )
+            .chain(
+                games::supported(reader)
+                    .then(|| (labels.games.into(), Command::Open(Panel::Games))),
+            )
             .collect(),
             Panel::Book => [
-                ("Chapters".into(), Command::Open(Panel::Chapters)),
-                ("Go to".into(), Command::Open(Panel::GoTo)),
-                ("Links on this page".into(), Command::Open(Panel::Links)),
-                ("Return from jump".into(), Command::Reader(Action::Back)),
-                ("Clippings".into(), Command::Open(Panel::Clippings)),
+                (labels.chapters.into(), Command::Open(Panel::Chapters)),
+                (labels.go_to.into(), Command::Open(Panel::GoTo)),
+                (labels.links_here.into(), Command::Open(Panel::Links)),
+                (
+                    labels.return_from_jump.into(),
+                    Command::Reader(Action::Back),
+                ),
+                (labels.clippings.into(), Command::Open(Panel::Clippings)),
             ]
             .into_iter()
             .chain(
                 self.kosync_available
-                    .then(|| ("KOReader sync".into(), Command::Kosync(KosyncEvent::Open))),
+                    .then(|| (labels.kosync.into(), Command::Kosync(KosyncEvent::Open))),
             )
+            .chain(std::iter::once((
+                if self.language == Language::Russian {
+                    "Чтение по строкам"
+                } else {
+                    "Focus reading"
+                }
+                .into(),
+                Command::FocusReading,
+            )))
             .collect(),
-            Panel::Settings => std::iter::empty()
+            Panel::Language => Language::ALL
+                .into_iter()
+                .map(|language| {
+                    let mut name = language.native_name().to_owned();
+                    if language == self.language {
+                        name.push_str("   ·   ");
+                        name.push_str(labels.selected);
+                    }
+                    (name, Command::Language(language))
+                })
+                .collect(),
+            Panel::Settings => self
+                .has_home(reader)
+                .then(|| (labels.library.into(), Command::Open(Panel::Library)))
+                .into_iter()
+                .chain(std::iter::once((
+                    format!("{}   ·   {}", labels.language, self.language.native_name()),
+                    Command::Open(Panel::Language),
+                )))
                 .chain(
                     self.update
                         .is_some()
-                        .then(|| ("Firmware update".into(), Command::Open(Panel::Update))),
+                        .then(|| (labels.update.into(), Command::Open(Panel::Update))),
                 )
                 .chain(
                     self.device_available
-                        .then(|| ("Network and services".into(), Command::DeviceOpen)),
+                        .then(|| (labels.device.into(), Command::DeviceOpen)),
                 )
                 .chain(
                     self.tailnet_available
@@ -2359,36 +3143,41 @@ impl ReaderUi {
                 )
                 .chain(
                     self.sleep_available
-                        .then(|| ("Automatic sleep".into(), Command::Open(Panel::Power))),
+                        .then(|| (labels.power.into(), Command::Open(Panel::Power))),
                 )
                 .chain(
                     self.rotation_available
-                        .then(|| ("Screen orientation".into(), Command::Open(Panel::Rotation))),
+                        .then(|| (labels.orientation.into(), Command::Open(Panel::Rotation))),
                 )
                 .chain(
                     self.refresh_available
-                        .then(|| ("Full refresh".into(), Command::Open(Panel::Refresh))),
+                        .then(|| (labels.refresh.into(), Command::Open(Panel::Refresh))),
                 )
-                .chain(
-                    (!self.dictionary_choices.is_empty())
-                        .then(|| ("Dictionary".into(), Command::Open(Panel::DictionaryChooser))),
-                )
+                .chain((!self.dictionary_choices.is_empty()).then(|| {
+                    (
+                        labels.dictionary.into(),
+                        Command::Open(Panel::DictionaryChooser),
+                    )
+                }))
                 .chain(
                     self.gestures_available
-                        .then(|| ("Gestures".into(), Command::Open(Panel::Gestures))),
+                        .then(|| (labels.gestures.into(), Command::Open(Panel::Gestures))),
                 )
-                .chain(std::iter::once(("Status line".into(), Command::StatusLine)))
-                .chain(std::iter::once(("Invert colors".into(), Command::Invert)))
                 .chain(std::iter::once((
-                    "Remote buttons".into(),
+                    labels.status_line.into(),
+                    Command::StatusLine,
+                )))
+                .chain(std::iter::once((labels.invert.into(), Command::Invert)))
+                .chain(std::iter::once((
+                    labels.remote_buttons.into(),
                     Command::Open(Panel::Remote),
                 )))
                 .chain(
                     self.page_buttons_available
                         .then(|| {
                             [
-                                ("Swap page-turn buttons".into(), Command::SwapPageButtons),
-                                ("Swap menu buttons".into(), Command::SwapMenuButtons),
+                                (labels.swap_page_buttons.into(), Command::SwapPageButtons),
+                                (labels.swap_menu_buttons.into(), Command::SwapMenuButtons),
                             ]
                         })
                         .into_iter()
@@ -2397,23 +3186,23 @@ impl ReaderUi {
                 .chain(
                     self.firmware
                         .iter()
-                        .map(|version| (format!("Version {version}"), Command::Noop)),
+                        .map(|version| (format!("{} {version}", labels.version), Command::Noop)),
                 )
                 .collect(),
             Panel::Remote => {
                 use crate::remote::RemoteAction;
                 let bindings = reader.state.remote_bindings.clone().unwrap_or_default();
                 let common = [
-                    (0x7004b, "Page Up"),
-                    (0x7004e, "Page Down"),
-                    (0x70050, "Left arrow"),
-                    (0x7004f, "Right arrow"),
-                    (0xc00e9, "Volume up"),
-                    (0xc00ea, "Volume down"),
+                    (0x7004b, labels.page_up),
+                    (0x7004e, labels.page_down),
+                    (0x70050, labels.left),
+                    (0x7004f, labels.right),
+                    (0xc00e9, labels.volume_up),
+                    (0xc00ea, labels.volume_down),
                 ];
                 let mut rows = vec![
-                    ("Restore defaults".into(), Command::RemoteDefaults),
-                    ("Disable all buttons".into(), Command::RemoteDisable),
+                    (labels.restore_defaults.into(), Command::RemoteDefaults),
+                    (labels.disable_buttons.into(), Command::RemoteDisable),
                 ];
                 let usages = common
                     .iter()
@@ -2432,9 +3221,9 @@ impl ReaderUi {
                         .find(|entry| entry.usage == usage)
                         .map(|entry| entry.action)
                     {
-                        Some(RemoteAction::Previous) => "previous",
-                        Some(RemoteAction::Next) => "next",
-                        None => "off",
+                        Some(RemoteAction::Previous) => labels.previous,
+                        Some(RemoteAction::Next) => labels.next,
+                        None => labels.off,
                     };
                     rows.push((format!("{label}: {action}"), Command::RemoteCycle(usage)));
                 }
@@ -2454,7 +3243,7 @@ impl ReaderUi {
                     (format!("{marker}{name}"), Command::ChooseDictionary(index))
                 })
                 .collect(),
-            Panel::Clippings => std::iter::once(("Save page text".into(), Command::ClipPage))
+            Panel::Clippings => std::iter::once((labels.save_page.into(), Command::ClipPage))
                 .chain(
                     reader
                         .state
@@ -2478,9 +3267,9 @@ impl ReaderUi {
                             )
                         }),
                 )
-                .chain(std::iter::once(("Select text".into(), Command::SelectWord)))
+                .chain(std::iter::once((labels.select.into(), Command::SelectWord)))
                 .chain(std::iter::once((
-                    "Select text with buttons".into(),
+                    labels.select_with_buttons.into(),
                     Command::SelectWordList,
                 )))
                 .collect(),
@@ -2491,7 +3280,7 @@ impl ReaderUi {
                 .map(|(label, start, end)| (label.clone(), Command::PickWord(*start, *end)))
                 .collect(),
             Panel::DictionaryResult => {
-                std::iter::once(("Back to selection".into(), Command::Leave))
+                std::iter::once((labels.back_to_selection.into(), Command::Leave))
                     .chain(
                         self.dictionary_rows
                             .iter()
@@ -2500,15 +3289,15 @@ impl ReaderUi {
                     .collect()
             }
             Panel::WordPreview => vec![
-                ("Cancel".into(), Command::Leave),
-                ("Save selection".into(), Command::SaveWord),
-                ("Extend selection".into(), Command::ExtendWord),
+                (labels.cancel.into(), Command::Leave),
+                (labels.save_selection.into(), Command::SaveWord),
+                (labels.extend_selection.into(), Command::ExtendWord),
             ]
             .into_iter()
             .chain(
                 self.dictionary_path
                     .iter()
-                    .map(|_| ("Look up selection".into(), Command::LookupWord)),
+                    .map(|_| (labels.lookup.into(), Command::LookupWord)),
             )
             .chain(self.word_pending.iter().flat_map(|c| {
                 excerpt_rows(&c.text)
@@ -2522,16 +3311,16 @@ impl ReaderUi {
                 .get(&reader.document.metadata.id)
                 .and_then(|book| book.clippings.get(index))
                 .map(|clipping| {
-                    std::iter::once(("Delete excerpt".into(), Command::DeleteClipping(index)))
+                    std::iter::once((labels.delete_excerpt.into(), Command::DeleteClipping(index)))
                         .chain(std::iter::once((
-                            "Go to source".into(),
+                            labels.go_to_source.into(),
                             Command::Reader(Action::Clipping(index)),
                         )))
                         .chain(std::iter::once((
                             if clipping.highlighted {
-                                "Remove highlight"
+                                labels.unhighlight
                             } else {
-                                "Highlight excerpt"
+                                labels.highlight
                             }
                             .into(),
                             Command::ToggleHighlight(index),
@@ -2545,8 +3334,11 @@ impl ReaderUi {
                 })
                 .unwrap_or_default(),
             Panel::ClippingDelete => vec![
-                ("Keep excerpt".into(), Command::Leave),
-                ("Delete this excerpt".into(), Command::ConfirmClippingDelete),
+                (labels.keep_excerpt.into(), Command::Leave),
+                (
+                    labels.delete_this_excerpt.into(),
+                    Command::ConfirmClippingDelete,
+                ),
             ]
             .into_iter()
             .chain(self.clipping_delete.iter().flat_map(|clipping| {
@@ -2558,10 +3350,10 @@ impl ReaderUi {
             Panel::Rotation => {
                 use crate::state::Rotation::*;
                 [
-                    ("Portrait", Portrait),
-                    ("Clockwise", Clockwise),
-                    ("Upside down", Inverted),
-                    ("Counterclockwise", Counterclockwise),
+                    (labels.portrait, Portrait),
+                    (labels.clockwise, Clockwise),
+                    (labels.inverted, Inverted),
+                    (labels.counterclockwise, Counterclockwise),
                 ]
                 .into_iter()
                 .map(|(label, value)| {
@@ -2582,16 +3374,19 @@ impl ReaderUi {
             }
             Panel::Tailnet => vec![
                 (
-                    "Connect existing identity".into(),
+                    labels.connect.into(),
                     Command::Tailnet(TailnetEvent::Connect),
                 ),
                 (
-                    "Create new identity + connect".into(),
+                    labels.provision.into(),
                     Command::Tailnet(TailnetEvent::Provision),
                 ),
-                ("Disconnect".into(), Command::Tailnet(TailnetEvent::Stop)),
                 (
-                    "Renew node key / retry".into(),
+                    labels.disconnect.into(),
+                    Command::Tailnet(TailnetEvent::Stop),
+                ),
+                (
+                    labels.renew_key.into(),
                     Command::Tailnet(TailnetEvent::Renew),
                 ),
             ]
@@ -2599,7 +3394,7 @@ impl ReaderUi {
             .chain(
                 self.tailnet_rows
                     .iter()
-                    .map(|row| (row.clone(), Command::Noop)),
+                    .map(|row| (self.language.service_status(row), Command::Noop)),
             )
             .collect(),
             Panel::Update => self
@@ -2612,24 +3407,23 @@ impl ReaderUi {
                     [
                         (view.status.clone(), Command::Noop),
                         (step.clone(), Command::Update),
-                        ("Check automatically".into(), Command::AutoUpdate),
+                        (labels.check_automatically.into(), Command::AutoUpdate),
                     ]
                 })
                 .collect(),
             Panel::Refresh => crate::state::FULL_REFRESH_INTERVALS
                 .into_iter()
                 .map(|interval| {
-                    (
-                        format!(
-                            "{}Every {interval} pages",
-                            if reader.state.full_refresh_interval == interval {
-                                "* "
-                            } else {
-                                ""
-                            }
-                        ),
-                        Command::FullRefresh(interval),
-                    )
+                    let marker = if reader.state.full_refresh_interval == interval {
+                        "* "
+                    } else {
+                        ""
+                    };
+                    let text = match self.language {
+                        Language::English => format!("{marker}Every {interval} pages"),
+                        Language::Russian => format!("{marker}Каждые {interval} стр."),
+                    };
+                    (text, Command::FullRefresh(interval))
                 })
                 .collect(),
             Panel::Power => {
@@ -2638,9 +3432,9 @@ impl ReaderUi {
                     .into_iter()
                     .map(|timeout| {
                         let label = if timeout == Off {
-                            "Off".into()
+                            labels.disabled.into()
                         } else {
-                            format!("{} minutes", timeout.minutes())
+                            format!("{} {}", timeout.minutes(), labels.minutes)
                         };
                         (
                             format!(
@@ -2657,30 +3451,53 @@ impl ReaderUi {
                     })
                     .collect()
             }
-            Panel::Library => vec![
-                (
-                    format!("All books ({})", self.library.entries.len()),
-                    Command::Open(Panel::Books),
-                ),
-                ("Recent books".into(), Command::Open(Panel::Recent)),
-                ("Folders".into(), Command::Open(Panel::Folders)),
-                ("Search".into(), Command::Open(Panel::Search)),
-                ("Rescan folder".into(), Command::Rescan),
-                (
-                    format!("Scan errors ({})", self.library.errors.len()),
+            Panel::Library => {
+                let mut rows = vec![
+                    (
+                        format!("{} ({})", labels.all_books, self.library.entries.len()),
+                        Command::Open(Panel::Books),
+                    ),
+                    (labels.recent.into(), Command::Open(Panel::Recent)),
+                ];
+                let shelves = || {
+                    [Kind::Authors, Kind::Series, Kind::Genres].map(|kind| {
+                        (
+                            kind.title(self.language).to_owned(),
+                            Command::Open(Panel::Groups(kind)),
+                        )
+                    })
+                };
+                // Keep the original six touch targets in the English layout.
+                if self.language == Language::Russian {
+                    rows.extend(shelves());
+                    rows.push((labels.search.into(), Command::Open(Panel::Search)));
+                    rows.push((labels.rescan.into(), Command::Rescan));
+                    rows.push((labels.folders.into(), Command::Open(Panel::Folders)));
+                } else {
+                    rows.push((labels.folders.into(), Command::Open(Panel::Folders)));
+                    rows.push((labels.search.into(), Command::Open(Panel::Search)));
+                    rows.push((labels.rescan.into(), Command::Rescan));
+                }
+                rows.push((
+                    format!("{} ({})", labels.scan_errors, self.library.errors.len()),
                     Command::Open(Panel::Errors),
-                ),
-            ]
-            .into_iter()
-            .chain(
-                self.scan_root
-                    .is_some()
-                    .then(|| ("Delete a book".into(), Command::Open(Panel::Delete))),
-            )
-            .collect(),
+                ));
+                if self.language == Language::English {
+                    rows.extend(shelves());
+                }
+                if self.scan_root.is_some() {
+                    rows.push((labels.full_scan.into(), Command::VerifyBooks));
+                    rows.push((labels.inpx_export.into(), Command::ExportInpx));
+                    rows.push((labels.delete_book.into(), Command::Open(Panel::Delete)));
+                }
+                rows
+            }
             Panel::DeleteConfirm(index) => [
-                ("Keep book".into(), Command::Leave),
-                ("Delete this book".into(), Command::ConfirmDeleteBook(index)),
+                (labels.keep_book.into(), Command::Leave),
+                (
+                    labels.delete_this_book.into(),
+                    Command::ConfirmDeleteBook(index),
+                ),
             ]
             .into_iter()
             .chain(
@@ -2724,16 +3541,17 @@ impl ReaderUi {
                         .collect()
                 })
                 .unwrap_or_default(),
-            Panel::Search | Panel::CatalogSearch | Panel::DeviceText(_) => KEY_LAYERS
-                [self.keyboard_layer]
-                .chars()
-                .map(|c| (c.to_string(), Command::Character(c)))
-                .chain([
-                    (LAYER_LABELS[self.keyboard_layer].into(), Command::Layer),
-                    ("Space".into(), Command::Character(' ')),
-                    ("Delete".into(), Command::Delete),
-                    ("Done".into(), Command::Find),
-                ])
+            Panel::Search
+            | Panel::WorkshopText
+            | Panel::EditGenres
+            | Panel::CatalogSearch
+            | Panel::CatalogUrl
+            | Panel::CatalogName
+            | Panel::DeviceText(_)
+            | Panel::BookmarkName(_) => self
+                .keys(reader)
+                .into_iter()
+                .map(|key| (key.label, key.command))
                 .collect(),
             Panel::Device => self
                 .device_rows
@@ -2743,15 +3561,24 @@ impl ReaderUi {
                     let label = match &row.kind {
                         DeviceRowKind::Text {
                             secret: true,
+                            limit: 63,
+                            ..
+                        } => row.label.clone(),
+                        DeviceRowKind::Text {
+                            secret: true,
                             value,
                             ..
                         } => format!(
                             "{}: {}",
                             row.label,
-                            if value.is_empty() { "not set" } else { "set" }
+                            if value.is_empty() {
+                                labels.not_set
+                            } else {
+                                labels.set
+                            }
                         ),
                         DeviceRowKind::Text { value, .. } if value.is_empty() => {
-                            format!("{}: not set", row.label)
+                            format!("{}: {}", row.label, labels.not_set)
                         }
                         DeviceRowKind::Text { value, .. } => format!("{}: {value}", row.label),
                         _ => row.label.clone(),
@@ -2770,56 +3597,13 @@ impl ReaderUi {
                     )
                 })
                 .collect(),
-            Panel::Books | Panel::Delete | Panel::Recent | Panel::Folder(_) | Panel::Results => {
-                let matches = if matches!(self.panel, Some(Panel::Results)) {
-                    self.library
-                        .search(&self.query)
-                        .into_iter()
-                        .map(|e| e.path.as_path())
-                        .collect::<HashSet<_>>()
-                } else {
-                    HashSet::new()
-                };
-                let mut indices: Vec<_> = self
-                    .library
-                    .entries
-                    .iter()
-                    .enumerate()
-                    .filter(|(_, e)| match self.panel {
-                        Some(Panel::Results) => matches.contains(e.path.as_path()),
-                        Some(Panel::Recent) => reader.state.books.contains_key(&e.metadata.id),
-                        Some(Panel::Folder(index)) => self
-                            .folders
-                            .get(index)
-                            .is_some_and(|folder| e.path.parent() == Some(folder.as_path())),
-                        _ => true,
-                    })
-                    .map(|(i, _)| i)
-                    .collect();
-                if matches!(self.panel, Some(Panel::Recent)) {
-                    indices.sort_by_key(|i| {
-                        std::cmp::Reverse(
-                            reader.state.books[&self.library.entries[*i].metadata.id].last_opened,
-                        )
-                    });
-                }
-                indices
-                    .into_iter()
-                    .map(|i| {
-                        let entry = &self.library.entries[i];
-                        let label = if entry.metadata.author.is_empty() {
-                            entry.metadata.title.clone()
-                        } else {
-                            format!("{} - {}", entry.metadata.title, entry.metadata.author)
-                        };
-                        if matches!(self.panel, Some(Panel::Delete)) {
-                            (label, Command::DeleteBook(i))
-                        } else {
-                            (label, Command::Book(i))
-                        }
-                    })
-                    .collect()
-            }
+            Panel::Groups(_)
+            | Panel::Filter(_)
+            | Panel::Members(_, _)
+            | Panel::Books
+            | Panel::Delete
+            | Panel::Results => unreachable!("lazy library rows"),
+            Panel::Recent | Panel::Folder(_) => unreachable!("lazy library rows"),
             Panel::Contents => reader
                 .document
                 .metadata
@@ -2832,13 +3616,13 @@ impl ReaderUi {
                 let (remote, local) = self.sync_conflict;
                 vec![
                     (
-                        format!("Go to {remote}%"),
+                        format!("{} {remote}%", labels.go_to_remote),
                         Command::Kosync(KosyncEvent::TakeRemote),
                     ),
                     (
                         local.map_or_else(
-                            || "Stay here".into(),
-                            |local| format!("Stay at {local}%"),
+                            || labels.stay.into(),
+                            |local| format!("{} {local}%", labels.stay_at),
                         ),
                         Command::Kosync(KosyncEvent::KeepLocal),
                     ),
@@ -2867,7 +3651,7 @@ impl ReaderUi {
                 })
                 .collect(),
             Panel::Bookmarks => std::iter::once((
-                "Toggle bookmark".into(),
+                labels.toggle_bookmark.into(),
                 Command::Reader(Action::ToggleBookmark),
             ))
             .chain(
@@ -2879,6 +3663,10 @@ impl ReaderUi {
                     .flat_map(|book| book.bookmarks.iter().enumerate())
                     .map(|(i, b)| (b.label.clone(), Command::Reader(Action::Bookmark(i)))),
             )
+            .chain([
+                (self.name_action(reader).into(), Command::NameBookmark),
+                (labels.clippings.into(), Command::Open(Panel::Clippings)),
+            ])
             .collect(),
             Panel::LinkPreview => Vec::new(),
             Panel::Links => reader
@@ -2889,22 +3677,27 @@ impl ReaderUi {
                 .collect(),
             Panel::Light => [Setting::Brightness, Setting::Warmth]
                 .into_iter()
-                .map(|setting| (setting.label(&reader.state), Command::Step(setting)))
+                .map(|setting| {
+                    (
+                        setting.label(&reader.state, self.language),
+                        Command::Step(setting),
+                    )
+                })
                 .chain(std::iter::once((
-                    "Turn off".into(),
+                    labels.turn_off.into(),
                     Command::Set(Setting::Brightness, 0),
                 )))
                 .collect(),
             Panel::Gestures => [
-                ("Swipe up", Gesture::SwipeUp),
-                ("Swipe down", Gesture::SwipeDown),
-                ("Touch and hold", Gesture::Hold),
-                ("Side switch", Gesture::Switch),
+                (labels.swipe_up, Gesture::SwipeUp),
+                (labels.swipe_down, Gesture::SwipeDown),
+                (labels.hold, Gesture::Hold),
+                (labels.side_switch, Gesture::Switch),
             ]
             .into_iter()
             .map(|(label, gesture)| {
                 let mut gestures = reader.state.gestures;
-                let action = gesture.action(&mut gestures).label();
+                let action = self.language.gesture(*gesture.action(&mut gestures));
                 (format!("{label}: {action}"), Command::CycleGesture(gesture))
             })
             .collect(),
@@ -2914,7 +3707,7 @@ impl ReaderUi {
                     let marker = if chosen { "> " } else { "" };
                     (format!("{marker}{name}"), Command::Font(choice))
                 };
-                std::iter::once(row("Default", current.is_none(), None))
+                std::iter::once(row(labels.default_font, current.is_none(), None))
                     .chain(self.font_families.iter().enumerate().map(|(index, name)| {
                         row(name, current == Some(name.as_str()), Some(index))
                     }))
@@ -2922,8 +3715,15 @@ impl ReaderUi {
             }
             Panel::Typography => (!self.font_families.is_empty())
                 .then(|| {
-                    let name = reader.state.font_family.as_deref().unwrap_or("Default");
-                    (format!("Font: {name}"), Command::Open(Panel::Fonts))
+                    let name = reader
+                        .state
+                        .font_family
+                        .as_deref()
+                        .unwrap_or(labels.default_font);
+                    (
+                        format!("{}: {name}", labels.font),
+                        Command::Open(Panel::Fonts),
+                    )
                 })
                 .into_iter()
                 .chain(
@@ -2935,100 +3735,28 @@ impl ReaderUi {
                         Setting::Coverage,
                     ]
                     .into_iter()
-                    .map(|setting| (setting.label(&reader.state), Command::Step(setting))),
+                    .map(|setting| {
+                        (
+                            setting.label(&reader.state, self.language),
+                            Command::Step(setting),
+                        )
+                    }),
                 )
                 .chain([
                     (
-                        format!("Hyphenation: {}", reader.state.layout.hyphenation.label()),
+                        format!(
+                            "{}: {}",
+                            labels.hyphenation,
+                            self.language.hyphenation(reader.state.layout.hyphenation)
+                        ),
                         Command::Hyphenation,
                     ),
-                    ("Font hinting".into(), Command::Hinting),
-                    ("Fractional positions".into(), Command::Fractional),
-                    ("Reset book typography".into(), Command::ResetTypography),
+                    (labels.hinting.into(), Command::Hinting),
+                    (labels.fractional.into(), Command::Fractional),
+                    (labels.reset_typography.into(), Command::ResetTypography),
                 ])
                 .collect(),
         }
-    }
-    fn render_keyboard(&self, reader: &Reader, levels: u16) -> Result<Vec<u8>> {
-        let layout = reader.state.layout;
-        let geometry = crate::menu::Geometry::new(layout.width, layout.height)?;
-        geometry.keyboard()?;
-        let width = layout.width as usize;
-        let mut canvas = Canvas {
-            pixels: vec![255; width * layout.height as usize],
-            width,
-        };
-        let label = |text: &str, cell_width: usize, height: usize, size, bold| {
-            reader.render_styled_cell(
-                text,
-                cell_width as u32,
-                height as u32,
-                levels,
-                crate::controller::CellStyle::Label { size, bold },
-            )
-        };
-        // The field shows the end of the text with a cursor, or the error.
-        let tail: String = self
-            .query()
-            .graphemes(true)
-            .rev()
-            .take(26)
-            .collect::<Vec<_>>()
-            .into_iter()
-            .rev()
-            .collect();
-        let field = match &self.error {
-            Some(error) => error.graphemes(true).take(64).collect(),
-            None => format!("{tail}_"),
-        };
-        let (top, height) = geometry.row(0);
-        let (top, height) = (top as usize, height as usize);
-        canvas.chevron(26, top + height / 2, false, 0);
-        canvas.blit(
-            44,
-            top,
-            &label(&field, width - 44, height, 24, false)?,
-            width - 44,
-            false,
-        );
-        canvas.rule(top + height - 1);
-        let (entries, selected) = self.menu(reader);
-        for (index, (text, _)) in entries.iter().enumerate() {
-            let (row, x, key_width) = geometry.key(index);
-            let (top, height) = geometry.row(row);
-            let (x, key_width, top, height) = (
-                x as usize,
-                key_width as usize,
-                top as usize,
-                height as usize,
-            );
-            let selected = selected == index;
-            if selected {
-                canvas.fill(x, top, key_width, height, 0);
-            }
-            // Keys are set from the left margin; copy their ink centered.
-            let size = if text.chars().count() == 1 { 28 } else { 22 };
-            let cell = label(text, key_width.max(160), height, size, false)?;
-            let cell_width = key_width.max(160);
-            let columns =
-                (0..cell_width).filter(|x| (0..height).any(|y| cell[y * cell_width + x] < 255));
-            let (left, right) = (
-                columns.clone().min().unwrap_or(0),
-                columns.max().unwrap_or(0),
-            );
-            let span = (right + 1 - left).min(key_width);
-            let offset = x + (key_width - span) / 2;
-            for y in 0..height {
-                for dx in 0..span {
-                    let value = cell[y * cell_width + left + dx];
-                    canvas.pixels[(top + y) * width + offset + dx] =
-                        if selected { 255 - value } else { value };
-                }
-            }
-            canvas.fill(x + key_width - 1, top, 1, height, 0);
-            canvas.fill(x, top + height - 1, key_width, 1, 0);
-        }
-        Ok(canvas.pixels)
     }
     /// Renders the current view, with an hourglass in the top-right corner
     /// while background work is pending.
@@ -3042,8 +3770,7 @@ impl ReaderUi {
         }
         Ok(pixels)
     }
-    /// Draws book progress and battery charge in the rows the layout keeps
-    /// free below the text.
+    /// Reading footer uses only the currently loaded chapter and metadata.
     fn status_line(&self, reader: &Reader, pixels: &mut Vec<u8>, levels: u16) -> Result<()> {
         let layout = reader.state.layout;
         if layout.footer == 0 {
@@ -3051,39 +3778,75 @@ impl ReaderUi {
         }
         let (width, rows) = (layout.width as usize, STATUS_INK_ROWS as usize);
         let top = (layout.height as usize - rows) * width;
-        let inset = layout.margin.max(12) as usize;
-        // A label is set from its cell's left margin; copy its ink to where
-        // it belongs, ending at `end` or else starting at the inset.
-        let mut label = |text: &str, end: Option<usize>| -> Result<()> {
+        let inset = (layout.margin as usize).max(12).min(width / 16);
+        let side = (width / 4).min(128);
+        let mut label = |text: &str, start: usize, space: usize, align: i8| -> Result<()> {
             let style = crate::controller::CellStyle::Label {
                 size: 14,
                 bold: false,
             };
+            let stride = (space + 40).max(80).min(width);
             let cell =
-                reader.render_styled_cell(text, layout.width, STATUS_INK_ROWS, levels, style)?;
-            let columns = (0..width).filter(|x| (0..rows).any(|y| cell[y * width + x] < 255));
-            let (Some(left), Some(right)) = (columns.clone().min(), columns.max()) else {
+                reader.render_styled_cell(text, stride as u32, STATUS_INK_ROWS, levels, style)?;
+            let mut columns = (0..stride).filter(|x| (0..rows).any(|y| cell[y * stride + x] < 255));
+            let Some(left) = columns.next() else {
                 return Ok(());
             };
-            let span = right + 1 - left;
-            let start = end.map_or(inset, |end| end.saturating_sub(span));
-            if start + span > width {
+            let span = columns.next_back().unwrap_or(left) + 1 - left;
+            if span > space {
                 return Ok(());
             }
+            let x = start
+                + match align {
+                    -1 => 0,
+                    0 => (space - span) / 2,
+                    _ => space - span,
+                };
             for y in 0..rows {
-                pixels[top + y * width + start..][..span]
-                    .copy_from_slice(&cell[y * width + left..][..span]);
+                pixels[top + y * width + x..][..span]
+                    .copy_from_slice(&cell[y * stride + left..][..span]);
             }
             Ok(())
         };
-        if let Some(percent) = reader.book_progress_percent() {
-            label(&format!("{percent}%"), None)?;
+        let page = reader.page_index() + 1;
+        let mut progress = page.to_string();
+        if reader.is_indexed() {
+            progress.push_str(&format!("/{}", reader.page_count()));
+            if let Some(percent) = reader.book_progress_percent() {
+                progress.push_str(&format!("  {}", home::progress_label(reader, percent)));
+            }
         }
+        let right = if width < 240 { inset } else { width - side };
+        label(&progress, right, width - right - inset, 1)?;
+        if width < 240 {
+            return Ok(());
+        }
+        let chapter = reader.position().chapter;
+        // Narrow the candidates by filename before resolving relative EPUB
+        // paths. Native FB2/OPUB references need no parsing or allocation.
+        let title = reader.document.document_href(chapter).and_then(|target| {
+            reader.document.metadata.contents.iter().find_map(|entry| {
+                let href = entry.href.split('#').next().unwrap_or_default();
+                let matches = if entry.base.is_empty() {
+                    href == target
+                } else {
+                    href.rsplit('/').next() == target.rsplit('/').next()
+                        && crate::navigation::resolve(&entry.base, href)
+                            .is_ok_and(|(path, _)| path == *target)
+                };
+                (matches && !entry.title.trim().is_empty()).then_some(entry.title.trim())
+            })
+        });
+        let heading = match title {
+            Some(name) => name.chars().take(96).collect(),
+            None if self.language == Language::Russian => format!("Глава {}", chapter + 1),
+            None => format!("Chapter {}", chapter + 1),
+        };
+        label(&heading, side + 5, width - 2 * (side + 5), 0)?;
         if let Some(percent) = self.battery {
-            // A cell outline with its terminal, filled to the charge.
             const BODY: (usize, usize) = (22, 11);
-            let x = width.saturating_sub(inset + BODY.0 + 2);
-            label(&format!("{percent}%"), Some(x.saturating_sub(6)))?;
+            let x = inset;
+            label(&format!("{percent}%"), x + 30, side - x - 30, -1)?;
             let mut canvas = Canvas {
                 pixels: std::mem::take(pixels),
                 width,
@@ -3098,10 +3861,49 @@ impl ReaderUi {
         }
         Ok(())
     }
+    /// Draw on the returned page only, keeping the cached raster reusable.
+    fn bookmark_ribbon(reader: &Reader, pixels: &mut [u8]) {
+        let Some(book) = reader.state.books.get(&reader.document.metadata.id) else {
+            return;
+        };
+        if !book
+            .bookmarks
+            .iter()
+            .any(|m| m.location == reader.position())
+        {
+            return;
+        }
+        let layout = reader.state.layout;
+        let width = layout.width as usize;
+        let margin = layout.margin as usize;
+        let ribbon = margin.clamp(8, 16);
+        let left = width - ribbon - margin.saturating_sub(ribbon).min(16) / 2;
+        for x in 0..ribbon {
+            let height = ribbon * 3 / 2 - x.min(ribbon - 1 - x);
+            for y in 0..height {
+                // Even with zero margins, preserve any ink under the tip.
+                let pixel = &mut pixels[y * width + left + x];
+                *pixel = !*pixel;
+            }
+        }
+    }
+
     fn render_view(&self, reader: &mut Reader, levels: u16) -> Result<Vec<u8>> {
+        if self.panel == Some(Panel::Games) {
+            return self.render_games(reader, levels);
+        }
+        if self.panel == Some(Panel::Workshop) {
+            return self.render_workshop(reader, levels);
+        }
+        if self.home_active(reader) {
+            return self.render_home(reader, levels);
+        }
+        let labels = self.language.labels();
         let Some(panel) = self.panel else {
             let mut pixels = reader.render(levels)?;
             self.status_line(reader, &mut pixels, levels)?;
+            self.guide(reader, &mut pixels);
+            Self::bookmark_ribbon(reader, &mut pixels);
             return Ok(pixels);
         };
         if matches!(panel, Panel::SelectWord) {
@@ -3114,9 +3916,9 @@ impl ReaderUi {
                 _ => reader.render(levels)?,
             };
             let instruction = if self.word_pending.is_some() {
-                "Tap end word; arrows pan; Back"
+                labels.select_end
             } else {
-                "Tap word; arrows pan; Back exits"
+                labels.select_start
             };
             let footer = reader.render_cell(instruction, width as u32, 80, levels)?;
             let offset = height
@@ -3130,8 +3932,14 @@ impl ReaderUi {
             pixels[offset..offset + width].fill(0);
             return Ok(pixels);
         }
+        if panel == Panel::Bookmarks {
+            return self.render_bookmarks(reader, levels);
+        }
         if self.is_editing() {
             return self.render_keyboard(reader, levels);
+        }
+        if let Some(sheet) = self.type_sheet(reader.state.layout) {
+            return self.render_type_sheet(reader, levels, sheet);
         }
         if matches!(panel, Panel::LinkPreview) {
             let preview = self.preview.as_ref().expect("preview panel");
@@ -3139,11 +3947,12 @@ impl ReaderUi {
                 crate::menu::Geometry::new(reader.state.layout.width, reader.state.layout.height)?;
             let mut rows = vec![String::new(); geometry.rows];
             rows[0] = format!(
-                "< Back | Preview {}/{}",
+                "{} {}/{}",
+                labels.preview,
                 preview.page_index() + 1,
                 preview.page_count()
             );
-            rows[geometry.rows - 1] = "< Close | Follow link >".into();
+            rows[geometry.rows - 1] = labels.follow.into();
             let mut pixels = reader.render_rows(&rows, None, levels)?;
             let body = reader.render_preview(preview, levels)?;
             let width = reader.state.layout.width as usize;
@@ -3151,54 +3960,76 @@ impl ReaderUi {
             pixels[top * width..top * width + body.len()].copy_from_slice(&body);
             return Ok(pixels);
         }
-        let reader_title = reader.book_progress_percent().map_or_else(
-            || "Reader".to_string(),
-            |percent| format!("Reader ~{percent}%"),
-        );
+        let reader_title = if let Some((done, total, _)) = reader.document.book_index_progress() {
+            let percent = (u64::from(done) * 100 / total.max(1)).min(99);
+            format!("{} · {} {percent}%", labels.reader, labels.indexing)
+        } else {
+            reader.book_progress_percent().map_or_else(
+                || labels.reader.to_string(),
+                |percent| format!("{} ~{percent}%", labels.reader),
+            )
+        };
         let title = match panel {
-            Panel::Errors => "Scan errors",
-            Panel::Diagnostic(_) => "Error details",
-            Panel::Search | Panel::CatalogSearch | Panel::DeviceText(_) => "Search",
+            Panel::Games | Panel::Workshop | Panel::WorkshopText => labels.games,
+            Panel::Errors => labels.scan_errors,
+            Panel::Diagnostic(_) => labels.error_details,
+            Panel::Search
+            | Panel::CatalogSearch
+            | Panel::CatalogUrl
+            | Panel::CatalogName
+            | Panel::DeviceText(_)
+            | Panel::BookmarkName(_)
+            | Panel::EditGenres => labels.search,
             Panel::Device => &self.device_title,
-            Panel::Results => "Search results",
+            Panel::Results => labels.search_results,
             Panel::Root => &reader_title,
-            Panel::Book => "This book",
-            Panel::Settings => "Settings",
-            Panel::Rotation => "Screen orientation",
+            Panel::Book => labels.book,
+            Panel::Settings => labels.settings,
+            Panel::Language => labels.language,
+            Panel::Rotation => labels.orientation,
             Panel::Tailnet => "Tailnet",
             Panel::Catalog => &self.catalog_title,
-            Panel::Kosync => "KOReader sync",
-            Panel::Contents => "Contents",
-            Panel::Chapters => "Chapters",
-            Panel::GoTo => "Go to",
-            Panel::SyncConflict => "Keep which position?",
-            Panel::Bookmarks => "Bookmarks",
-            Panel::Clippings => "Clippings",
-            Panel::Clipping(_) => "Saved excerpt",
-            Panel::ClippingDelete => "Delete excerpt?",
-            Panel::SelectWord => "Select word",
-            Panel::WordPreview => "Selected text",
-            Panel::DictionaryResult => "Dictionary",
-            Panel::DictionaryChooser => "Choose dictionary",
-            Panel::WordList => "Choose source word",
-            Panel::Links => "Page links",
-            Panel::LinkPreview => "Link preview",
-            Panel::Typography => "Typography",
-            Panel::Fonts => "Font",
-            Panel::Gestures => "Gestures while reading",
-            Panel::Remote => "Remote buttons",
-            Panel::Light => "Frontlight",
-            Panel::Power => "Automatic sleep",
-            Panel::Refresh => "Full refresh",
-            Panel::Update => "Firmware update",
-            Panel::Library if self.library.truncated => "Library (incomplete)",
-            Panel::Library => "Library",
-            Panel::Books => "All books",
-            Panel::Delete => "Delete a book",
-            Panel::DeleteConfirm(_) => "Delete this book?",
-            Panel::Recent => "Recent books",
-            Panel::Folders | Panel::Folder(_) => "Folders",
+            Panel::Kosync => labels.kosync,
+            Panel::Contents => labels.contents,
+            Panel::Chapters => labels.chapters,
+            Panel::GoTo => labels.go_to,
+            Panel::SyncConflict => labels.keep_position,
+            Panel::Bookmarks => labels.bookmarks,
+            Panel::Clippings => labels.clippings,
+            Panel::Clipping(_) => labels.saved_excerpt,
+            Panel::ClippingDelete => labels.confirm_delete_excerpt,
+            Panel::SelectWord => labels.select_word,
+            Panel::WordPreview => labels.selected_text,
+            Panel::DictionaryResult => labels.dictionary,
+            Panel::DictionaryChooser => labels.choose_dictionary,
+            Panel::WordList => labels.choose_word,
+            Panel::Links => labels.page_links,
+            Panel::LinkPreview => labels.link_preview,
+            Panel::Typography => labels.typography,
+            Panel::Fonts => labels.font,
+            Panel::Gestures => labels.reading_gestures,
+            Panel::Remote => labels.remote_buttons,
+            Panel::Light => labels.frontlight,
+            Panel::Power => labels.power,
+            Panel::Refresh => labels.refresh,
+            Panel::Update => labels.update,
+            Panel::Library if self.library.truncated => labels.incomplete,
+            Panel::Library => labels.library,
+            Panel::Books => labels.all_books,
+            Panel::Filter(kind) => kind.filter_title(self.language),
+            Panel::Groups(kind) => kind.title(self.language),
+            Panel::Members(kind, i) => self
+                .groups
+                .get(i)
+                .map_or(kind.title(self.language), |g| g.label.as_str()),
+            Panel::Delete => labels.delete_book,
+            Panel::DeleteConfirm(_) => labels.confirm_delete_book,
+            Panel::Recent => labels.recent,
+            Panel::Folders | Panel::Folder(_) => labels.folders,
         };
+        if panel.is_shelf() {
+            return self.render_shelf(reader, levels, panel, title);
+        }
         let (entries, selection) = self.menu(reader);
         let layout = reader.state.layout;
         let geometry = crate::menu::Geometry::new(layout.width, layout.height)?;
@@ -3220,10 +4051,14 @@ impl ReaderUi {
             )
         };
 
-        // Heading: a back chevron and the panel title or the current error.
+        // Keep the selected book visible while the archive is being read.
         let (top, height) = geometry.row(0);
         let (top, height) = (top as usize, height as usize);
-        let heading = self.error.as_deref().unwrap_or(title);
+        let heading = if self.is_opening() {
+            labels.opening_book
+        } else {
+            self.error.as_deref().unwrap_or(title)
+        };
         canvas.chevron(26, top + height / 2, false, 0);
         canvas.blit(
             44,
@@ -3237,11 +4072,11 @@ impl ReaderUi {
             let (top, height) = geometry.row(row);
             let (top, height) = (top as usize, height as usize);
             let Some((label, command)) = entries.get(start + row - 1) else {
-                if entries.is_empty() && row == 1 {
+                if entries.len() == 0 && row == 1 {
                     canvas.blit(
                         0,
                         top,
-                        &cell("No entries", width, height as u32, 26, false)?,
+                        &cell(labels.no_entries, width, height as u32, 26, false)?,
                         width,
                         false,
                     );
@@ -3249,11 +4084,8 @@ impl ReaderUi {
                 continue;
             };
             let selected = selection == start + row - 1;
-            let ink = if selected { 255 } else { 0 };
-            if selected {
-                canvas.fill(0, top, width, height - 1, 0);
-            }
-            let control = self.control(reader, command);
+            let ink = 0;
+            let control = self.control(reader, &command);
             let (text_width, text_height) = match control {
                 Control::None => (width, height),
                 Control::Submenu => (width - 48, height),
@@ -3261,13 +4093,33 @@ impl ReaderUi {
                 // The label sits above the slider track or the bar.
                 Control::Slider { .. } | Control::Progress(_) => (width, height * 11 / 20),
             };
-            canvas.blit(
-                0,
-                top,
-                &cell(label, text_width, text_height as u32, 26, false)?,
-                text_width,
-                selected,
-            );
+            if let Command::DeviceRow(_) = command
+                && let Some((title, caption)) = label.split_once('\n')
+            {
+                let mid = top + height / 2;
+                canvas.blit(
+                    6,
+                    mid - 34,
+                    &cell(title, text_width - 12, 38, 22, true)?,
+                    text_width - 12,
+                    false,
+                );
+                canvas.blit(
+                    6,
+                    mid + 4,
+                    &cell(caption, text_width - 12, 30, 17, false)?,
+                    text_width - 12,
+                    false,
+                );
+            } else {
+                canvas.blit(
+                    6,
+                    top,
+                    &cell(&label, text_width - 12, text_height as u32, 26, false)?,
+                    text_width - 12,
+                    false,
+                );
+            }
             let middle = top + height / 2;
             match control {
                 Control::None => {}
@@ -3294,8 +4146,8 @@ impl ReaderUi {
                     let (y0, y1) = (top + height * 12 / 20, top + height * 16 / 20);
                     for step in 0..positions {
                         let (x0, x1) = (
-                            step * width / positions + 3,
-                            (step + 1) * width / positions - 3,
+                            (step * width / positions + 3).max(20),
+                            ((step + 1) * width / positions - 3).min(width - 20),
                         );
                         canvas.frame(x0, y0, x1 - x0, y1 - y0, ink);
                         if (1..=position).contains(&step) {
@@ -3303,6 +4155,9 @@ impl ReaderUi {
                         }
                     }
                 }
+            }
+            if selected {
+                canvas.highlight(top, height);
             }
         }
 
@@ -3340,6 +4195,15 @@ impl ReaderUi {
             }
         }
         for row in 0..=count {
+            if panel == Panel::Device
+                && row > 0
+                && self
+                    .device_rows
+                    .get(start + row - 1)
+                    .is_none_or(|entry| matches!(entry.kind, DeviceRowKind::Info))
+            {
+                continue;
+            }
             let (top, height) = geometry.row(row);
             canvas.rule((top + height - 1) as usize);
         }

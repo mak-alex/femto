@@ -5,7 +5,7 @@ use crate::{
 };
 use std::{
     fs::{self, File, OpenOptions},
-    io::{self, Write},
+    io::{self, Read, Write},
     path::{Path, PathBuf},
     sync::atomic::{AtomicU32, Ordering},
 };
@@ -32,6 +32,46 @@ pub struct Ready {
     pub metadata: Metadata,
     pub bytes: u64,
 }
+/// Check an unpublished transfer with the same decoders used for reading.
+/// The extension is a local choice, never a filename supplied by a server.
+pub fn validate_file(
+    mut file: File,
+    extension: &str,
+    mut check: impl FnMut() -> io::Result<()>,
+) -> Result<Metadata> {
+    if !matches!(extension, "epub" | "fb2" | "fb2.zip" | "txt") {
+        return Err(Error::Document("unsupported download format".into()));
+    }
+    if extension == "txt" {
+        // The normal plain-text reader accepts legacy single-byte encodings.
+        // Reject binary data or HTML error pages served as text/plain first.
+        let mut prefix = [0; 1024];
+        let len = file.metadata()?.len().min(prefix.len() as u64) as usize;
+        file.read_exact(&mut prefix[..len])?;
+        let prefix = &prefix[..len];
+        let utf16 = prefix.starts_with(&[0xff, 0xfe]) || prefix.starts_with(&[0xfe, 0xff]);
+        let head = String::from_utf8_lossy(prefix.strip_prefix(b"\xef\xbb\xbf").unwrap_or(prefix))
+            .trim_start()
+            .to_ascii_lowercase();
+        if len == 0
+            || !utf16
+                && (prefix.contains(&0)
+                    || head.starts_with("<html")
+                    || head.starts_with("<!doctype html")
+                    || head.starts_with("pk\x03\x04"))
+        {
+            return Err(Error::Document("invalid TXT download".into()));
+        }
+    }
+    // from_file rewinds and hashes this exact descriptor. The logical path
+    // simply selects the parser while the temporary file retains .part.
+    let logical = PathBuf::from(format!("book.{extension}"));
+    let mut document = Document::from_file(&logical, file, &mut check)?;
+    check()?;
+    document.chapter(0)?;
+    Ok(document.metadata.clone())
+}
+
 impl Staged {
     pub fn new(directory: &Path) -> Result<Self> {
         for _ in 0..1024 {
@@ -64,15 +104,33 @@ impl Staged {
         }
         Err(Error::Limit("download staging collisions"))
     }
-    pub fn validate(mut self) -> Result<Ready> {
+    pub fn validate(self) -> Result<Ready> {
+        self.validate_as("epub", || Ok(()))
+    }
+    pub fn validate_as(
+        mut self,
+        extension: &str,
+        check: impl FnMut() -> io::Result<()>,
+    ) -> Result<Ready> {
         let mut file = self.temporary.file.take().expect("staging file owned");
         file.flush()?;
         file.sync_all()?;
         drop(file);
-        let mut document = Document::open_epub(&self.temporary.path)?;
-        document.chapter(0)?;
-        let metadata = document.metadata.clone();
-        drop(document);
+        let mut file = File::open(&self.temporary.path)?;
+        // Some Atom feeds label /fb2 as FictionBook XML yet deliver a ZIP.
+        // The signature chooses which validator to run, never whether to run it.
+        let extension = if matches!(extension, "fb2" | "fb2.zip") {
+            let mut signature = [0; 4];
+            file.read_exact(&mut signature)?;
+            if signature == *b"PK\x03\x04" {
+                "fb2.zip"
+            } else {
+                "fb2"
+            }
+        } else {
+            extension
+        };
+        let metadata = validate_file(file, extension, check)?;
         if metadata.id.len() != 64 || !metadata.id.bytes().all(|b| b.is_ascii_hexdigit()) {
             return Err(Error::Document("invalid book content hash".into()));
         }
@@ -81,7 +139,7 @@ impl Staged {
             .path
             .parent()
             .expect("staging parent")
-            .join(format!("book-{}.epub", metadata.id));
+            .join(format!("book-{}.{extension}", metadata.id));
         Ok(Ready {
             temporary: self.temporary,
             destination,

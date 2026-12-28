@@ -66,3 +66,23 @@ fn unsupported_destinations_are_not_browsable() {
     assert_eq!(browser.destinations()[0].label, "Next page");
     assert!(browser.destinations()[0].paging);
 }
+
+#[test]
+fn pagination_stops_cycles_and_allows_manual_fallback_for_large_pages() {
+    let page = |n| feed(&format!("https://example.org/list?page={n}"));
+    let mut browser = Browser::new(page(1));
+    let mut second = page(2);
+    second.links[1].resolved = Some("https://example.org/list?page=3".into());
+    assert!(browser.append(second));
+    let mut large = page(3);
+    large.publications[0].title = "x".repeat(1024 * 1024);
+    assert!(!browser.can_append(&large));
+    assert!(!browser.append(large));
+    assert_eq!(
+        browser.continuation(),
+        Some("https://example.org/list?page=3")
+    );
+    assert!(browser.append(page(3)));
+    assert_eq!(browser.continuation(), None);
+    assert_eq!(browser.publications().count(), 3);
+}

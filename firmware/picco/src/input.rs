@@ -8,7 +8,7 @@ use esp_idf_svc::hal::{
 use femto_picco_board::{
     input::{Buttons, Press, Switch, Turn, ViewGate},
     orientation::Orientation,
-    touch::{Gesture, MAX_REPORT, Touch},
+    touch::{Gesture, MAX_REPORT, Touch, classify_swipe},
 };
 use std::{
     sync::{
@@ -20,6 +20,10 @@ use std::{
     time::{Duration, Instant},
 };
 
+#[path = "startup_home.rs"]
+mod startup_home;
+pub use startup_home::StartupHome;
+
 #[derive(Clone, Copy)]
 pub enum Event {
     /// The power button: sleep while reading, select inside menus.
@@ -27,6 +31,10 @@ pub enum Event {
     /// Opens the menu or activates its selection.
     Select,
     Back,
+    Home,
+    EdgeBack,
+    Brightness(i8),
+    Warmth(i8),
     /// A page button, named for its turn in the lower-forward arrangement.
     Button(Turn),
     Swipe(Turn),
@@ -40,6 +48,29 @@ pub enum Event {
         x: u16,
         y: u16,
     },
+}
+
+impl From<Gesture> for Event {
+    fn from(gesture: Gesture) -> Self {
+        use femto_reader::ui::Gesture as ReadingGesture;
+        match gesture {
+            Gesture::Tap { x, y } => Self::Tap { x, y },
+            Gesture::Home => Self::Home,
+            Gesture::Back => Self::EdgeBack,
+            Gesture::Brightness(steps) => Self::Brightness(steps),
+            Gesture::Warmth(steps) => Self::Warmth(steps),
+            Gesture::Swipe(turn) => Self::Swipe(turn),
+            Gesture::Slide { up: true } => Self::Gesture(ReadingGesture::SwipeUp),
+            Gesture::Slide { up: false } => Self::Gesture(ReadingGesture::SwipeDown),
+            Gesture::Hold { .. } => Self::Gesture(ReadingGesture::Hold),
+        }
+    }
+}
+
+/// The diagnostic console receives coordinates already in the active view.
+pub fn drag(orientation: Orientation, from: (u16, u16), to: (u16, u16)) -> Option<Event> {
+    let (width, height) = orientation.dimensions();
+    classify_swipe(width, height, from, to).map(Event::from)
 }
 
 pub struct TouchDevice {
@@ -176,35 +207,29 @@ impl TouchDevice {
     }
     fn poll(&mut self, now: u64) -> Result<Option<Event>, String> {
         self.gestures.expire(now);
-        if self.gestures.held(now).is_some() {
-            return Ok(Some(Event::Gesture(femto_reader::ui::Gesture::Hold)));
+        if let Some(held) = self.gestures.held(now) {
+            return Ok(Some(Event::from(held)));
         }
         if !self.enabled || self.irq.is_high() {
             return Ok(None);
         }
         let mut report = [0; MAX_REPORT];
         let len = self.read_report(&mut report)?;
+        if len == 0 {
+            // A spurious IRQ with no report must not suppress the next down.
+            self.gestures.cancel_active();
+            return Ok(None);
+        }
         if len < 3 {
             self.gestures.cancel();
             return Ok(None);
         }
-        Ok(self
-            .gestures
-            .report(&report[..len], now)
-            .map(|gesture| match gesture {
-                Gesture::Tap { x, y } => Event::Tap { x, y },
-                Gesture::Swipe(turn) => Event::Swipe(turn),
-                Gesture::Slide { up: true } => Event::Gesture(femto_reader::ui::Gesture::SwipeUp),
-                Gesture::Slide { up: false } => {
-                    Event::Gesture(femto_reader::ui::Gesture::SwipeDown)
-                }
-                Gesture::Hold { .. } => Event::Gesture(femto_reader::ui::Gesture::Hold),
-            }))
+        Ok(self.gestures.report(&report[..len], now).map(Event::from))
     }
 }
 
 struct LightRegisters<'a>(&'a mut I2cDriver<'static>);
-struct ChargerRegisters<'a>(&'a mut I2cDriver<'static>);
+pub(crate) struct ChargerRegisters<'a>(pub(crate) &'a mut I2cDriver<'static>);
 
 impl femto_picco_board::battery::Registers for ChargerRegisters<'_> {
     type Error = String;
@@ -334,6 +359,7 @@ fn wake_on_low(pin: &mut PinDriver<'static, Input>, handle: usize) -> Result<(),
 
 pub struct InputTask {
     events: Receiver<(u64, Instant, Event)>,
+    pub startup_home: Arc<StartupHome>,
     battery: Arc<Mutex<Option<(Instant, femto_picco_board::battery::Sample)>>>,
     commands: SyncSender<Command>,
     waker: Waker,
@@ -369,6 +395,8 @@ impl InputTask {
         mut read_battery: impl FnMut() -> Option<[u16; 3]> + Send + 'static,
     ) -> Result<Self, String> {
         let (sender, events) = mpsc::sync_channel(8);
+        let startup_home = Arc::new(StartupHome::default());
+        let home = startup_home.clone();
         let (commands, requests) = mpsc::sync_channel::<Command>(4);
         let battery = Arc::new(Mutex::new(None));
         let battery_sample = battery.clone();
@@ -446,8 +474,11 @@ impl InputTask {
                                     break;
                                 }
                                 if let Some(device) = &mut touch {
-                                    device.gestures.set_orientation(orientation);
-                                    device.gestures.cancel();
+                                    if startup_home.active() {
+                                        device.gestures.reset_startup_view(orientation);
+                                    } else {
+                                        device.gestures.reset_view(orientation);
+                                    }
                                 }
                                 let _ = reply.try_send(());
                             }
@@ -510,11 +541,10 @@ impl InputTask {
                         match device.poll(now) {
                             Ok(event) => {
                                 touch_errors = 0;
-                                if let Some(event) = event {
-                                    if let Some(generation) = view.touch() {
-                                        let _ =
-                                            sender.try_send((generation, Instant::now(), event));
-                                    }
+                                if let Some(event) = event
+                                    && let Some(generation) = startup_home.route(&view, event)
+                                {
+                                    let _ = sender.try_send((generation, Instant::now(), event));
                                 }
                             }
                             Err(error) => {
@@ -556,17 +586,21 @@ impl InputTask {
                     if let Some(device) = touch.as_mut().filter(|device| device.enabled) {
                         let _ = device.irq.enable_interrupt();
                     }
-                    let due = battery_at
-                        .map_or(Duration::ZERO, |at| BATTERY_EVERY.saturating_sub(at.elapsed()));
+                    let due = battery_at.map_or(Duration::ZERO, |at| {
+                        BATTERY_EVERY.saturating_sub(at.elapsed())
+                    });
                     task::wait_notification(TickType::from(due).ticks());
                 }
                 running.set(0);
                 release_controls();
-                unsafe { esp_idf_svc::sys::esp_unregister_shutdown_handler(Some(release_controls)) };
+                unsafe {
+                    esp_idf_svc::sys::esp_unregister_shutdown_handler(Some(release_controls))
+                };
             })
             .map_err(|e| e.to_string())?;
         Ok(Self {
             events,
+            startup_home: home,
             battery,
             commands,
             waker,

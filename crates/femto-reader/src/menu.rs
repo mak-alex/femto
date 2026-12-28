@@ -4,8 +4,6 @@ use crate::{Error, Result};
 pub(crate) struct Geometry {
     pub rows: usize,
     pub items: usize,
-    pub columns: usize,
-    width: u32,
     height: u32,
 }
 impl Geometry {
@@ -18,13 +16,14 @@ impl Geometry {
         Ok(Self {
             rows,
             items,
-            columns: 36_usize.div_ceil(items),
-            width,
             height,
         })
     }
+    pub(crate) fn height(&self) -> u32 {
+        self.height
+    }
     pub fn keyboard(&self) -> Result<()> {
-        if self.width / (self.columns as u32) < 80 {
+        if self.height < 400 {
             return Err(Error::Layout("keyboard viewport too small"));
         }
         Ok(())
@@ -34,25 +33,6 @@ impl Geometry {
     }
     pub fn row_at(&self, y: u32) -> Option<usize> {
         cell_at(y, self.height, self.rows)
-    }
-    pub fn key(&self, index: usize) -> (usize, u32, u32) {
-        let (row, column, columns) = if index < 36 {
-            (index / self.columns + 1, index % self.columns, self.columns)
-        } else {
-            (self.rows - 1, index - 36, 4)
-        };
-        let (x, width) = bounds(column, self.width, columns);
-        (row, x, width)
-    }
-    pub fn key_at(&self, x: u32, row: usize) -> Option<usize> {
-        if row == 0 || row >= self.rows {
-            return None;
-        }
-        if row == self.rows - 1 {
-            return cell_at(x, self.width, 4).map(|c| 36 + c);
-        }
-        let index = (row - 1) * self.columns + cell_at(x, self.width, self.columns)?;
-        (index < 36).then_some(index)
     }
 }
 fn bounds(index: usize, extent: u32, cells: usize) -> (u32, u32) {
@@ -83,13 +63,6 @@ mod tests {
             }
             assert_eq!(next, height);
             assert_eq!(geometry.row_at(height), None);
-            for index in 0..40 {
-                let (row, start, size) = geometry.key(index);
-                for x in start..start + size {
-                    assert_eq!(geometry.key_at(x, row), Some(index));
-                }
-                assert_eq!(geometry.key_at(width, row), None);
-            }
         }
     }
 }

@@ -8,7 +8,7 @@ license.workspace = true
 
 [features]
 native-mbedtls-tests = []
-desktop = ["dep:minifb"]
+desktop = ["dep:minifb", "dep:femto-picco-board"]
 
 [[bin]]
 name = "femto-simulator"
@@ -23,6 +23,7 @@ femto-catalog = { path = "../femto-catalog", features = ["tailnet"] }
 femto-reader = { path = "../femto-reader" }
 femto-kosync = { path = "../femto-kosync", features = ["reader"] }
 femto-microlink = { path = "../femto-microlink" }
+femto-picco-board = { path = "../femto-picco", optional = true }
 anyhow.workspace = true
 clap.workspace = true
 serde_json.workspace = true

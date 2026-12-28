@@ -65,7 +65,7 @@ fn every_book_opens_and_every_chapter_lays_out() {
     let mut books: Vec<_> = std::fs::read_dir(&directory)
         .unwrap()
         .map(|entry| entry.unwrap().path())
-        .filter(|path| path.extension().is_some_and(|e| e == "epub" || e == "txt"))
+        .filter(|path| femto_reader::document::is_book(path))
         .collect();
     books.sort();
     panic::set_hook(Box::new(|_| {}));

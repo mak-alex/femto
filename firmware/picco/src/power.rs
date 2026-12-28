@@ -41,19 +41,42 @@ fn hold(pin: i32, high: bool) -> Result<(), String> {
     check(unsafe { sys::gpio_set_direction(pin, sys::gpio_mode_t_GPIO_MODE_OUTPUT) })?;
     check(unsafe { sys::gpio_hold_en(pin) })
 }
+
+fn configure(light_sleep_enable: bool) -> Result<(), String> {
+    // The peripheral clock stays at 80 MHz down to this processor
+    // frequency, so no bus timing changes with it.
+    let config = sys::esp_pm_config_t {
+        max_freq_mhz: 240,
+        min_freq_mhz: 80,
+        light_sleep_enable,
+    };
+    check(unsafe { sys::esp_pm_configure(std::ptr::from_ref(&config).cast()) })
+}
+
+fn configure_wakeup(wake_after: Option<Duration>) -> Result<(), String> {
+    // ESP-IDF shares wake sources between light and deep sleep. Stop the idle
+    // hook from rearming its timer before clearing the timer and input GPIOs.
+    // This also works in crash recovery, where there may be no Awake lock.
+    configure(false)?;
+    check(unsafe {
+        sys::esp_sleep_disable_wakeup_source(sys::esp_sleep_source_t_ESP_SLEEP_WAKEUP_ALL)
+    })?;
+    if let Some(wake_after) = wake_after {
+        check(unsafe { sys::esp_sleep_enable_timer_wakeup(wake_after.as_micros() as u64) })?;
+    }
+    check(unsafe {
+        sys::esp_sleep_enable_ext1_wakeup(
+            1 << 2,
+            sys::esp_sleep_ext1_wakeup_mode_t_ESP_EXT1_WAKEUP_ANY_LOW,
+        )
+    })
+}
+
 /// Called only after saving, controller shutdown, file closure, and driver teardown.
 /// The power button wakes the device, and so does the timer when one is given.
 pub fn enter(wake_after: Option<Duration>) -> ! {
     let result = (|| -> Result<(), String> {
-        if let Some(wake_after) = wake_after {
-            check(unsafe { sys::esp_sleep_enable_timer_wakeup(wake_after.as_micros() as u64) })?;
-        }
-        check(unsafe {
-            sys::esp_sleep_enable_ext1_wakeup(
-                1 << 2,
-                sys::esp_sleep_ext1_wakeup_mode_t_ESP_EXT1_WAKEUP_ANY_LOW,
-            )
-        })?;
+        configure_wakeup(wake_after)?;
         check(unsafe {
             sys::esp_sleep_pd_config(
                 sys::esp_sleep_pd_domain_t_ESP_PD_DOMAIN_RTC_PERIPH,
@@ -101,14 +124,7 @@ impl Awake {
             )
         })?;
         check(unsafe { sys::esp_pm_lock_acquire(lock) })?;
-        // The peripheral clock stays at 80 MHz down to this processor
-        // frequency, so no bus timing changes with it.
-        let config = sys::esp_pm_config_t {
-            max_freq_mhz: 240,
-            min_freq_mhz: 80,
-            light_sleep_enable: true,
-        };
-        check(unsafe { sys::esp_pm_configure(std::ptr::from_ref(&config).cast()) })?;
+        configure(true)?;
         Ok(Self { lock, held: true })
     }
     pub fn hold(&mut self, awake: bool) {

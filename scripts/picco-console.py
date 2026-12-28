@@ -19,6 +19,7 @@ EVENTS = ["next", "prev", "select", "back", "power", "hold", "switch"]
 
 class Port:
     def __init__(self, path, timeout):
+        self.path = path
         self.fd = os.open(path, os.O_RDWR | os.O_NOCTTY | os.O_NONBLOCK)
         tty.setraw(self.fd)
         self.deadline = time.monotonic() + timeout
@@ -29,6 +30,19 @@ class Port:
         while select.select([self.fd], [], [], max(0, settled - time.monotonic()))[0]:
             if not os.read(self.fd, 4096):
                 raise OSError("USB disconnected")
+
+    def reopen(self):
+        # A truncated reply can leave this CDC connection silent until close.
+        # Never send the retry to a different device that reused the path.
+        old = os.fstat(self.fd)
+        os.close(self.fd)
+        self.fd = None
+        self.fd = os.open(self.path, os.O_RDWR | os.O_NOCTTY | os.O_NONBLOCK)
+        if not os.path.samestat(old, os.fstat(self.fd)):
+            raise OSError("USB device changed")
+        tty.setraw(self.fd)
+        self.pending.clear()
+        time.sleep(max(0, min(0.3, self.deadline - time.monotonic())))
 
     def write(self, data):
         while data:
@@ -65,9 +79,33 @@ class Port:
             on_line(line)
 
 
+def status_lines(port):
+    # USB diagnostics can end mid-line when the device's log buffer fills.
+    # Retry only the read-only query, preserving the caller's overall timeout.
+    deadline = port.deadline
+    try:
+        for interval in (1.2, 4.0, float("inf")):
+            port.deadline = min(deadline, time.monotonic() + interval)
+            try:
+                yield from port.lines()
+            except TimeoutError:
+                if port.deadline >= deadline:
+                    raise
+                port.deadline = deadline
+                port.reopen()
+                port.write(b"femto status\n")
+    finally:
+        port.deadline = deadline
+
+
 def status(port, expect_page):
     memory = {}
-    for line in port.lines():
+    library = None
+    for line in status_lines(port):
+        scan = re.search(rb"USB library: books=(\d+) hits=(\d+) ms=(\d+) scanning=(true|false)", line)
+        if scan:
+            library = dict(books=int(scan[1]), hits=int(scan[2]), ms=int(scan[3]),
+                           scanning=scan[4] == b"true")
         stack = re.search(rb"Stack usb status: minimum_free=(\d+)", line)
         if stack:
             memory["stack_minimum_free"] = int(stack[1])
@@ -79,6 +117,8 @@ def status(port, expect_page):
         if match:
             result = dict(page=int(match[1]), pages=int(match[2]), menu=match[3] == b"true")
             result["memory_bytes"] = memory
+            if library is not None:
+                result["library"] = library
             print(json.dumps(result))
             return 0 if expect_page is None or result["page"] == expect_page else 1
 
@@ -123,6 +163,27 @@ def listing(port, directory):
     port.write(f"femto ls {directory}".rstrip().encode() + b"\n")
     port.file_result(collect, echo=False)
     print(json.dumps(entries, indent=1, ensure_ascii=False))
+
+
+def card_inventory(port):
+    """Only display a complete inventory, even if other USB log lines interleave."""
+    data = bytearray()
+    size = crc = None
+    port.write(b"femto card\n")
+    for line in port.lines(echo=False):
+        begin = re.search(rb"USB card: begin (\d+) ([0-9a-f]{8})", line)
+        if begin:
+            size, crc = int(begin[1]), int(begin[2], 16)
+            data.clear()
+        elif b"USB card: end" in line:
+            break
+        elif size is not None:
+            row = re.fullmatch(rb"USB card: ((?:[0-9a-f]{2}){1,64})\r?", line)
+            if row:
+                data.extend(bytes.fromhex(row[1].decode("ascii")))
+    if len(data) != size or zlib.crc32(data) != crc:
+        raise ValueError("incomplete card inventory")
+    print(json.dumps(json.loads(data), indent=1, ensure_ascii=False))
 
 
 def frame(port, output, rotate):
@@ -206,6 +267,9 @@ def main():
     tap = commands.add_parser("tap", help="tap at reader-view coordinates")
     tap.add_argument("x", type=int)
     tap.add_argument("y", type=int)
+    drag = commands.add_parser("drag", help="swipe between two reader-view coordinates")
+    for coordinate in ("x1", "y1", "x2", "y2"):
+        drag.add_argument(coordinate, type=int)
     upload = commands.add_parser("put", help="copy a file below /sdcard/femto")
     upload.add_argument("source")
     upload.add_argument("destination")
@@ -213,6 +277,8 @@ def main():
         "update", help="copy a firmware image to the card and install it through recovery"
     ).add_argument("image")
     commands.add_parser("ls").add_argument("directory", nargs="?", default="")
+    commands.add_parser("card", help="count supported books and sample OPUB headers outside /sdcard/femto")
+    commands.add_parser("storage", help="save and expose the whole SD card as a USB drive until ejected")
     commands.add_parser("rm").add_argument("path")
     capture = commands.add_parser("frame", help="save the framebuffer as an upright PNG")
     capture.add_argument("output")
@@ -221,6 +287,8 @@ def main():
     args = parser.parse_args()
     if not 0 < args.timeout <= 300:
         parser.error("timeout must be between 0 and 300 seconds")
+    if args.command == "drag" and not all(0 <= v < 800 for v in (args.x1, args.y1, args.x2, args.y2)):
+        parser.error("drag coordinates must fit the Picco screen")
     path = args.port
     if path is None:
         found = glob.glob("/dev/serial/by-id/usb-Espressif_USB_JTAG_serial_debug_unit_*-if00")
@@ -238,6 +306,18 @@ def main():
             print(json.dumps(dict(installed=args.image)))
         elif args.command == "ls":
             listing(port, args.directory)
+        elif args.command == "card":
+            card_inventory(port)
+        elif args.command == "storage":
+            # The serial port disappears on reboot. This acknowledgement is
+            # for the handoff only. Never retry it or append a status query.
+            port.write(b"femto storage\n")
+            for line in port.lines():
+                if b"USB storage: ready" in line:
+                    print(json.dumps(dict(storage="restarting")))
+                    break
+                if b"USB storage: error " in line:
+                    raise RuntimeError(line.split(b"USB storage: error ", 1)[1].decode("utf-8", "replace").strip())
         elif args.command == "rm":
             port.write(f"femto rm {args.path}\n".encode())
             port.file_result(echo=False)
@@ -249,17 +329,20 @@ def main():
             commands = f"femto {args.command}\n"
             if args.command == "tap":
                 commands = f"femto tap {args.x} {args.y}\n"
+            if args.command == "drag":
+                commands = f"femto drag {args.x1} {args.y1} {args.x2} {args.y2}\n"
             if args.command == "swipe":
                 commands = f"femto swipe {args.direction}\n"
             if args.command in ("type", "choose"):
                 commands = f"femto {args.command} {args.text}\n"
             if args.command != "status":
                 commands += "femto status\n"
-            port.write(commands.encode("ascii"))
+            port.write(commands.encode("utf-8"))
             return status(port, args.expect_page)
         return 0
     finally:
-        os.close(port.fd)
+        if port.fd is not None:
+            os.close(port.fd)
 
 
 if __name__ == "__main__":

@@ -305,21 +305,34 @@ impl Updater {
     }
 
     /// The firmware update panel.
-    pub fn view(&self) -> UpdateView {
+    pub fn view(&self, lang: femto_reader::ui::Language) -> UpdateView {
+        let ru = lang == femto_reader::ui::Language::Russian;
         let megabytes = |bytes: u64| format!("{:.1}", bytes as f64 / 1e6);
-        let installed = || format!("Version {} is installed", short(&running()));
+        let installed = || {
+            if ru {
+                format!("Установлена версия {}", short(&running()))
+            } else {
+                format!("Version {} is installed", short(&running()))
+            }
+        };
         let (status, step) = match (&self.waiting, &self.step) {
             (_, Step::Checking) => (
                 installed(),
                 UpdateStep::Working {
-                    label: "Checking for updates".into(),
+                    label: lang.tr("Поиск обновлений", "Checking for updates").into(),
                     percent: None,
                 },
             ),
             (_, Step::Downloading(release, received)) => {
                 let received = (received.load(Ordering::Relaxed) as u64).min(release.bytes);
                 let label = if received == release.bytes {
-                    "Verifying the download".into()
+                    lang.tr("Проверка файла", "Verifying the download").into()
+                } else if ru {
+                    format!(
+                        "Загружено {} из {} МБ",
+                        megabytes(received),
+                        megabytes(release.bytes)
+                    )
                 } else {
                     format!(
                         "Downloaded {} of {} MB",
@@ -328,7 +341,11 @@ impl Updater {
                     )
                 };
                 (
-                    format!("Version {} is available", short(&release.version)),
+                    if ru {
+                        format!("Доступна версия {}", short(&release.version))
+                    } else {
+                        format!("Version {} is available", short(&release.version))
+                    },
                     UpdateStep::Working {
                         label,
                         percent: Some((received * 100 / release.bytes.max(1)) as u8),
@@ -336,28 +353,61 @@ impl Updater {
                 )
             }
             (Some(version), _) => (
-                format!("Version {} is ready to install", short(version)),
-                UpdateStep::Action("Install and restart".into()),
+                if ru {
+                    format!("Версия {} готова", short(version))
+                } else {
+                    format!("Version {} is ready to install", short(version))
+                },
+                UpdateStep::Action(
+                    lang.tr("Установить и перезапустить", "Install and restart")
+                        .into(),
+                ),
             ),
             (None, Step::Available(release)) => (
-                format!("Version {} is available", short(&release.version)),
-                UpdateStep::Action(format!("Download {} MB", megabytes(release.bytes))),
+                if ru {
+                    format!("Доступна версия {}", short(&release.version))
+                } else {
+                    format!("Version {} is available", short(&release.version))
+                },
+                UpdateStep::Action(if ru {
+                    format!("Загрузить {} МБ", megabytes(release.bytes))
+                } else {
+                    format!("Download {} MB", megabytes(release.bytes))
+                }),
             ),
             (None, Step::Current) => (
-                format!("Version {} is the latest", short(&running())),
-                UpdateStep::Action("Check again".into()),
+                if ru {
+                    format!("Версия {} актуальна", short(&running()))
+                } else {
+                    format!("Version {} is the latest", short(&running()))
+                },
+                UpdateStep::Action(lang.tr("Проверить снова", "Check again").into()),
             ),
-            (None, Step::Idle) => (installed(), UpdateStep::Action("Check for updates".into())),
+            (None, Step::Idle) => (
+                installed(),
+                UpdateStep::Action(lang.tr("Проверить обновления", "Check for updates").into()),
+            ),
         };
         UpdateView { status, step }
     }
 
     /// A short note for the status row when an update can be had.
-    pub fn notice(&self) -> Option<String> {
+    pub fn notice(&self, lang: femto_reader::ui::Language) -> Option<String> {
         match (&self.waiting, &self.step) {
-            (Some(version), _) => Some(format!("Update {} ready", short(version))),
-            (None, Step::Available(release)) => Some(format!("Update {}", short(&release.version))),
-            (None, Step::Downloading(..)) => Some("Downloading update".into()),
+            (Some(version), _) => Some(format!(
+                "{} {} {}",
+                lang.tr("Обновление", "Update"),
+                short(version),
+                lang.tr("готово", "ready")
+            )),
+            (None, Step::Available(release)) => Some(format!(
+                "{} {}",
+                lang.tr("Обновление", "Update"),
+                short(&release.version)
+            )),
+            (None, Step::Downloading(..)) => {
+                Some(lang.tr("Загрузка обновления", "Downloading update").into())
+            }
             _ => None,
         }
     }

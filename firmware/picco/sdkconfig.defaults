@@ -22,6 +22,8 @@ CONFIG_ESP32S3_DATA_CACHE_64KB=y
 CONFIG_ESP32S3_DATA_CACHE_LINE_64B=y
 CONFIG_ESP_MAIN_TASK_STACK_SIZE=98304
 CONFIG_FREERTOS_WATCHPOINT_END_OF_STACK=y
+# Keep the normal boot console on Serial/JTAG. Only the dedicated SD transfer
+# boot temporarily assigns the internal PHY to the TinyUSB MSC component.
 CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG=y
 # A TLS handshake is the reader's own arithmetic, and a tailnet join makes
 # two before its first packet. Optimising the C code for speed, precomputed

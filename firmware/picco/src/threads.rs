@@ -52,3 +52,22 @@ pub fn on_internal_stack<R: Send>(operation: impl FnOnce() -> R + Send) -> R {
     }
     result
 }
+
+/// Put the archive worker on the core opposite the main loop. ESP-IDF's
+/// default pthread priority (5) otherwise outranks the reader task (1).
+/// The configuration is local to the caller and only applies during spawn.
+pub fn book_step<T>(step: impl FnOnce() -> T) -> T {
+    let mut old = sys::esp_pthread_cfg_t::default();
+    if unsafe { sys::esp_pthread_get_cfg(&mut old) } != sys::ESP_OK {
+        return step();
+    }
+    let mut worker = old;
+    worker.pin_to_core = 1;
+    worker.prio = 1;
+    if unsafe { sys::esp_pthread_set_cfg(&worker) } != sys::ESP_OK {
+        return step();
+    }
+    let result = step();
+    unsafe { sys::esp_pthread_set_cfg(&old) };
+    result
+}

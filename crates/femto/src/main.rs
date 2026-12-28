@@ -85,10 +85,10 @@ enum Command {
     /// Browse OPDS navigation, facets, pagination, and publication metadata.
     #[cfg(all(unix, not(target_os = "espidf")))]
     OpdsBrowse(catalog::BrowseArgs),
-    /// Acquire one direct EPUB from an OPDS feed into a new validated file.
+    /// Acquire an EPUB, FB2, FB2.ZIP or TXT book from an OPDS feed into a new file.
     #[cfg(all(unix, not(target_os = "espidf")))]
     OpdsDownload(catalog::DownloadArgs),
-    /// Fetch an OPDS 2.0 catalog through HTTP or certificate-verified HTTPS.
+    /// Fetch an OPDS 1.x or 2.0 catalog through HTTP or certificate-verified HTTPS.
     #[cfg(all(unix, not(target_os = "espidf")))]
     OpdsFetch {
         source: String,
@@ -104,7 +104,7 @@ enum Command {
         #[arg(long, requires = "credentials")]
         allow_http_auth: bool,
     },
-    /// Inspect a saved OPDS 2.0 feed, resolving links against its original URL.
+    /// Inspect a saved OPDS 1.x or 2.0 feed, resolving links against its original URL.
     OpdsInspect {
         feed: PathBuf,
         #[arg(long)]

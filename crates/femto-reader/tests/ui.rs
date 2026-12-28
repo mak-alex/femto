@@ -664,24 +664,237 @@ fn finish_reflow(ui: &mut ReaderUi, reader: &mut Reader) {
 fn center_tap_and_button_selection_open_and_close_the_same_menu() {
     let mut reader = reader();
     let mut ui = ReaderUi::default();
+    ui.configure_library_scan("books".into(), 512).unwrap();
+    let position = reader.position();
+    let text = ui.render(&mut reader, 2).unwrap();
     assert_eq!(ui.tap(&mut reader, 240, 400).unwrap(), Effect::Redraw);
-    assert!(ui.is_open());
-    let pixels = ui.render(&mut reader, 2).unwrap();
-    assert_eq!(pixels.len(), 480 * 800);
-    assert!(pixels.iter().all(|p| matches!(p, 0 | 255)));
-    assert!(
-        pixels[100 * 480..200 * 480]
-            .iter()
-            .filter(|p| **p == 0)
-            .count()
-            > 30_000
+    let panel = ui.render(&mut reader, 2).unwrap();
+    assert_eq!(panel.len(), 480 * 800);
+    assert!(panel.iter().all(|p| matches!(p, 0 | 255)));
+    assert!(panel[110 * 480..555 * 480] == text[110 * 480..555 * 480]);
+    assert!(panel[710 * 480..] != text[710 * 480..]);
+    ui.select(&mut reader).unwrap();
+    let font = ui.render(&mut reader, 2).unwrap();
+    assert!(font != panel);
+    ui.back(&mut reader).unwrap();
+    assert!(panel == ui.render(&mut reader, 2).unwrap());
+    ui.tap(&mut reader, 45, 747).unwrap();
+    assert!(font == ui.render(&mut reader, 2).unwrap());
+    ui.back(&mut reader).unwrap();
+    ui.tap(&mut reader, 240, 180).unwrap();
+    assert!(!ui.is_open());
+    ui.select(&mut reader).unwrap();
+    assert!(panel == ui.render(&mut reader, 2).unwrap());
+    ui.back(&mut reader).unwrap();
+    assert!(text == ui.render(&mut reader, 2).unwrap());
+    assert_eq!(reader.position(), position);
+}
+
+#[test]
+fn reading_toolbar_is_distinct_from_home_and_keeps_the_same_position() {
+    let mut r = reader();
+    let mut ui = ReaderUi::default();
+    ui.configure_library_scan("books".into(), 512).unwrap();
+    ui.set_language(femto_reader::ui::Language::Russian);
+    let start = r.position();
+    ui.select(&mut r).unwrap();
+    ui.tap(&mut r, 435, 37).unwrap();
+    assert_eq!(r.state.books[&r.document.metadata.id].bookmarks.len(), 1);
+    assert!(!ui.is_open());
+    ui.select(&mut r).unwrap();
+    ui.tap(&mut r, 39, 37).unwrap();
+    let home = ui.render(&mut r, 4).unwrap();
+    for name in ["Авторы", "Серии", "Жанры", "Недавние", "Папки"] {
+        ui.choose(&mut r, name).unwrap();
+        ui.back(&mut r).unwrap();
+        ui.choose(&mut r, "Продолжить").unwrap();
+        assert!(!ui.is_open());
+        ui.open();
+        assert!(home == ui.render(&mut r, 4).unwrap());
+    }
+    ui.choose(&mut r, "Продолжить").unwrap();
+    ui.choose(&mut r, "Оформление текста").unwrap();
+    ui.back(&mut r).unwrap();
+    ui.choose(&mut r, "Текущая книга").unwrap();
+    ui.back(&mut r).unwrap();
+    ui.choose(&mut r, "Библиотека").unwrap();
+    ui.back(&mut r).unwrap();
+    ui.choose(&mut r, "Продолжить").unwrap();
+    assert_eq!(r.position(), start);
+    assert!(!ui.is_open());
+}
+
+#[test]
+fn reader_text_done_applies_the_size_and_closes_the_toolbar() {
+    let mut r = reader();
+    let mut ui = ReaderUi::default();
+    ui.configure_library_scan("books".into(), 512).unwrap();
+    let start = r.position();
+    ui.tap(&mut r, 240, 400).unwrap();
+    ui.tap(&mut r, 48, 747).unwrap();
+    ui.tap(&mut r, 260, 190).unwrap();
+    finish_reflow(&mut ui, &mut r);
+    assert_eq!(r.state.layout.font_size, 26.0);
+    ui.tap(&mut r, 406, 32).unwrap();
+    assert!(!ui.is_open());
+    assert_eq!(r.state.layout.font_size, 26.0);
+    assert_eq!(r.position(), start);
+    let page = ui.render(&mut r, 4).unwrap();
+    ui.tap(&mut r, 240, 400).unwrap();
+    ui.tap(&mut r, 240, 400).unwrap();
+    assert!(!ui.is_open());
+    assert!(page == ui.render(&mut r, 4).unwrap());
+}
+
+#[test]
+fn startup_scan_yields_to_the_editor_and_refreshes_home_without_interrupting_reading() {
+    use femto_reader::state::LibraryScan;
+    let dir = tempfile::tempdir().unwrap();
+    let mut r = reader();
+    let mut ui = ReaderUi::default();
+    ui.configure_library_scan(dir.path().into(), 512).unwrap();
+    let start = r.position();
+    for i in 1..=3 {
+        std::fs::write(dir.path().join(format!("book-{i}.txt")), "Текст").unwrap();
+    }
+    let mut scan = Some(LibraryScan::refresh(dir.path(), 512).unwrap());
+    ui.open();
+    let empty = ui.render(&mut r, 4).unwrap();
+    ui.choose(&mut r, "Search").unwrap();
+    assert_eq!(
+        ui.poll_initial_library(&r, &mut scan).unwrap(),
+        Effect::Unchanged
     );
-    ui.select(&mut reader).unwrap();
+    assert!(scan.is_some() && ui.is_editing());
+    ui.back(&mut r).unwrap();
+    ui.open();
+    let mut redraw = false;
+    while scan.is_some() {
+        assert!(!ui.is_busy());
+        redraw |= ui.poll_initial_library(&r, &mut scan).unwrap() == Effect::Redraw;
+    }
+    assert!(redraw);
+    assert_eq!(ui.scan_stats().0, 3);
+    assert!(empty != ui.render(&mut r, 4).unwrap());
+    ui.back(&mut r).unwrap();
+    let mut scan = Some(LibraryScan::refresh(dir.path(), 512).unwrap());
+    while scan.is_some() {
+        assert_eq!(
+            ui.poll_initial_library(&r, &mut scan).unwrap(),
+            Effect::Unchanged
+        );
+    }
     assert!(!ui.is_open());
+    assert_eq!(r.position(), start);
+}
+
+#[test]
+fn startup_refresh_leaves_details_alone_and_follows_the_selected_id_after_rename() {
+    use femto_reader::state::{Library, LibraryScan};
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    for title in ["Bravo", "Charlie", "Zulu"] {
+        std::fs::write(root.join(format!("{title}.txt")), title).unwrap();
+    }
+    let mut r = reader();
+    let mut ui = ReaderUi::default();
+    ui.configure_library_scan(root.into(), 512).unwrap();
+    ui.set_library(Library::scan_cached(root, 512).unwrap());
+    ui.choose(&mut r, "Library").unwrap();
+    ui.choose(&mut r, "All books").unwrap();
+    ui.tap(&mut r, 440, 320).unwrap();
+    let details = ui.render(&mut r, 4).unwrap();
+    std::fs::remove_file(root.join("Zulu.txt")).unwrap();
+    std::fs::rename(root.join("Charlie.txt"), root.join("Delta.txt")).unwrap();
+    for name in ["Alpha", "Alpha 2"] {
+        std::fs::write(root.join(format!("{name}.txt")), name).unwrap();
+    }
+    let mut scan = Some(LibraryScan::refresh(root, 512).unwrap());
+    assert_eq!(
+        ui.poll_initial_library(&r, &mut scan).unwrap(),
+        Effect::Unchanged
+    );
+    assert!(scan.is_some());
+    assert!(details == ui.render(&mut r, 4).unwrap());
+    ui.back(&mut r).unwrap();
+    while scan.is_some() {
+        ui.poll_initial_library(&r, &mut scan).unwrap();
+    }
+    assert_eq!(ui.scan_stats().0, 4);
+    ui.select(&mut r).unwrap();
+    assert_eq!(ui.opening_path(), Some(root.join("Delta.txt").as_path()));
+}
+
+#[test]
+fn portrait_home_shares_touch_button_and_console_targets() {
+    use femto_reader::ui::{CatalogEvent, Language};
+    let mut reader = reader();
+    let mut ui = ReaderUi::default();
+    ui.configure_library_scan("books".into(), 512).unwrap();
+    ui.set_language(Language::Russian);
+    ui.open();
+    let original = reader.position();
+    ui.turn(&mut reader, true).unwrap();
+    let home = ui.render(&mut reader, 4).unwrap();
     ui.select(&mut reader).unwrap();
-    assert!(ui.is_open());
-    ui.tap(&mut reader, 240, 50).unwrap();
+    let all_books = ui.render(&mut reader, 4).unwrap();
+    ui.back(&mut reader).unwrap();
+    assert!(ui.render(&mut reader, 4).unwrap() == home);
+    ui.tap(&mut reader, 75, 490).unwrap();
+    assert!(ui.render(&mut reader, 4).unwrap() == all_books);
+    ui.tap(&mut reader, 395, 28).unwrap();
+    assert!(ui.is_editing());
+    ui.back(&mut reader).unwrap();
+    assert!(ui.render(&mut reader, 4).unwrap() == all_books);
+    ui.back(&mut reader).unwrap();
+    assert!(ui.render(&mut reader, 4).unwrap() == home);
+    ui.choose(&mut reader, "Все книги").unwrap();
+    assert!(ui.render(&mut reader, 4).unwrap() == all_books);
+    ui.back(&mut reader).unwrap();
+    ui.choose(&mut reader, "Настройки").unwrap();
+    let settings = ui.render(&mut reader, 4).unwrap();
+    ui.choose(&mut reader, "Библиотека").unwrap();
+    let library = ui.render(&mut reader, 4).unwrap();
+    assert!(library != all_books);
+    ui.choose(&mut reader, "Все книги").unwrap();
+    assert!(ui.render(&mut reader, 4).unwrap() == all_books);
+    ui.back(&mut reader).unwrap();
+    assert!(ui.render(&mut reader, 4).unwrap() == library);
+    ui.back(&mut reader).unwrap();
+    assert!(ui.render(&mut reader, 4).unwrap() == settings);
+    ui.back(&mut reader).unwrap();
+    ui.choose(&mut reader, "Библиотека").unwrap();
+    assert!(ui.render(&mut reader, 4).unwrap() == library);
+    ui.back(&mut reader).unwrap();
+    ui.back(&mut reader).unwrap();
     assert!(!ui.is_open());
+    ui.choose(&mut reader, "Библиотека").unwrap();
+    assert!(ui.render(&mut reader, 4).unwrap() == library);
+    ui.back(&mut reader).unwrap();
+    ui.tap(&mut reader, 442, 42).unwrap();
+    assert!(ui.is_editing());
+    ui.back(&mut reader).unwrap();
+    ui.choose(&mut reader, "Недавние").unwrap();
+    ui.back(&mut reader).unwrap();
+    ui.choose(&mut reader, "Закладки").unwrap();
+    ui.back(&mut reader).unwrap();
+    ui.choose(&mut reader, "Главная").unwrap();
+    ui.set_sleep_available(true);
+    ui.set_battery(Some(100));
+    ui.set_device_status("100% | Wi-Fi");
+    ui.set_catalog_available(true);
+    for levels in [2, 4, 256] {
+        assert_eq!(ui.render(&mut reader, levels).unwrap().len(), 480 * 800);
+    }
+    ui.tap(&mut reader, 335, 40).unwrap();
+    assert!(ui.is_editing());
+    ui.back(&mut reader).unwrap();
+    ui.tap(&mut reader, 100, 730).unwrap();
+    assert_eq!(ui.take_catalog_event(), Some(CatalogEvent::Open));
+    ui.open();
+    ui.tap(&mut reader, 256, 40).unwrap();
+    assert!(ui.take_sleep_request());
+    assert_eq!(reader.position(), original);
 }
 
 #[test]
@@ -923,26 +1136,26 @@ fn search_keyboard_filters_and_opens_books_without_losing_the_query() {
     ui.open_library();
     ui.tap(&mut reader, 240, 450).unwrap();
     assert!(ui.is_editing());
-    ui.tap(&mut reader, 40, 150).unwrap(); // a
+    ui.tap(&mut reader, 48, 590).unwrap(); // a
     ui.turn(&mut reader, true).unwrap();
     ui.select(&mut reader).unwrap();
-    finish_open(&mut ui, &mut reader); // b
-    ui.tap(&mut reader, 180, 750).unwrap(); // space
-    assert_eq!(ui.query(), "ab ");
-    ui.tap(&mut reader, 300, 750).unwrap(); // delete
-    assert_eq!(ui.query(), "ab");
-    // The layer key switches to capitals, then symbols, then back.
+    finish_open(&mut ui, &mut reader); // s
+    ui.tap(&mut reader, 240, 750).unwrap(); // space
+    assert_eq!(ui.query(), "as ");
+    ui.tap(&mut reader, 440, 670).unwrap(); // delete
+    assert_eq!(ui.query(), "as");
+    // Shift affects the next letter, ?123 toggles symbols.
+    ui.tap(&mut reader, 30, 670).unwrap();
+    ui.tap(&mut reader, 48, 590).unwrap();
+    assert_eq!(ui.query(), "asA");
     ui.tap(&mut reader, 60, 750).unwrap();
-    ui.tap(&mut reader, 40, 150).unwrap();
-    assert_eq!(ui.query(), "abA");
+    ui.tap(&mut reader, 24, 590).unwrap();
+    assert_eq!(ui.query(), "asA.");
     ui.tap(&mut reader, 60, 750).unwrap();
-    ui.tap(&mut reader, 40, 150).unwrap();
-    assert_eq!(ui.query(), "abA.");
-    ui.tap(&mut reader, 60, 750).unwrap();
-    ui.tap(&mut reader, 40, 150).unwrap();
-    assert_eq!(ui.query(), "abA.a");
+    ui.tap(&mut reader, 48, 590).unwrap();
+    assert_eq!(ui.query(), "asA.a");
     for _ in 0..5 {
-        ui.tap(&mut reader, 300, 750).unwrap();
+        ui.tap(&mut reader, 440, 670).unwrap();
     }
     assert_eq!(ui.query(), "");
     for c in "SAMPLE.EPUB".chars() {
@@ -1045,15 +1258,15 @@ fn keyboard_tap_that_edits_nothing_still_shows_the_tapped_key() {
     // highlighted; with nothing to delete it must show the same.
     let mut expected = search(&mut reader);
     expected.type_char('x');
-    assert_eq!(expected.tap(&mut reader, 300, 750).unwrap(), Effect::Redraw);
+    assert_eq!(expected.tap(&mut reader, 440, 670).unwrap(), Effect::Redraw);
     let on_delete = expected.render(&mut reader, 2).unwrap();
 
     let mut ui = search(&mut reader);
     assert!(ui.render(&mut reader, 2).unwrap() != on_delete);
-    assert_eq!(ui.tap(&mut reader, 300, 750).unwrap(), Effect::Redraw);
+    assert_eq!(ui.tap(&mut reader, 440, 670).unwrap(), Effect::Redraw);
     assert!(ui.render(&mut reader, 2).unwrap() == on_delete);
     // The same key again moves nothing.
-    assert_eq!(ui.tap(&mut reader, 300, 750).unwrap(), Effect::Unchanged);
+    assert_eq!(ui.tap(&mut reader, 440, 670).unwrap(), Effect::Unchanged);
     assert!(ui.render(&mut reader, 2).unwrap() == on_delete);
 
     // A letter the full field cannot take.
@@ -1061,10 +1274,10 @@ fn keyboard_tap_that_edits_nothing_still_shows_the_tapped_key() {
         ui.type_char('x');
     }
     let full = ui.render(&mut reader, 2).unwrap();
-    assert_eq!(ui.tap(&mut reader, 40, 150).unwrap(), Effect::Redraw);
+    assert_eq!(ui.tap(&mut reader, 48, 590).unwrap(), Effect::Redraw);
     assert_eq!(ui.query().len(), 64);
     assert!(ui.render(&mut reader, 2).unwrap() != full);
-    assert_eq!(ui.tap(&mut reader, 40, 150).unwrap(), Effect::Unchanged);
+    assert_eq!(ui.tap(&mut reader, 48, 590).unwrap(), Effect::Unchanged);
 }
 
 #[test]
@@ -1224,14 +1437,14 @@ fn catalog_search_keyboard_preserves_library_query_and_emits_submission() {
     ui.open_catalog_search();
     assert!(ui.is_catalog_open() && ui.is_editing());
     assert_eq!(ui.query(), "");
-    ui.tap(&mut reader, 10, 150).unwrap();
+    ui.tap(&mut reader, 48, 590).unwrap();
     assert_eq!(ui.query(), "a");
     for _ in 0..70 {
         ui.type_char('b');
     }
     assert_eq!(ui.query().len(), 64);
     for _ in 0..64 {
-        ui.tap(&mut reader, 300, 750).unwrap();
+        ui.tap(&mut reader, 440, 670).unwrap();
     }
     assert_eq!(ui.query(), "");
     ui.type_char('c');
@@ -1353,22 +1566,22 @@ fn landscape_keyboard_letters_digits_and_actions_share_rendered_cells() {
     let mut ui = ReaderUi::default();
     ui.open_catalog_search();
     let before = ui.render(&mut reader, 2).unwrap();
-    for (x, y) in [(0, 80), (799, 319), (799, 399)] {
+    for (x, y) in [(80, 335), (799, 218), (692, 218)] {
         ui.tap(&mut reader, x, y).unwrap();
     }
     assert_eq!(ui.query(), "a09");
     assert_ne!(ui.render(&mut reader, 2).unwrap(), before);
-    ui.tap(&mut reader, 200, 479).unwrap();
-    assert_eq!(ui.query(), "a09 ");
     ui.tap(&mut reader, 400, 479).unwrap();
+    assert_eq!(ui.query(), "a09 ");
+    ui.tap(&mut reader, 799, 398).unwrap();
     assert_eq!(ui.query(), "a09");
     for _ in 0..3 {
-        ui.tap(&mut reader, 400, 479).unwrap();
+        ui.tap(&mut reader, 799, 398).unwrap();
     }
     assert_eq!(ui.query(), "");
     ui.tap(&mut reader, 799, 479).unwrap();
     assert_eq!(ui.take_catalog_event(), Some(CatalogEvent::Search));
-    ui.tap(&mut reader, 0, 79).unwrap();
+    ui.tap(&mut reader, 0, 20).unwrap();
     assert_eq!(ui.take_catalog_event(), Some(CatalogEvent::Back));
 }
 #[test]
@@ -2473,6 +2686,15 @@ fn reading_gestures_step_the_light_open_its_panel_and_are_configurable() {
     let mut reader = reader();
     let mut ui = ReaderUi::default();
     reader.state.frontlight.brightness = 9;
+    // Brightness is handled at the edge. Ordinary vertical swipes are
+    // initially unassigned and can still be bound explicitly.
+    for gesture in [Gesture::SwipeUp, Gesture::SwipeDown] {
+        assert_eq!(ui.gesture(&mut reader, gesture).unwrap(), Effect::Unchanged);
+        assert_eq!(reader.state.frontlight.brightness, 9);
+        assert!(!ui.take_light_request());
+    }
+    reader.state.gestures.swipe_up = GestureAction::Brighter;
+    reader.state.gestures.swipe_down = GestureAction::Dimmer;
     // Light steps leave the page alone and stop at the ends of the range.
     for expected in [10, 10] {
         assert_eq!(
@@ -2637,9 +2859,42 @@ fn status_line_takes_the_rows_below_the_text_and_shows_progress_and_battery() {
             .filter(|i| shown[*i] == 0)
             .count()
     };
-    assert!(ink(24..120) > 10, "progress at the left");
-    assert!(ink(360..456) > 40, "battery at the right");
-    assert_eq!(ink(160..320), 0);
+    assert!(ink(24..120) > 40, "battery at the left");
+    assert!(ink(360..456) > 10, "page at the right");
+    assert!(ink(160..320) > 20, "chapter number in the center");
+    ui.set_battery(None);
+    let unplugged = ui.render(&mut reader, 2).unwrap();
+    for y in 778..800 {
+        let offset = y * 480;
+        assert!(unplugged[offset..offset + 120].iter().all(|&v| v == 255));
+        assert_eq!(
+            unplugged[offset + 120..offset + 480],
+            shown[offset + 120..offset + 480]
+        );
+    }
+    ui.set_language(femto_reader::ui::Language::Russian);
+    let russian = ui.render(&mut reader, 2).unwrap();
+    assert_ne!(unplugged, russian);
+    let href = reader.document.metadata.chapters[0].clone();
+    reader
+        .document
+        .metadata
+        .contents
+        .push(femto_reader::document::ContentsEntry {
+            title: "Над рекой плыл туман".repeat(20),
+            href,
+            base: String::new(),
+            depth: 0,
+        });
+    let titled = ui.render(&mut reader, 2).unwrap();
+    assert_ne!(russian, titled);
+    for y in 778..800 {
+        let offset = y * 480;
+        assert_eq!(
+            titled[offset + 360..offset + 480],
+            shown[offset + 360..offset + 480]
+        );
+    }
 }
 
 #[test]

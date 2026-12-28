@@ -40,6 +40,8 @@ fn sd_credentials_load_before_any_request_and_errors_disable_catalog() {
     let mut ui = ReaderUi::default();
     menu.event(CatalogEvent::Open, &mut worker, &mut ui)
         .unwrap();
+    menu.event(CatalogEvent::Activate(0), &mut worker, &mut ui)
+        .unwrap();
     let end = Instant::now() + Duration::from_secs(5);
     while worker.is_busy() {
         menu.poll(&mut worker, &mut ui, 6);
@@ -84,6 +86,8 @@ fn download_publishes_valid_epub_and_starts_library_rescan() {
     ui.configure_library_scan(root.path().to_owned(), 256)
         .unwrap();
     menu.event(CatalogEvent::Open, &mut jobs, &mut ui).unwrap();
+    menu.event(CatalogEvent::Activate(0), &mut jobs, &mut ui)
+        .unwrap();
     finish(&mut menu, &mut jobs, &mut ui);
     menu.event(CatalogEvent::Activate(0), &mut jobs, &mut ui)
         .unwrap();
@@ -118,6 +122,9 @@ fn download_publishes_valid_epub_and_starts_library_rescan() {
     );
     // A repeated acquisition must leave the existing book untouched.
     menu.event(CatalogEvent::Open, &mut jobs, &mut ui).unwrap();
+    menu.event(CatalogEvent::Activate(0), &mut jobs, &mut ui)
+        .unwrap();
+    finish(&mut menu, &mut jobs, &mut ui);
     menu.event(CatalogEvent::Activate(0), &mut jobs, &mut ui)
         .unwrap();
     menu.event(CatalogEvent::Activate(2), &mut jobs, &mut ui)
@@ -159,6 +166,8 @@ fn invalid_and_cancelled_downloads_leave_no_published_or_partial_book() {
         ui.configure_library_scan(root.path().to_owned(), 256)
             .unwrap();
         menu.event(CatalogEvent::Open, &mut jobs, &mut ui).unwrap();
+        menu.event(CatalogEvent::Activate(0), &mut jobs, &mut ui)
+            .unwrap();
         let end = Instant::now() + Duration::from_secs(5);
         while jobs.is_busy() {
             menu.poll(&mut jobs, &mut ui, 6);
@@ -219,6 +228,9 @@ fn configured_tailnet_origins_require_a_factory_and_reach_each_request() {
     unavailable
         .event(CatalogEvent::Open, &mut jobs, &mut ui)
         .unwrap();
+    unavailable
+        .event(CatalogEvent::Activate(0), &mut jobs, &mut ui)
+        .unwrap();
     let end = Instant::now() + Duration::from_secs(2);
     loop {
         if let Some(result) = jobs.poll() {
@@ -238,6 +250,8 @@ fn configured_tailnet_origins_require_a_factory_and_reach_each_request() {
         Ok(Box::new(network::Transport))
     }));
     menu.event(CatalogEvent::Open, &mut jobs, &mut ui).unwrap();
+    menu.event(CatalogEvent::Activate(0), &mut jobs, &mut ui)
+        .unwrap();
     let end = Instant::now() + Duration::from_secs(2);
     while jobs.is_busy() {
         menu.poll(&mut jobs, &mut ui, 6);

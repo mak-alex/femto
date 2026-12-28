@@ -5,7 +5,7 @@ use femto_reader::{
     journal::StateJournal,
     layout::{Font, Fonts},
     state::{Library, ReaderState},
-    ui::ReaderUi,
+    ui::{Language, ReaderUi},
 };
 use std::time::{Duration, Instant};
 #[cfg(not(esp_idf_mbedtls_hardware_sha))]
@@ -35,16 +35,42 @@ mod tailnet_menu;
 mod tailnet_rotation;
 mod tailnet_tls;
 mod threads;
+mod transfer;
 mod update;
+mod usb;
+mod usb_session;
 mod wifi;
+mod workshop_http;
+
+const LIBRARY_LIMIT: usize = 512;
+
+/// A cache hit can take the very first poll straight into synchronous XML
+/// indexing. Compressed books also pay for extraction to the card.
+fn show_opening_immediately(path: &std::path::Path) -> bool {
+    let Some(ext) = path.extension().and_then(|s| s.to_str()) else {
+        return false;
+    };
+    // Avoid an extra e-paper refresh for short books.
+    let threshold = if ext.eq_ignore_ascii_case("fbz")
+        || ext.eq_ignore_ascii_case("zip") && femto_reader::document::is_book(path)
+    {
+        128 * 1024
+    } else if ext.eq_ignore_ascii_case("fb2") {
+        1024 * 1024
+    } else {
+        return false;
+    };
+    path.metadata().is_ok_and(|file| file.len() >= threshold)
+}
 
 fn main() {
     esp_idf_svc::sys::link_patches();
+    let storage_result = usb::boot();
     esp_idf_svc::log::EspLogger::initialize_default();
     log::info!("Book SHA-256 backend: {}", femto_reader::hashing::BACKEND);
     report_heap("boot");
     crash::install();
-    if let Err(error) = run() {
+    if let Err(error) = run(storage_result) {
         log::error!("Reader stopped: {error}");
         crash::recover(&error);
     }
@@ -54,9 +80,13 @@ fn main() {
 }
 
 fn report_heap(stage: &str) {
+    heap_lines(stage, |line| log::info!("{line}"));
+}
+
+fn heap_lines(stage: &str, mut line: impl FnMut(std::fmt::Arguments<'_>)) {
     use esp_idf_svc::sys;
     let stack_free = unsafe { sys::uxTaskGetStackHighWaterMark(core::ptr::null_mut()) };
-    log::info!("Stack {stage}: minimum_free={stack_free}");
+    line(format_args!("Stack {stage}: minimum_free={stack_free}"));
     for (kind, caps) in [
         ("internal", sys::MALLOC_CAP_INTERNAL | sys::MALLOC_CAP_8BIT),
         ("psram", sys::MALLOC_CAP_SPIRAM | sys::MALLOC_CAP_8BIT),
@@ -68,7 +98,9 @@ fn report_heap(stage: &str) {
                 sys::heap_caps_get_minimum_free_size(caps),
             )
         };
-        log::info!("Heap {stage} {kind}: free={free} largest={largest} minimum={minimum}");
+        line(format_args!(
+            "Heap {stage} {kind}: free={free} largest={largest} minimum={minimum}"
+        ));
     }
 }
 
@@ -113,11 +145,8 @@ fn task_shares(previous: &mut std::collections::BTreeMap<u32, u32>) -> Vec<Strin
 
 /// Names the book being opened at startup until its first page is shown.
 const OPENING_MARKER: &str = "/sdcard/femto/.opening";
-/// How long after the last input an open menu counts as in use. Past it the
-/// radio dozes between beacons and the loop waits longer, as on a page; a
-/// request started later wakes the radio itself. Half a minute is longer
-/// than reading a screen of entries takes, and far shorter than a menu left
-/// open until automatic sleep.
+/// How long after the last input the loop polls a menu promptly before
+/// waiting longer for input, as on a reading page.
 const MENU_ATTENTION: Duration = Duration::from_secs(30);
 /// How long a tailnet session nothing uses stays open. An open session keeps
 /// the radio awake and the processor from sleeping, and opening one again
@@ -126,7 +155,24 @@ const MENU_ATTENTION: Duration = Duration::from_secs(30);
 /// after another, such as sync on opening a book and then a catalog page.
 const TAILNET_IDLE: Duration = Duration::from_secs(30);
 
-fn run() -> Result<(), String> {
+/// The built-in specimen has no path and must not displace the last real
+/// book in the journal when the library is open after a USB transfer.
+fn record_book_position(reader: &mut Reader) {
+    if reader.document.source_path().is_some() {
+        // Monotonic access order until RTC/network time is available.
+        let access = reader
+            .state
+            .books
+            .values()
+            .map(|book| book.last_opened)
+            .max()
+            .unwrap_or(0)
+            .saturating_add(1);
+        reader.record_position(access);
+    }
+}
+
+fn run(storage_result: Option<usb_session::Outcome>) -> Result<(), String> {
     let mut awake = power::Awake::open()?;
     let mut screen = panel::open()?;
     crash::note_restart();
@@ -149,6 +195,13 @@ fn run() -> Result<(), String> {
             Err(error) => log::error!("State unavailable; saving disabled: {error}"),
         }
     }
+    // Capture a Home swipe before lighting the screen. Opening a book can
+    // span multiple input generations. Keep USB handoff screens in control.
+    let startup_home = if storage_result.is_none() {
+        Some(screen.capture_startup_home(orientation(state.rotation))?)
+    } else {
+        None
+    };
     let fonts = load_fonts(screen.storage.is_some(), state.font_family.as_deref())?;
     // Device geometry is fixed even if a state file came from a host viewport.
     let (width, height) = orientation(state.rotation).dimensions();
@@ -157,8 +210,9 @@ fn run() -> Result<(), String> {
     if let Err(error) = screen.set_light(state.frontlight.brightness, state.frontlight.warmth) {
         log::warn!("Startup frontlight unavailable: {error}");
     }
-    let mut library = if screen.storage.is_some() {
-        match Library::load_cached("/sdcard/femto", 256) {
+    let check_card = storage_result == Some(usb_session::Outcome::IoError);
+    let mut library = if screen.storage.is_some() && !check_card {
+        match Library::load_cached("/sdcard/femto", LIBRARY_LIMIT) {
             Ok(library) => library,
             Err(error) => {
                 log::warn!("Library cache unavailable: {error}");
@@ -168,11 +222,21 @@ fn run() -> Result<(), String> {
     } else {
         Library::default()
     };
-    if let Some(entry) = library.recent(&state).first() {
+    let new_library = screen.storage.is_some() && library.entries.is_empty();
+    // The host may have replaced or removed the old book. Keep its saved
+    // position, but don't spend time opening a stale path before the scan.
+    let after_transfer = storage_result.is_some_and(usb_session::Outcome::card_may_have_changed);
+    if !after_transfer && let Some(entry) = library.recent(&state).first() {
         candidates.push((entry.path.clone(), true));
     }
-    if screen.storage.is_some() {
-        for path in ["/sdcard/femto/book.epub", "/sdcard/femto/book.txt"] {
+    if screen.storage.is_some() && !after_transfer {
+        for path in [
+            "/sdcard/femto/book.epub",
+            "/sdcard/femto/book.txt",
+            "/sdcard/femto/book.fb2",
+            "/sdcard/femto/book.fb2.zip",
+            "/sdcard/femto/book.fbz",
+        ] {
             let path = std::path::PathBuf::from(path);
             if !candidates.iter().any(|(existing, _)| existing == &path) {
                 candidates.push((path, false));
@@ -198,18 +262,25 @@ fn run() -> Result<(), String> {
     });
     let (mut reader, resumed) = startup_reader(&mut screen, fonts, state, candidates, index_store)?;
     report_heap("reader ready");
-    if screen.storage.is_some()
+    if !after_transfer
+        && screen.storage.is_some()
         && !library
             .entries
             .iter()
             .any(|entry| entry.metadata.id == reader.document.metadata.id)
     {
-        match Library::load_cached("/sdcard/femto", 256) {
+        match Library::load_cached("/sdcard/femto", LIBRARY_LIMIT) {
             Ok(updated) => library = updated,
             Err(error) => log::warn!("Library cache refresh unavailable: {error}"),
         }
     }
     let mut ui = ReaderUi::default();
+    let first_language = if cfg!(feature = "russian") {
+        Language::Russian
+    } else {
+        Language::English
+    };
+    ui.set_language(reader.state.ui_language.unwrap_or(first_language));
     if screen.storage.is_some() {
         let path = std::path::PathBuf::from("/sdcard/femto/dictionary.ifo");
         let mut paths = match femto_reader::dictionary::discover("/sdcard/femto/dictionaries") {
@@ -245,7 +316,11 @@ fn run() -> Result<(), String> {
             None
         }
     };
-    ui.set_catalog_available(catalog.is_some());
+    // An absent or incomplete custom address must not hide public sources.
+    if catalog.is_none() {
+        catalog = Some(catalog::CatalogMenu::presets("/sdcard/femto".into()));
+    }
+    ui.set_catalog_available(true);
     // Sync is offered once an account is set; an incomplete draft is not an error.
     let mut kosync = sync_settings
         .settings()
@@ -261,8 +336,8 @@ fn run() -> Result<(), String> {
     ui.set_battery(screen.battery().and_then(|sample| sample.percentage));
     ui.set_device_status(&format!(
         "{} | {}",
-        battery_label(screen.battery()),
-        screen.wifi_label()
+        battery_label(screen.battery(), ui.language()),
+        wifi_label(screen.wifi_label(), ui.language())
     ));
     ui.set_sleep_available(journal.is_some());
     ui.set_firmware(&update::running());
@@ -273,18 +348,39 @@ fn run() -> Result<(), String> {
     // One automatic check per start, once the network and clock allow it.
     let mut update_checked = false;
     let mut update_drawn = Instant::now();
-    ui.set_update(Some(updater.view()));
+    ui.set_update(Some(updater.view(ui.language())));
     let choose_book = !resumed && !library.entries.is_empty();
     ui.set_library(library);
     if screen.storage.is_some() {
-        ui.configure_library_scan("/sdcard/femto".into(), 256)
+        ui.configure_games("/sdcard/femto".into());
+        ui.configure_library_scan("/sdcard/femto".into(), LIBRARY_LIMIT)
             .map_err(|e| e.to_string())?;
     }
-    if choose_book || failed_open.is_some() {
+    if choose_book || failed_open.is_some() || new_library || storage_result.is_some() {
         ui.open_library();
     }
+    if usb_session::auto_scan(storage_result, new_library)
+        && screen.storage.is_some()
+        && failed_open.is_none()
+        && let Err(error) = ui.rescan_library()
+    {
+        log::warn!("Initial library scan failed: {error}");
+    }
     if failed_open.is_some() {
-        ui.show_error("The last book did not open".into());
+        ui.show_error(
+            ui.language()
+                .tr(
+                    "Не удалось открыть последнюю книгу",
+                    "The last book did not open",
+                )
+                .into(),
+        );
+    }
+    if let Some(outcome) = storage_result {
+        log::info!("USB storage returned: {outcome:?}");
+        if let Some(warning) = usb::warning(outcome, ui.language()) {
+            ui.show_error(warning.into());
+        }
     }
     if let Err(error) = screen.set_light(
         reader.state.frontlight.brightness,
@@ -294,11 +390,24 @@ fn run() -> Result<(), String> {
         ui.open();
         ui.show_error(error);
     }
+    let mut setup = setup::Setup::default();
+    if check_card && screen.storage.is_some() {
+        setup.review_card(&mut screen, &mut ui)?;
+    }
+    let allow_home = ui.error_message().is_none();
+    let showing_home = allow_home && startup_home.as_ref().is_some_and(|home| home.pending());
+    if showing_home {
+        ui.home(&mut reader).map_err(|e| e.to_string())?;
+    }
     let mut plane =
         vec![255; femto_picco_board::PLANE_BYTES * if cfg!(feature = "grayscale") { 2 } else { 1 }];
     render(&mut reader, &ui, &mut plane)?;
     screen.set_full_refresh_interval(reader.state.full_refresh_interval);
     screen.present_oriented(&plane, orientation(reader.state.rotation))?;
+    // A swipe completed during the final render or the e-paper refresh
+    // still belongs to this start. Never replay one already shown.
+    let home_during_refresh =
+        startup_home.is_some_and(|home| home.finish()) && allow_home && !showing_home;
     // The book opened and its page is on the panel.
     let _ = std::fs::remove_file(OPENING_MARKER);
     log::info!(
@@ -314,23 +423,28 @@ fn run() -> Result<(), String> {
     let mut stay_awake = false;
     // A sleep asked for over USB, and how long it lasts.
     let mut timed_sleep = None::<Duration>;
-    let (mut carry, mut dirty) = (None::<input::Event>, false);
-    let mut setup = setup::Setup::default();
+    let mut carry = home_during_refresh.then_some(input::Event::Home);
+    let mut dirty = false;
+    let (mut light_redraw, mut light_save) = (false, false);
     let mut last_input = Instant::now();
+    let mut opening_since: Option<Instant> = None;
     let mut busy_since: Option<(Instant, bool)> = None;
     let mut power_log = crash::PowerLog::start(conditions(&screen, &reader.state));
-    // Keeps the radio awake while network work is in flight, and while a
-    // menu is in use, because a request starts from one.
-    macro_rules! attend {
+    // The same jobs protect the radio against automatic shutdown, disruptive
+    // settings changes and sleep. A hotspot owns the radio separately.
+    macro_rules! network_work {
         () => {
-            let networking = (ui.is_open() && last_input.elapsed() < MENU_ATTENTION)
-                || screen.catalog.is_busy()
+            screen.catalog.is_busy()
                 || updater.is_busy()
-                || screen.tailnet.driver().is_some()
-                || kosync.as_ref().is_some_and(|sync| sync.is_busy());
+                || kosync.as_ref().is_some_and(|sync| sync.is_busy())
+        };
+    }
+    macro_rules! attend {
+        ($input:expr) => {
+            let networking = network_work!() || screen.tailnet.driver().is_some();
+            let settings_input = $input && setup.configuring_wifi();
             if let Some(wifi) = screen.wifi() {
-                wifi.set_attentive(networking);
-                power_log.radio(networking);
+                power_log.radio(wifi.maintain(networking, settings_input));
             }
         };
     }
@@ -369,7 +483,14 @@ fn run() -> Result<(), String> {
     // Wi-Fi again, the sleep timer, and the records of power use.
     let mut quiet = false;
     loop {
-        screen.wait_event(Duration::from_millis(if quiet { 1000 } else { 10 }));
+        let wait_ms = if quiet {
+            1000
+        } else if ui.is_scanning() {
+            1
+        } else {
+            10
+        };
+        screen.wait_event(Duration::from_millis(wait_ms));
         screen.poll_wifi();
         // A carried event is handled before any new console command is read.
         let command = if carry.is_some() {
@@ -379,21 +500,26 @@ fn run() -> Result<(), String> {
         };
         let mut chosen = String::new();
         let mut update_now = false;
+        let mut storage_command = false;
         let diagnostic_event = command.and_then(|command| {
             use femto_picco_board::console::Command;
-            // Typed text may be a credential.
+            // A typed string or a selected row can contain a credential.
             match &command {
+                Command::Status => {}
                 Command::Type(_) => log::info!("USB command: Type"),
+                Command::Choose(_) if setup.transferring() => log::info!("USB command: Choose"),
                 command => log::info!("USB command: {command:?}"),
             }
             match command {
                 Command::Status => {
-                    report_heap("usb status");
-                    log::info!(
-                        "USB status: page={} pages={} menu={}",
+                    let (books, hits, elapsed) = ui.scan_stats();
+                    let books = ui.scanning_books().unwrap_or(books);
+                    console.status(
                         reader.page_index(),
                         reader.page_count(),
-                        ui.is_open()
+                        ui.is_open(),
+                        (books, hits, elapsed, ui.is_scanning()),
+                        reader.document.book_index_progress(),
                     );
                     None
                 }
@@ -438,15 +564,16 @@ fn run() -> Result<(), String> {
                     None
                 }
                 Command::Swipe(turn) => Some(input::Event::Swipe(turn)),
+                Command::Drag { from, to } => {
+                    input::drag(orientation(reader.state.rotation), from, to)
+                }
                 Command::Slide { up } => Some(input::Event::Gesture(if up {
                     femto_reader::ui::Gesture::SwipeUp
                 } else {
                     femto_reader::ui::Gesture::SwipeDown
                 })),
                 Command::Hold => Some(input::Event::Gesture(femto_reader::ui::Gesture::Hold)),
-                Command::Switch => {
-                    Some(input::Event::Gesture(femto_reader::ui::Gesture::Switch))
-                }
+                Command::Switch => Some(input::Event::Gesture(femto_reader::ui::Gesture::Switch)),
                 Command::Tap { x, y } => Some(input::Event::Tap { x, y }),
                 Command::Type(text) => {
                     for character in text.chars() {
@@ -460,14 +587,26 @@ fn run() -> Result<(), String> {
                     Some(input::Event::Choose)
                 }
                 Command::Frame => {
-                    console::dump_frame(&plane);
+                    if setup.transferring() {
+                        log::warn!("USB frame: unavailable during book transfer");
+                    } else {
+                        console::dump_frame(&plane);
+                    }
                     None
                 }
                 Command::Reboot => unsafe { esp_idf_svc::sys::esp_restart() },
+                Command::Card => {
+                    console::dump_card();
+                    None
+                }
+                Command::Storage => {
+                    storage_command = true;
+                    None
+                }
                 Command::Put { .. } | Command::List(_) | Command::Show(_) | Command::Remove(_) => {
                     console.files(&command);
                     updater.rescan();
-                    ui.set_update(Some(updater.view()));
+                    ui.set_update(Some(updater.view(ui.language())));
                     None
                 }
                 Command::Update => {
@@ -507,30 +646,57 @@ fn run() -> Result<(), String> {
             screen.present(&plane)?;
             continue;
         }
+        // Steps along either side change the LEDs immediately. Wait for
+        // a pause before refreshing the light scale or writing the SD card.
+        if event.is_none() && light_redraw && last_input.elapsed() >= Duration::from_millis(180) {
+            dirty = true;
+        }
+        if event.is_none() && light_save && last_input.elapsed() >= Duration::from_millis(700) {
+            light_save = false;
+            if let Some(store) = &mut journal
+                && let Err(error) = store.save(&reader.state)
+            {
+                log::error!("State save failed; saving disabled: {error}");
+                journal = None;
+                ui.set_sleep_available(false);
+            }
+        }
         // Text typed over USB changes the view without an input event.
         if event.is_none() && dirty {
             dirty = false;
+            light_redraw = false;
             render(&mut reader, &ui, &mut plane)?;
             screen.present(&plane)?;
         }
+        let mut show_opening = false;
         if let Some(event) = event {
             idle.activity(idle_epoch.elapsed().as_millis().min(u64::MAX as u128) as u64);
+            reader.document.prioritize_turn();
             crash::working();
             ui.set_battery(screen.battery().and_then(|sample| sample.percentage));
             ui.set_device_status(&format!(
                 "{} | {}{}",
-                battery_label(screen.battery()),
-                screen.wifi_label(),
+                battery_label(screen.battery(), ui.language()),
+                wifi_label(screen.wifi_label(), ui.language()),
                 updater
-                    .notice()
+                    .notice(ui.language())
                     .map_or_else(String::new, |notice| format!(" | {notice}"))
             ));
             let previous_light = reader.state.frontlight;
+            let previous_language = reader.state.ui_language;
             let received = Instant::now();
             let effect = match event {
                 input::Event::Power => ui.power(&mut reader),
                 input::Event::Select => ui.select(&mut reader),
                 input::Event::Back => ui.back(&mut reader),
+                input::Event::EdgeBack => ui.edge_back(&mut reader),
+                input::Event::Home if ui.is_device_open() => setup
+                    .leave_for_home(&mut screen, &mut ui)
+                    .map_err(femto_reader::Error::Document)
+                    .and_then(|()| ui.home(&mut reader)),
+                input::Event::Home => ui.home(&mut reader),
+                input::Event::Brightness(steps) => ui.adjust_brightness(&mut reader, steps),
+                input::Event::Warmth(steps) => ui.adjust_warmth(&mut reader, steps),
                 input::Event::Button(turn) => {
                     // By default the upper button turns pages forward and moves a
                     // menu selection up; each arrangement can be swapped.
@@ -546,8 +712,33 @@ fn run() -> Result<(), String> {
                 input::Event::Gesture(gesture) => ui.gesture(&mut reader, gesture),
                 input::Event::Turn(turn) => ui.turn(&mut reader, turn == Turn::Next),
                 input::Event::Tap { x, y } => ui.tap(&mut reader, x.into(), y.into()),
+                input::Event::Choose if setup.transferring() => ui
+                    .choose(&mut reader, &chosen)
+                    .map_err(|_| femto_reader::Error::Document("Menu choice unavailable".into())),
                 input::Event::Choose => ui.choose(&mut reader, &chosen),
             };
+            // Changing the language returns to Settings, where the usual
+            // book-page checkpoint may be minutes away.
+            if previous_language != reader.state.ui_language {
+                ui.set_update(Some(updater.view(ui.language())));
+                if let Some(store) = &mut journal
+                    && let Err(error) = store.save(&reader.state)
+                {
+                    log::error!("Language save failed; saving disabled: {error}");
+                    ui.set_sleep_available(false);
+                    journal = None;
+                }
+                if journal.is_none() {
+                    ui.show_error(
+                        ui.language()
+                            .tr(
+                                "Язык не сохранён. Проверьте карту.",
+                                "Language not saved. Check the card.",
+                            )
+                            .into(),
+                    );
+                }
+            }
             screen.set_long_presses(ui.is_open());
             screen.set_full_refresh_interval(reader.state.full_refresh_interval);
             let mut effect = match effect {
@@ -576,7 +767,8 @@ fn run() -> Result<(), String> {
                 effect = Effect::Redraw;
             }
             if let Some(event) = ui.take_device_event() {
-                if let Err(error) = setup.event(event, &mut screen, &mut ui) {
+                let network_busy = network_work!();
+                if let Err(error) = setup.event(event, &mut screen, &mut ui, network_busy) {
                     ui.show_error(error);
                 }
                 effect = Effect::Redraw;
@@ -589,7 +781,10 @@ fn run() -> Result<(), String> {
             }
             if let Some(event) = ui.take_catalog_event() {
                 if let Some(catalog) = &mut catalog {
-                    if catalog_tailnet && let Err(error) = screen.tailnet.ensure() {
+                    if catalog_tailnet
+                        && catalog.uses_tailnet_for(event)
+                        && let Err(error) = screen.tailnet.ensure()
+                    {
                         ui.show_error(error);
                     }
                     let session = screen.tailnet.session();
@@ -603,6 +798,11 @@ fn run() -> Result<(), String> {
                     }));
                     log::info!("Catalog event: {event:?}");
                     if let Err(error) = catalog.event(event, &mut screen.catalog, &mut ui) {
+                        ui.show_error(error);
+                    }
+                    if catalog.take_wifi_request()
+                        && let Err(error) = setup.open_wifi(&mut screen, &mut ui)
+                    {
                         ui.show_error(error);
                     }
                     effect = Effect::Redraw;
@@ -620,6 +820,12 @@ fn run() -> Result<(), String> {
             // Input that arrived during the last panel update is handled
             // before drawing again, so typing and repeated turns are not
             // held up by one refresh per event.
+            if matches!(event, input::Event::Brightness(_) | input::Event::Warmth(_))
+                && effect == Effect::Redraw
+            {
+                light_redraw = true;
+                effect = Effect::Unchanged;
+            }
             // A light step from a reading gesture changes no pixels.
             if effect != Effect::Redraw && ui.take_light_request() {
                 let light = reader.state.frontlight;
@@ -631,18 +837,28 @@ fn run() -> Result<(), String> {
                 if let Err(error) = screen.set_light(light.brightness, light.warmth) {
                     log::warn!("{error}");
                     reader.state.frontlight = previous_light;
+                } else {
+                    light_save = true;
                 }
             }
             // Work this input started needs the radio awake for its first
             // packet; the drawing below would put that off by a second, and
             // a name lookup sent to a dozing radio has failed.
-            attend!();
-            dirty |= effect == Effect::Redraw;
-            if dirty {
+            attend!(true);
+            // The usual 700 ms timer cannot fire inside the parser. Use the
+            // tap's own redraw if it already moved the selection.
+            if ui.is_opening() && opening_since.is_none() {
+                opening_since = Some(received);
+            }
+            show_opening =
+                busy_since.is_none() && ui.opening_path().is_some_and(show_opening_immediately);
+            dirty |= effect == Effect::Redraw || show_opening;
+            if dirty && !show_opening {
                 carry = screen.event();
             }
             if dirty && carry.is_none() {
                 dirty = false;
+                light_redraw = false;
                 if ui.take_light_request() {
                     let light = reader.state.frontlight;
                     if let Err(error) = screen.set_light(light.brightness, light.warmth) {
@@ -655,19 +871,16 @@ fn run() -> Result<(), String> {
                 let handled = started - received;
                 render(&mut reader, &ui, &mut plane)?;
                 let rendered = started.elapsed();
-                screen.present(&plane)?;
+                if show_opening {
+                    screen.present_quick(&plane)?;
+                    busy_since = Some((Instant::now(), true));
+                } else {
+                    screen.present(&plane)?;
+                }
                 let presented = started.elapsed();
-                if !ui.is_open() {
-                    // Monotonic access order until RTC/network time is available.
-                    let access = reader
-                        .state
-                        .books
-                        .values()
-                        .map(|book| book.last_opened)
-                        .max()
-                        .unwrap_or(0)
-                        .saturating_add(1);
-                    reader.record_position(access);
+                if !ui.is_open() && !ui.focus_on_saved_page(&reader) {
+                    record_book_position(&mut reader);
+                    light_save = false;
                     if let Some(store) = &mut journal
                         && let Err(error) = store.save(&reader.state)
                     {
@@ -677,7 +890,7 @@ fn run() -> Result<(), String> {
                     }
                 }
                 power_log.page();
-                log::info!(
+                console.timing(format_args!(
                     "Page {}/{}: input {} ms, render {} ms, display {} ms, save {} ms",
                     reader.page_index() + 1,
                     reader.page_count(),
@@ -685,7 +898,7 @@ fn run() -> Result<(), String> {
                     rendered.as_millis(),
                     (presented - rendered).as_millis(),
                     (started.elapsed() - presented).as_millis()
-                );
+                ));
             }
         }
         if let Some(event) = event {
@@ -726,8 +939,7 @@ fn run() -> Result<(), String> {
             screen.present(&plane)?;
         }
         screen.tailnet.close_if_idle(
-            ui.is_tailnet_open()
-                || (ui.is_open() && last_input.elapsed() < MENU_ATTENTION)
+            (ui.is_tailnet_open() && last_input.elapsed() < MENU_ATTENTION)
                 || retiring.is_some()
                 || screen.catalog.is_busy()
                 || kosync.as_ref().is_some_and(|sync| sync.is_busy()),
@@ -770,17 +982,13 @@ fn run() -> Result<(), String> {
         let navigated = ui.poll_navigation(&mut reader) == Effect::Redraw;
         // A new chapter has new neighbouring pages to prepare.
         preparing |= navigated;
-        if ui.poll_open(&mut reader) == Effect::Redraw || navigated {
+        // Let Back cancel the open before the first synchronous parse.
+        let opened = !show_opening
+            && ui.is_opening()
+            && threads::book_step(|| ui.poll_open(&mut reader)) == Effect::Redraw;
+        if opened || navigated {
             if !ui.is_open() {
-                let access = reader
-                    .state
-                    .books
-                    .values()
-                    .map(|book| book.last_opened)
-                    .max()
-                    .unwrap_or(0)
-                    .saturating_add(1);
-                reader.record_position(access);
+                record_book_position(&mut reader);
                 if let Some(store) = &mut journal
                     && let Err(error) = store.save(&reader.state)
                 {
@@ -791,6 +999,51 @@ fn run() -> Result<(), String> {
             }
             render(&mut reader, &ui, &mut plane)?;
             screen.present(&plane)?;
+            if !ui.is_open()
+                && let Some(start) = opening_since.take()
+            {
+                console.timing(format_args!(
+                    "Book visible: {} ms, chapter={}, page={}, background={}",
+                    start.elapsed().as_millis(),
+                    reader.position().chapter,
+                    reader.page_index(),
+                    reader.document.indexing_book()
+                ));
+                preparing = true;
+            }
+        }
+        if !ui.is_opening() {
+            opening_since = None;
+        }
+        // Foreground input always wins. The worker hands over an already
+        // validated index only between turns, with no display refresh.
+        if event.is_none()
+            && carry.is_none()
+            && !ui.is_busy()
+            && let Some((_, _, elapsed)) = reader.document.book_index_progress()
+        {
+            match reader.poll_book_index() {
+                Ok(true) => {
+                    preparing = true;
+                    console.timing(format_args!(
+                        "FB2 indexed: {} ms, sections={}",
+                        elapsed.as_millis(),
+                        reader.document.metadata.chapters.len()
+                    ));
+                }
+                Ok(false) => {}
+                Err(e) => {
+                    log::warn!("FB2 index failed: {e}");
+                    ui.open();
+                    ui.show_error(if ui.language() == Language::Russian {
+                        "Ошибка чтения книги. Проверьте файл.".into()
+                    } else {
+                        "Book indexing failed. Check the file.".into()
+                    });
+                    render(&mut reader, &ui, &mut plane)?;
+                    screen.present(&plane)?;
+                }
+            }
         }
         if ui.poll_dictionary(&mut reader) == Effect::Redraw {
             render(&mut reader, &ui, &mut plane)?;
@@ -821,7 +1074,11 @@ fn run() -> Result<(), String> {
                 log::error!("State save failed; saving disabled: {error}");
                 journal = None;
                 ui.set_sleep_available(false);
-                ui.show_error("Layout applied; save failed".into());
+                ui.show_error(
+                    ui.language()
+                        .tr("Не удалось сохранить вёрстку", "Could not save layout")
+                        .into(),
+                );
                 render(&mut reader, &ui, &mut plane)?;
                 screen.present(&plane)?;
             }
@@ -850,8 +1107,14 @@ fn run() -> Result<(), String> {
             busy_since = Some((Instant::now(), false));
         }
         let online = screen.wifi().is_some_and(|wifi| wifi.connected().is_some()) && clock::ready();
+        // A parked station still permits automatic sync on opening or sleep.
+        // The worker waits for the radio and clock, just like catalog requests.
+        let can_sync = online
+            || screen
+                .wifi()
+                .is_some_and(|wifi| wifi.is_idle() && wifi.can_connect());
         if reader.state.sync_automatically
-            && online
+            && can_sync
             && retiring.is_none()
             && !ui.is_opening()
             && reconciled.as_deref() != Some(reader.document.metadata.id.as_str())
@@ -872,20 +1135,20 @@ fn run() -> Result<(), String> {
                 if let Err(error) = updater.check(true) {
                     log::warn!("Update check not started: {error}");
                 }
-                ui.set_update(Some(updater.view()));
+                ui.set_update(Some(updater.view(ui.language())));
             }
         }
         let (update_changed, update_error) = updater.poll();
         // A download redraws its progress every few seconds at most.
         if updater.is_busy() && update_drawn.elapsed() >= Duration::from_secs(3) {
             update_drawn = Instant::now();
-            if ui.set_update(Some(updater.view())) && ui.is_update_open() {
+            if ui.set_update(Some(updater.view(ui.language()))) && ui.is_update_open() {
                 render(&mut reader, &ui, &mut plane)?;
                 screen.present(&plane)?;
             }
         }
         if update_changed {
-            ui.set_update(Some(updater.view()));
+            ui.set_update(Some(updater.view(ui.language())));
             if let Some(error) = update_error {
                 ui.open();
                 ui.show_error(error);
@@ -900,7 +1163,7 @@ fn run() -> Result<(), String> {
                 && match updater.activate() {
                     Ok(update::Activation::Install) => true,
                     Ok(update::Activation::Started) => {
-                        ui.set_update(Some(updater.view()));
+                        ui.set_update(Some(updater.view(ui.language())));
                         render(&mut reader, &ui, &mut plane)?;
                         screen.present(&plane)?;
                         false
@@ -915,16 +1178,7 @@ fn run() -> Result<(), String> {
         if install {
             // Recovery restarts into the new application, which resumes here.
             if let Some(store) = &mut journal {
-                reader.record_position(
-                    reader
-                        .state
-                        .books
-                        .values()
-                        .map(|book| book.last_opened)
-                        .max()
-                        .unwrap_or(0)
-                        .saturating_add(1),
-                );
+                record_book_position(&mut reader);
                 if let Err(error) = store.save(&reader.state) {
                     log::warn!("State save before update failed: {error}");
                 }
@@ -945,25 +1199,67 @@ fn run() -> Result<(), String> {
             let error = update::install();
             log::warn!("Update not started: {error}");
             updater.rescan();
-            ui.set_update(Some(updater.view()));
+            ui.set_update(Some(updater.view(ui.language())));
             ui.open();
             ui.show_error(error);
             render(&mut reader, &ui, &mut plane)?;
             screen.present(&plane)?;
         }
-        attend!();
+        if setup.take_storage_request() || storage_command {
+            let busy = setup.transferring()
+                || updater.is_busy()
+                || kosync.as_ref().is_some_and(|sync| sync.is_busy())
+                || retiring.is_some();
+            match usb::prepare(
+                &mut reader,
+                &ui,
+                &mut screen,
+                journal.as_mut(),
+                &mut plane,
+                busy,
+            ) {
+                Ok(()) => {
+                    // Dropping the reader joins any FB2 worker. The mount
+                    // goes last, before the one-shot reboot is armed.
+                    drop(setup);
+                    drop(ui);
+                    drop(reader);
+                    drop(journal);
+                    drop(screen);
+                    if storage_command {
+                        console.storage_reply(None);
+                    }
+                    usb::enter();
+                }
+                Err(error) => {
+                    if storage_command {
+                        console.storage_reply(Some(&error));
+                    }
+                    log::warn!("Storage handoff cancelled: {error}");
+                    let light = reader.state.frontlight;
+                    let _ = screen.set_light(light.brightness, light.warmth);
+                    if !ui.is_open() {
+                        ui.open();
+                    }
+                    ui.show_error(error);
+                    render(&mut reader, &ui, &mut plane)?;
+                    screen.present(&plane)?;
+                }
+            }
+        }
+        attend!(false);
         let manual_sleep = ui.take_sleep_request();
         let idle_now = idle_epoch.elapsed().as_millis().min(u64::MAX as u128) as u64;
         idle.configure(idle_now, reader.state.idle_sleep.minutes() * 60 * 1000);
-        let working = ui.is_scanning()
+        let working = setup.transferring()
+            || reader.document.indexing_book()
+            || ui.is_scanning()
             || ui.is_opening()
             || ui.is_reflowing()
             || ui.is_navigating()
             || ui.is_preview_opening()
             || ui.is_dictionary_opening()
-            || screen.catalog.is_busy()
-            || updater.is_busy()
-            || kosync.as_ref().is_some_and(|sync| sync.is_busy());
+            || network_work!();
         // Deep sleep drops the USB connection, so an attached host keeps the
         // device awake; it is then powered and usually being driven over USB.
         // The idle interval starts again when the host leaves.
@@ -989,24 +1285,32 @@ fn run() -> Result<(), String> {
         // attached keeps it awake.
         awake.hold(hosted);
         // A host is served promptly; the processor cannot sleep for it anyway.
+        // A turn-based scene waits for input like a reading page. The next
+        // book page stays pending until the player returns to the reader.
+        let prompt_poll = if ui.is_game_open() {
+            light_redraw || light_save
+        } else {
+            preparing || (ui.is_open() && last_input.elapsed() < MENU_ATTENTION)
+        };
         quiet = !hosted
             && !working
-            && !preparing
+            && !prompt_poll
             && !dirty
             && carry.is_none()
             // The gray pass is due a moment after the last input.
             && !screen.is_unsettled()
             && retiring.is_none()
-            && !(ui.is_open() && last_input.elapsed() < MENU_ATTENTION)
             && !ui.is_busy()
             && screen.tailnet.driver().is_none()
             && !cfg!(feature = "bluetooth");
         let wake_after = timed_sleep.take();
-        let asked = manual_sleep || wake_after.is_some() || automatic_sleep;
+        let asked = !setup.transferring()
+            && !network_work!()
+            && (manual_sleep || wake_after.is_some() || automatic_sleep);
         // When to sleep now, and the checksum of a sleep page already shown.
         let mut sleeping = None::<(Option<Duration>, Option<u32>)>;
         if let Some((wake_after, shown)) = retiring {
-            if !kosync.as_ref().is_some_and(|sync| sync.is_busy()) {
+            if !network_work!() && !setup.transferring() {
                 log::info!("Sync before sleep: finished");
                 retiring = None;
                 sleeping = Some((wake_after, Some(shown)));
@@ -1016,7 +1320,7 @@ fn run() -> Result<(), String> {
             // The position goes to the sync server first, behind the sleep
             // page, so that sleeping looks immediate.
             let unsent = reader.state.sync_automatically
-                && online
+                && can_sync
                 && journal.is_some()
                 && kosync
                     .as_ref()
@@ -1044,6 +1348,7 @@ fn run() -> Result<(), String> {
                 Some(shown) => {
                     log::info!("Sync before sleep: started");
                     retiring = Some((wake_after, shown));
+                    attend!(false);
                 }
                 None => sleeping = Some((wake_after, None)),
             }
@@ -1062,15 +1367,7 @@ fn run() -> Result<(), String> {
                 let store = journal
                     .as_mut()
                     .ok_or_else(|| "Sleep requires a writable state journal".to_string())?;
-                let access = reader
-                    .state
-                    .books
-                    .values()
-                    .map(|book| book.last_opened)
-                    .max()
-                    .unwrap_or(0)
-                    .saturating_add(1);
-                reader.record_position(access);
+                record_book_position(&mut reader);
                 store
                     .save(&reader.state)
                     .map_err(|e| format!("Sleep save failed: {e}"))?;
@@ -1121,11 +1418,17 @@ fn run() -> Result<(), String> {
 const FONTS: &str = "/sdcard/femto/fonts";
 
 /// The chosen card family, or the card's own `regular.ttf` family, over the
-/// embedded Libron, with the card's fallback faces.
+/// embedded family, with the card's fallback faces.
 fn load_fonts(card: bool, family: Option<&str>) -> Result<Fonts, String> {
+    // The default Russian reading face is independent of the menu typeface.
+    #[cfg(feature = "russian")]
+    let default_fonts = || {
+        Font::from_static(include_bytes!("../../../tests/fixtures/DejaVuSerif.ttf")).map(Fonts::new)
+    };
     // Libron, embedded unmodified under the SIL Open Font License; see fonts/.
+    #[cfg(not(feature = "russian"))]
     let default_fonts = || -> femto_reader::Result<Fonts> {
-        let face = |bytes: &[u8]| Font::from_bytes(bytes.to_vec());
+        let face = Font::from_static;
         let mut fonts = Fonts::new(face(include_bytes!("../fonts/Libron-Regular.ttf"))?);
         fonts.bold = Some(face(include_bytes!("../fonts/Libron-Bold.ttf"))?);
         fonts.italic = Some(face(include_bytes!("../fonts/Libron-Italic.ttf"))?);
@@ -1174,7 +1477,7 @@ fn startup_reader(
         if let Err(error) = std::fs::write(OPENING_MARKER, path.as_os_str().as_encoded_bytes()) {
             log::warn!("Cannot mark {} as opening: {error}", path.display());
         }
-        if let Err(error) = startup.open_cached_file(&path, "/sdcard/femto", 256) {
+        if let Err(error) = startup.open_cached_file(&path, "/sdcard/femto", LIBRARY_LIMIT) {
             log::warn!("Cannot open {}: {error}", path.display());
             continue;
         }
@@ -1193,7 +1496,7 @@ fn startup_reader(
                 break 'books;
             }
             let stepped = Instant::now();
-            let step = startup.step_for(Duration::from_millis(5));
+            let step = threads::book_step(|| startup.step_for(Duration::from_millis(5)));
             if stepped.elapsed() >= Duration::from_millis(250) {
                 log::info!(
                     "Startup step took {} ms; {} pages indexed",
@@ -1261,27 +1564,47 @@ fn pack_pixels(
     }
 }
 
-fn battery_label(sample: Option<femto_picco_board::battery::Sample>) -> String {
+fn wifi_label(label: &'static str, lang: Language) -> &'static str {
+    if lang == Language::English {
+        return label;
+    }
+    match label {
+        "Wi-Fi AP" => "Точка Wi-Fi",
+        "Wi-Fi off" => "Wi-Fi выкл.",
+        "Wi-Fi idle" => "Wi-Fi спит",
+        "Wi-Fi online, time?" => "Wi-Fi без времени",
+        "Wi-Fi retry" => "Wi-Fi повтор",
+        "Wi-Fi connecting" => "Wi-Fi поиск",
+        "Wi-Fi online" => "Wi-Fi в сети",
+        "Wi-Fi stopped" => "Wi-Fi остановлен",
+        _ => label,
+    }
+}
+
+fn battery_label(sample: Option<femto_picco_board::battery::Sample>, lang: Language) -> String {
     use femto_picco_board::battery::Power;
     let Some(sample) = sample else {
-        return "Battery unavailable".into();
+        return lang.tr("Нет данных о заряде", "Battery unavailable").into();
     };
     let voltage = sample
         .millivolts
         .map(|mv| format!("{mv}mV"))
-        .unwrap_or_else(|| "voltage?".into());
+        .unwrap_or_else(|| lang.tr("мВ?", "voltage?").into());
     let percentage = sample
         .percentage
         .map(|p| format!("~{p}%"))
         .unwrap_or_else(|| "?%".into());
     let power = match sample.power {
-        None => "power?",
-        Some(Power::Battery) => "battery",
-        Some(Power::Charging) => "charging",
-        Some(Power::Complete) => "complete",
-        Some(Power::External) => "external",
+        None => lang.tr("питание?", "power?"),
+        Some(Power::Battery) => lang.tr("батарея", "battery"),
+        Some(Power::Charging) => lang.tr("зарядка", "charging"),
+        Some(Power::Complete) => lang.tr("заряжено", "complete"),
+        Some(Power::External) => lang.tr("от сети", "external"),
     };
-    format!("Battery {percentage} {voltage} {power}")
+    format!(
+        "{} {percentage} {voltage} {power}",
+        lang.tr("Заряд", "Battery")
+    )
 }
 
 fn orientation(

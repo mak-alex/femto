@@ -414,3 +414,48 @@ fn a_chunked_body_may_have_the_documented_number_of_chunks() {
         );
     }
 }
+
+#[test]
+fn format_specific_downloads_accept_known_types_but_reject_login_pages_and_mismatches() {
+    use femto_catalog::{
+        BookFormat::{Fb2, Fb2Zip, Txt},
+        deadline::Limit,
+    };
+    for (format, content_type, valid) in [
+        (Fb2, "application/x-fictionbook+xml; charset=utf-8", true),
+        (Fb2, "application/zip", true),
+        (Fb2, "application/fb2+zip", true),
+        (Fb2Zip, "application/x-fictionbook+xml", true),
+        (Fb2Zip, "application/fb2+zip", true),
+        (Fb2Zip, "application/zip", true),
+        (Txt, "text/plain; charset=windows-1251", true),
+        (Txt, "text/html", false),
+        (Fb2, "text/html", false),
+        (Fb2Zip, "application/epub+zip", false),
+    ] {
+        let mut mock = Mock::default();
+        mock.responses.push_back(
+            format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: {content_type}\r\nContent-Length: 5\r\n\r\nbytes"
+            )
+            .into_bytes(),
+        );
+        let mut out = Vec::new();
+        let result = http::download_book(
+            &mut mock,
+            SOURCE,
+            format,
+            Limit::Until(Instant::now() + Duration::from_secs(5)),
+            Arc::new(AtomicBool::new(false)),
+            None,
+            &mut out,
+        );
+        if valid {
+            assert_eq!(result.unwrap().bytes, 5);
+            assert_eq!(out, b"bytes");
+        } else {
+            assert!(matches!(result, Err(http::Error::ContentType)));
+            assert!(out.is_empty());
+        }
+    }
+}

@@ -1,5 +1,4 @@
 use std::{
-    borrow::Cow,
     io::{Read, Write},
     ops::Range,
     path::Path,
@@ -43,6 +42,7 @@ pub enum Hyphenation {
     Italian,
     Dutch,
     Portuguese,
+    Russian,
 }
 
 impl Hyphenation {
@@ -56,7 +56,8 @@ impl Hyphenation {
             Self::Spanish => Self::Italian,
             Self::Italian => Self::Dutch,
             Self::Dutch => Self::Portuguese,
-            Self::Portuguese => Self::Book,
+            Self::Portuguese => Self::Russian,
+            Self::Russian => Self::Book,
         }
     }
     pub fn label(self) -> &'static str {
@@ -70,6 +71,7 @@ impl Hyphenation {
             Self::Italian => "Italian",
             Self::Dutch => "Dutch",
             Self::Portuguese => "Portuguese",
+            Self::Russian => "Russian",
         }
     }
     fn language(self) -> Option<&'static str> {
@@ -82,6 +84,7 @@ impl Hyphenation {
             Self::Italian => Some("it"),
             Self::Dutch => Some("nl"),
             Self::Portuguese => Some("pt"),
+            Self::Russian => Some("ru"),
         }
     }
 }
@@ -156,11 +159,15 @@ impl LayoutConfig {
 #[derive(yoke::Yokeable)]
 struct Parsed<'a>(Face<'a>);
 
+// Embedded faces point straight into read-only flash. Loaded faces keep
+// the allocation backing their borrowed tables alive in the same type.
+type FaceData = yoke::Yoke<Parsed<'static>, Option<Box<[u8]>>>;
+
 pub struct Font {
     /// Font bytes with their parsed face; parsing per shaping call
     /// dominated layout time. Boxed because the face is several kilobytes
     /// and fonts are moved by value on small device stacks.
-    face: Box<yoke::Yoke<Parsed<'static>, Box<[u8]>>>,
+    face: Box<FaceData>,
     key: CacheKey,
     offset: u32,
     /// Content hash, for keys that must survive restarts.
@@ -207,19 +214,27 @@ impl Font {
         self.data().len()
     }
     fn data(&self) -> &[u8] {
-        self.face.backing_cart()
+        self.face().raw_face().data
     }
     fn face(&self) -> &Face<'_> {
         &self.face.get().0
     }
     pub fn from_bytes(data: Vec<u8>) -> Result<Self> {
-        let reference = FontRef::from_index(&data, 0).ok_or(Error::Font)?;
+        let face = yoke::Yoke::try_attach_to_cart(data.into_boxed_slice(), |bytes| {
+            Face::from_slice(bytes, 0).map(Parsed).ok_or(Error::Font)
+        })?;
+        Self::from_face(Box::new(face.wrap_cart_in_option()))
+    }
+    /// Load a bundled font without copying its bytes into device RAM.
+    pub fn from_static(data: &'static [u8]) -> Result<Self> {
+        let parsed = Face::from_slice(data, 0).map(Parsed).ok_or(Error::Font)?;
+        Self::from_face(Box::new(yoke::Yoke::new_owned(parsed)))
+    }
+    fn from_face(face: Box<FaceData>) -> Result<Self> {
+        let data = face.get().0.raw_face().data;
+        let reference = FontRef::from_index(data, 0).ok_or(Error::Font)?;
         let (key, offset) = (reference.key, reference.offset);
-        let digest = crate::page_index::fnv(crate::page_index::FNV_START, &data);
-        let face = Box::new(yoke::Yoke::try_attach_to_cart(
-            data.into_boxed_slice(),
-            |bytes| Face::from_slice(bytes, 0).map(Parsed).ok_or(Error::Font),
-        )?);
+        let digest = crate::page_index::fnv(crate::page_index::FNV_START, data);
         Ok(Self {
             digest,
             face,
@@ -258,6 +273,17 @@ impl Font {
                     .map(|bounds| (bounds.y_min, bounds.y_max))
             })
     }
+    fn covers(&self, text: &str) -> bool {
+        let map = self.swash().charmap();
+        text.chars().all(|c| {
+            c.is_control()
+                || matches!(
+                    c,
+                    '\u{ad}' | '\u{200c}' | '\u{200d}' | '\u{fe0e}' | '\u{fe0f}'
+                )
+                || map.map(c) != 0
+        })
+    }
     fn swash(&self) -> FontRef<'_> {
         FontRef {
             data: self.data(),
@@ -278,6 +304,119 @@ pub struct Fonts {
 }
 
 impl Fonts {
+    /// A separate mask cache keeps menu redraws from evicting the book's
+    /// glyphs. Use the full reading font stack for scripts outside the
+    /// bundled subsets, e.g. titles which require an SD fallback face.
+    pub(crate) fn menu(&self, text: &str, bold: bool) -> &Self {
+        static MENU: std::sync::OnceLock<Option<Fonts>> = std::sync::OnceLock::new();
+        let Some(menu) = MENU.get_or_init(|| {
+            let mut fonts = Self::new(
+                Font::from_static(include_bytes!("../fonts/DejaVuSansUI-Regular.ttf")).ok()?,
+            );
+            fonts.bold =
+                Some(Font::from_static(include_bytes!("../fonts/DejaVuSansUI-Bold.ttf")).ok()?);
+            fonts.masks = Default::default();
+            Some(fonts)
+        }) else {
+            return self;
+        };
+        let face = menu
+            .select(TextStyle {
+                bold,
+                ..Default::default()
+            })
+            .1;
+        if face.covers(text) { menu } else { self }
+    }
+
+    /// Wrap from the start so typing does not shift every previous line.
+    /// Keep only the last visible lines. Address separators are better
+    /// break points than a position in the middle of a host or directory.
+    pub(crate) fn input_rows(
+        &self,
+        text: &str,
+        width: u32,
+        size: u32,
+        lines: usize,
+    ) -> Vec<Range<usize>> {
+        let face = self.select(TextStyle::default()).1.face();
+        let em = face.units_per_em() as u64;
+        let limit = u64::from(width) * em / u64::from(size.max(1));
+        let scheme = if text.starts_with("https://") {
+            8
+        } else if text.starts_with("http://") {
+            7
+        } else {
+            0
+        };
+        let mut visible = Vec::with_capacity(lines);
+        let mut start = 0;
+        loop {
+            let (mut separator, mut dot) = (None, None);
+            let mut used = 0;
+            let mut end = text.len();
+            for (offset, cluster) in text[start..].grapheme_indices(true) {
+                let at = start + offset;
+                if scheme > 0 && at > scheme && offset > 0 {
+                    match cluster {
+                        "/" | "?" | "&" => separator = Some(at),
+                        "." => dot = Some(at),
+                        _ => (),
+                    }
+                }
+                used += cluster
+                    .chars()
+                    .map(|c| {
+                        face.glyph_index(c)
+                            .and_then(|id| face.glyph_hor_advance(id))
+                            .map_or(em, u64::from)
+                    })
+                    .sum::<u64>();
+                if used > limit && offset > 0 {
+                    end = separator.or(dot).unwrap_or(at);
+                    break;
+                }
+            }
+            if visible.len() == lines {
+                visible.remove(0);
+            }
+            visible.push(start..end);
+            if end == text.len() {
+                return visible;
+            }
+            start = end;
+        }
+    }
+
+    /// Reserve room for an ellipsis in a single-line UI label. Measure
+    /// unkerned advances once instead of paginating each possible prefix.
+    pub(crate) fn elide_label(&self, text: &mut String, width: u32, size: u32, style: TextStyle) {
+        let face = self.select(style).1.face();
+        let advance = |c| {
+            face.glyph_index(c)
+                .and_then(|id| face.glyph_hor_advance(id))
+        };
+        let Some(dots) = advance('…') else { return };
+        let limit = u64::from(width) * face.units_per_em() as u64 / u64::from(size.max(1));
+        let mut used = 0u64;
+        let mut end = 0;
+        for (index, cluster) in text.grapheme_indices(true) {
+            for c in cluster.chars() {
+                // Leave mixed-script text requiring a fallback to the shaper.
+                let Some(length) = advance(c) else { return };
+                used += u64::from(length);
+            }
+            if used > limit {
+                text.truncate(text[..end].trim_end().len());
+                text.push('…');
+                return;
+            }
+            if used + u64::from(dots) <= limit {
+                end = index + cluster.len();
+            }
+        }
+    }
+
     pub fn new(regular: Font) -> Self {
         Self {
             regular,
@@ -345,27 +484,16 @@ impl Fonts {
 
     fn segments(&self, text: &str, base: usize, style: TextStyle) -> Vec<(Range<usize>, u8)> {
         let (preferred_id, preferred) = self.select(style);
-        let covers = |font: &Font, text: &str| {
-            let map = font.swash().charmap();
-            text.chars().all(|c| {
-                c.is_control()
-                    || matches!(
-                        c,
-                        '\u{ad}' | '\u{200c}' | '\u{200d}' | '\u{fe0e}' | '\u{fe0f}'
-                    )
-                    || map.map(c) != 0
-            })
-        };
         let mut segments: Vec<(Range<usize>, u8)> = Vec::new();
         for (offset, grapheme) in text.grapheme_indices(true) {
             let font = if grapheme == "\u{ad}" {
                 segments.last().map_or(preferred_id, |(_, font)| *font)
-            } else if covers(preferred, grapheme) {
+            } else if preferred.covers(grapheme) {
                 preferred_id
             } else {
                 self.fallback
                     .iter()
-                    .position(|font| covers(font, grapheme))
+                    .position(|font| font.covers(grapheme))
                     .map(|i| i as u8 + 4)
                     .unwrap_or(preferred_id)
             };
@@ -994,11 +1122,29 @@ fn justify(line: &mut Line, paragraph: &Paragraph, width: f32) {
     line.width = width;
 }
 
+fn russian_letter(c: char) -> bool {
+    matches!(c, 'А'..='я' | 'Ё' | 'ё')
+}
+
+fn hyphen_language(language: &str) -> Option<hypher::Lang> {
+    // Some books use the ISO 639-2 code or a locale such as ru_RU in metadata.
+    let primary = language.split('-').next()?;
+    if primary.eq_ignore_ascii_case("rus") || primary.eq_ignore_ascii_case("ru_RU") {
+        return Some(hypher::Lang::Russian);
+    }
+    let [first, second] = primary.as_bytes() else {
+        return None;
+    };
+    hypher::Lang::from_iso([first.to_ascii_lowercase(), second.to_ascii_lowercase()])
+}
+
 fn hyphen_points(paragraph: &Paragraph, fallback: &str, mode: Hyphenation) -> Vec<usize> {
     let mut points = Vec::new();
     if mode == Hyphenation::Off {
         return points;
     }
+    let mut normalized = String::new();
+    let mut boundaries = Vec::new();
     for (offset, word) in paragraph.text.unicode_word_indices() {
         if word.len() > 128 {
             continue;
@@ -1026,35 +1172,46 @@ fn hyphen_points(paragraph: &Paragraph, fallback: &str, mode: Hyphenation) -> Ve
         if languages.any(|other| !language.eq_ignore_ascii_case(other)) {
             continue;
         }
-        let primary = language.split('-').next().unwrap_or("");
-        let [first, second] = primary.as_bytes() else {
+        let Some(lang) = hyphen_language(language) else {
             continue;
         };
-        let Some(lang) =
-            hypher::Lang::from_iso([first.to_ascii_lowercase(), second.to_ascii_lowercase()])
-        else {
-            continue;
-        };
-        // Dictionary offsets refer to NFC text; locators retain source bytes.
-        let mut boundaries = Vec::new();
-        let lookup = if word.is_ascii() {
-            Cow::Borrowed(word)
-        } else {
-            let mut normalized = String::with_capacity(word.len());
-            for (byte, grapheme) in word.grapheme_indices(true) {
-                normalized.extend(grapheme.nfc());
-                boundaries.push((normalized.len(), byte + grapheme.len()));
-            }
-            Cow::Owned(normalized)
-        };
-        if !lookup.chars().all(char::is_alphabetic) {
+        let russian = lang == hypher::Lang::Russian;
+        // Russian patterns leave at least two letters on each side.
+        if russian && word.len() < 4 * 'а'.len_utf8() {
             continue;
         }
+        // A plain Russian letter is already NFC and forms a whole grapheme.
+        // Borrow these words directly and reuse scratch space for marked ones.
+        boundaries.clear();
+        let lookup = if word.is_ascii() {
+            if russian || !word.bytes().all(|b| b.is_ascii_alphabetic()) {
+                continue;
+            }
+            word
+        } else if russian && word.chars().all(russian_letter) {
+            word
+        } else {
+            normalized.clear();
+            for (byte, grapheme) in word.grapheme_indices(true) {
+                // Keep the stress mark on the page, but omit it from the lookup.
+                normalized.extend(grapheme.nfc().filter(|&c| !russian || c != '\u{301}'));
+                boundaries.push((normalized.len(), byte + grapheme.len()));
+            }
+            let letter = if russian {
+                russian_letter
+            } else {
+                char::is_alphabetic
+            };
+            if !normalized.chars().all(letter) {
+                continue;
+            }
+            normalized.as_str()
+        };
         let mut consumed = 0;
-        for syllable in hypher::hyphenate(&lookup, lang) {
+        for syllable in hypher::hyphenate(lookup, lang) {
             consumed += syllable.len();
             if consumed < lookup.len() {
-                let original = if word.is_ascii() {
+                let original = if boundaries.is_empty() {
                     consumed
                 } else if let Ok(index) =
                     boundaries.binary_search_by_key(&consumed, |(byte, _)| *byte)
@@ -1291,7 +1448,7 @@ fn shape_hyphen(
     size: f32,
 ) -> Result<Line> {
     let cluster = p.text[..range.end]
-        .char_indices()
+        .grapheme_indices(true)
         .next_back()
         .map(|(i, _)| i)
         .unwrap_or(range.start);
@@ -1991,6 +2148,71 @@ pub fn write_png(output: impl Write, pixels: &[u8], config: LayoutConfig) -> Res
 mod raster_cache_tests {
     use super::*;
     use crate::{display::TextRaster, document::Document, glyph_cache::GlyphCache};
+
+    #[test]
+    fn embedded_faces_reuse_bytes_without_changing_book_cache_keys() {
+        static DATA: &[u8] = include_bytes!("../../../tests/fixtures/DejaVuSerif.ttf");
+        let owned = Fonts::new(Font::from_bytes(DATA.to_vec()).unwrap());
+        let embedded = Fonts::new(Font::from_static(DATA).unwrap());
+        assert_eq!(embedded.regular.data().as_ptr(), DATA.as_ptr());
+        assert_eq!(embedded.digest(), owned.digest());
+        assert!(Font::from_static(b"not a face").is_err());
+    }
+
+    #[test]
+    fn menu_has_cyrillic_in_both_weights_and_preserves_other_book_fallbacks() {
+        let book = Fonts::new(
+            Font::from_static(include_bytes!("../../../tests/fixtures/DejaVuSerif.ttf")).unwrap(),
+        );
+        let text = "АБВГДЕЁЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯ абвгдеёжзийклмнопрстуфхцчшщъыьэюя № · …";
+        let regular = book.menu(text, false);
+        let bold = book.menu(text, true);
+        assert_ne!(regular.regular.digest, book.regular.digest);
+        assert!(std::ptr::eq(regular, bold));
+        assert_ne!(bold.bold.as_ref().unwrap().digest, regular.regular.digest);
+        assert!(std::ptr::eq(book.menu("日本語", false), &book));
+    }
+
+    #[test]
+    fn address_wrap_preserves_the_host_and_stable_prefix_then_scrolls_at_the_cursor() {
+        let book = Fonts::new(
+            Font::from_static(include_bytes!("../../../tests/fixtures/DejaVuSerif.ttf")).unwrap(),
+        );
+        let value = "https://test.opds.io/2.0/navigation.json";
+        let fonts = book.menu(value, false);
+        let lines = fonts.input_rows(value, 356, 24, 3);
+        assert_eq!(lines.len(), 2);
+        assert_eq!(&value[lines[0].clone()], "https://test.opds.io/2.0");
+        assert_eq!(&value[lines[1].clone()], "/navigation.json");
+        let next = format!("{value}?q=ё");
+        assert_eq!(fonts.input_rows(&next, 356, 24, 3)[0], lines[0]);
+        let long = format!("{next}{}", "/продолжение".repeat(33));
+        let tail = fonts.input_rows(&long, 356, 24, 3);
+        assert_eq!(tail.len(), 3);
+        assert!(tail[0].start > 0);
+        assert_eq!(tail[2].end, long.len());
+        assert!(long[tail[2].clone()].ends_with("/продолжение"));
+        assert_eq!(fonts.input_rows("", 356, 24, 1)[0], 0..0);
+    }
+
+    #[test]
+    fn menu_ellipsis_reserves_its_own_width_without_splitting_accents() {
+        let book = Fonts::new(
+            Font::from_static(include_bytes!("../../../tests/fixtures/DejaVuSerif.ttf")).unwrap(),
+        );
+        let mut title = "Е\u{308}".repeat(40);
+        let fonts = book.menu(&title, true);
+        let style = TextStyle {
+            bold: true,
+            ..Default::default()
+        };
+        fonts.elide_label(&mut title, 120, 22, style);
+        assert!(title.ends_with("\u{308}…"));
+        assert!(title.graphemes(true).count() < 10);
+        let mut short = "Серия".to_string();
+        fonts.elide_label(&mut short, 120, 22, style);
+        assert_eq!(short, "Серия");
+    }
 
     #[test]
     fn cached_masks_match_uncached_pixels_for_every_raster_control() {

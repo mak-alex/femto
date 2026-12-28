@@ -3,7 +3,10 @@
 //! Entries with acquisition links are publications; other entries are
 //! navigation. Element namespaces are not checked: Atom, Dublin Core and
 //! OPDS names used here do not collide by local name.
-use crate::{Catalog, Error, Link, MAX_LINKS, MAX_PUBLICATIONS, Publication, Result, web_url};
+use crate::{
+    Catalog, Error, Facet, Link, LinkBudget, MAX_PUBLICATIONS, Publication, Result,
+    browser::is_feed_type, web_url,
+};
 use quick_xml::{
     escape::resolve_predefined_entity,
     events::{BytesStart, Event},
@@ -34,7 +37,45 @@ struct Entry {
 
 struct Parser {
     base: Url,
-    links: usize,
+    links: LinkBudget,
+}
+
+fn attribute(element: &BytesStart<'_>, name: &[u8]) -> Result<Option<String>> {
+    let Some(attr) = element
+        .try_get_attribute(name)
+        .map_err(|_| Error::Field("feed XML"))?
+    else {
+        return Ok(None);
+    };
+    let value = attr
+        .unescape_value()
+        .map_err(|_| Error::Field("feed XML"))?;
+    if value.len() > MAX_TEXT_BYTES {
+        return Err(Error::Limit("feed attribute"));
+    }
+    Ok(Some(value.into_owned()))
+}
+
+fn add_feed_link(catalog: &mut Catalog, element: &BytesStart<'_>, link: Link) -> Result<()> {
+    if !link.has_relation("http://opds-spec.org/facet")
+        && !link.has_relation("https://opds-spec.org/facet")
+    {
+        catalog.links.push(link);
+        return Ok(());
+    }
+    let title = attribute(element, b"opds:facetGroup")?.unwrap_or_default();
+    if let Some(group) = catalog.facets.iter_mut().find(|g| g.title == title) {
+        group.links.push(link);
+    } else {
+        if catalog.facets.len() >= 32 {
+            return Err(Error::Limit("facets"));
+        }
+        catalog.facets.push(Facet {
+            title,
+            links: vec![link],
+        });
+    }
+    Ok(())
 }
 
 impl Parser {
@@ -57,26 +98,37 @@ impl Parser {
                 _ => {}
             }
         }
-        let Some(href) = href else {
+        let Some(mut href) = href else {
             return Ok(None);
         };
-        self.links += 1;
-        if self.links > MAX_LINKS {
-            return Err(Error::Limit("links"));
-        }
         // OpenSearch templates are not URLs until expanded.
         let templated = href.contains('{');
         let resolved = if templated {
+            // Expansion happens after the XML element (and its xml:base)
+            // has gone out of scope. Preserve the braces for OpenSearch.
+            if let Some((prefix, tail)) = href.split_once('{')
+                && let Ok(url) = web_url(Some(&self.base), prefix)
+            {
+                href = format!("{url}{{{tail}");
+                if href.len() > MAX_TEXT_BYTES {
+                    return Ok(None);
+                }
+            }
             None
         } else {
             web_url(Some(&self.base), &href).ok().map(String::from)
         };
+        self.links.charge(resolved.as_deref().unwrap_or(&href))?;
         let relations: Vec<String> = rel
             .as_deref()
             .unwrap_or("alternate")
             .split_whitespace()
+            .take(17)
             .map(str::to_owned)
             .collect();
+        if relations.len() > 16 {
+            return Err(Error::Limit("link relations"));
+        }
         // Buying, borrowing, subscribing and samples are not direct downloads.
         let indirect = relations.iter().any(|relation| {
             relation
@@ -98,7 +150,10 @@ impl Parser {
 pub(crate) fn parse(bytes: &[u8], base: Url, source: &str) -> Result<Catalog> {
     let text = std::str::from_utf8(bytes).map_err(|_| Error::Field("feed encoding"))?;
     let mut reader = Reader::from_str(text);
-    let mut parser = Parser { base, links: 0 };
+    let mut parser = Parser {
+        base,
+        links: LinkBudget::default(),
+    };
     let mut catalog = Catalog {
         source: source.into(),
         title: String::new(),
@@ -113,6 +168,9 @@ pub(crate) fn parse(bytes: &[u8], base: Url, source: &str) -> Result<Catalog> {
     let mut content = String::new();
     let mut entry: Option<Entry> = None;
     let mut seen_feed = false;
+    let mut standalone = false;
+    let mut base_stack = Vec::new();
+    let mut entry_link = None;
     loop {
         let event = reader.read_event().map_err(|_| Error::Field("feed XML"))?;
         let event = match event {
@@ -124,23 +182,48 @@ pub(crate) fn parse(bytes: &[u8], base: Url, source: &str) -> Result<Catalog> {
             Ok((element, empty)) => {
                 let name = element.local_name().as_ref().to_vec();
                 if path.is_empty() {
-                    if name != b"feed" {
+                    standalone = name == b"entry";
+                    if seen_feed || (!standalone && name != b"feed") {
                         return Err(Error::Field("feed collection"));
                     }
                     seen_feed = true;
                 }
-                match (path.len(), name.as_slice()) {
-                    (1, b"entry") => entry = Some(Entry::default()),
-                    (1, b"link") => catalog.links.extend(parser.link(&element)?),
+                let depth = path.len() + usize::from(standalone);
+                if depth <= 2
+                    && let Some(base) = attribute(&element, b"xml:base")?
+                {
+                    let new_base = web_url(Some(&parser.base), &base)?;
+                    base_stack.push((depth, std::mem::replace(&mut parser.base, new_base)));
+                }
+                match (depth, name.as_slice()) {
+                    (1, b"entry") if !empty => entry = Some(Entry::default()),
+                    (1, b"link") => {
+                        if let Some(link) = parser.link(&element)? {
+                            add_feed_link(&mut catalog, &element, link)?;
+                        }
+                    }
                     (2, b"link") => {
+                        entry_link = None;
                         if let (Some(entry), Some(link)) = (&mut entry, parser.link(&element)?) {
+                            entry_link = Some(entry.links.len());
                             entry.links.push(link);
+                        }
+                    }
+                    (3, b"price" | b"indirectAcquisition")
+                        if path.last().is_some_and(|p| p == b"link") =>
+                    {
+                        if let (Some(entry), Some(index)) = (&mut entry, entry_link) {
+                            entry.links[index].indirect = true;
                         }
                     }
                     _ => {}
                 }
                 content.clear();
-                if !empty {
+                if empty {
+                    if base_stack.last().is_some_and(|(d, _)| *d == depth) {
+                        parser.base = base_stack.pop().unwrap().1;
+                    }
+                } else {
                     if path.len() == MAX_DEPTH {
                         return Err(Error::Limit("feed depth"));
                     }
@@ -181,15 +264,21 @@ pub(crate) fn parse(bytes: &[u8], base: Url, source: &str) -> Result<Catalog> {
                 let Some(name) = path.pop() else {
                     return Err(Error::Field("feed XML"));
                 };
+                let depth = path.len() + usize::from(standalone);
+                if base_stack.last().is_some_and(|(d, _)| *d == depth) {
+                    parser.base = base_stack.pop().unwrap().1;
+                }
                 let value = text_limit(&content);
                 content.clear();
-                match (path.len(), name.as_slice(), &mut entry) {
+                match (depth, name.as_slice(), &mut entry) {
                     (1, b"title", None) => catalog.title = value,
                     (2, b"title", Some(entry)) => entry.title = value,
                     (2, b"id" | b"identifier", Some(entry)) if entry.identifier.is_none() => {
                         entry.identifier = (!value.is_empty()).then_some(value);
                     }
-                    (3, b"name", Some(entry)) if path[2] == b"author" && !value.is_empty() => {
+                    (3, b"name", Some(entry))
+                        if path.last().is_some_and(|p| p == b"author") && !value.is_empty() =>
+                    {
                         if entry.authors.len() < 16 {
                             entry.authors.push(value);
                         }
@@ -209,7 +298,14 @@ pub(crate) fn parse(bytes: &[u8], base: Url, source: &str) -> Result<Catalog> {
     if !seen_feed || !path.is_empty() {
         return Err(Error::Field("feed collection"));
     }
-    if catalog.title.is_empty() {
+    if standalone {
+        catalog.title = catalog
+            .publications
+            .first()
+            .ok_or(Error::Field("publication"))?
+            .title
+            .clone();
+    } else if catalog.title.is_empty() {
         catalog.title = "Catalog".into();
     }
     Ok(catalog)
@@ -239,7 +335,7 @@ pub(crate) fn search_template(bytes: &[u8]) -> Result<String> {
                 .map_err(|_| Error::Field("search description"))?;
             match attribute.key.local_name().as_ref() {
                 b"template" if value.len() <= MAX_TEXT_BYTES => template = Some(value.into_owned()),
-                b"type" => atom = value.trim_start().starts_with("application/atom+xml"),
+                b"type" => atom = is_feed_type(&value),
                 _ => {}
             }
         }
@@ -257,8 +353,7 @@ fn finish(entry: Entry, catalog: &mut Catalog) -> Result<()> {
     } else {
         entry.title
     };
-    let acquisition = |link: &Link| link.relations.iter().any(|r| r.starts_with(ACQUISITION));
-    if entry.links.iter().any(acquisition) {
+    if entry.links.iter().any(Link::is_acquisition) {
         if catalog.publications.len() == MAX_PUBLICATIONS {
             return Err(Error::Limit("publications"));
         }
@@ -277,24 +372,20 @@ fn finish(entry: Entry, catalog: &mut Catalog) -> Result<()> {
         return Ok(());
     }
     // A navigation entry leads to another feed.
-    let feed = |link: &&Link| {
-        link.media_type
-            .as_deref()
-            .is_some_and(|media| media.trim_start().starts_with("application/atom+xml"))
+    let feed = |link: &Link| {
+        !link.indirect
+            && link.resolved.is_some()
+            && link
+                .media_type
+                .as_deref()
+                .map_or_else(|| link.has_relation("subsection"), is_feed_type)
     };
-    if let Some(link) = entry.links.iter().find(feed) {
+    if let Some(mut link) = entry.links.into_iter().find(feed) {
         if catalog.navigation.len() == MAX_NAVIGATION {
             return Err(Error::Limit("navigation"));
         }
-        catalog.navigation.push(Link {
-            href: link.href.clone(),
-            resolved: link.resolved.clone(),
-            title: Some(title),
-            media_type: link.media_type.clone(),
-            relations: link.relations.clone(),
-            templated: link.templated,
-            indirect: link.indirect,
-        });
+        link.title = Some(title);
+        catalog.navigation.push(link);
     }
     Ok(())
 }

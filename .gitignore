@@ -2,6 +2,7 @@
 /vendor/miniz_oxide/target/
 /vendor/quireink-stardict/target/
 /vendor/hidreport/target/
+/vendor/iri-string/target/
 /firmware/picco/target/
 /firmware/picco/target-bluetooth/
 /firmware/picco/sdkconfig.bluetooth.generated
@@ -15,8 +16,12 @@
 ..femto-library-cache.json.*.tmp
 *.epub
 !tests/fixtures/*.epub
-
-
 __pycache__/
+
+# Machine-local instructions, assistant sessions, attachments and credentials
+/AGENTS.md
+/.agents/
+/.aws/
 /.claude/
-/vendor/iri-string/target/
+/.codex/
+/.codex-attachments/

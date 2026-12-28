@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/femto-kosync", "crates/femto-catalog", "crates/femto-reader", "crates/femto", "crates/femto-microlink", "crates/femto-picco", "crates/femto-remote"]
+members = ["crates/femto-kosync", "crates/femto-catalog", "crates/femto-reader", "crates/femto-rpg", "crates/femto", "crates/femto-microlink", "crates/femto-picco", "crates/femto-remote"]
 resolver = "2"
 exclude = ["vendor/epub-stream", "vendor/swash", "vendor/miniz_oxide", "vendor/quireink-stardict", "vendor/hidreport", "vendor/iri-string"]
 
@@ -34,7 +34,7 @@ unicode-linebreak = "=0.1.5"
 unicode-segmentation = "=1.12.0"
 unicode-script = "=0.5.9"
 unicode-normalization = { version = "=0.1.26", default-features = false }
-hypher = { version = "=0.1.8", default-features = false, features = ["alloc", "english", "german", "french", "spanish", "italian", "dutch", "portuguese"] }
+hypher = { version = "=0.1.8", default-features = false, features = ["alloc", "english", "german", "french", "spanish", "italian", "dutch", "portuguese", "russian"] }
 sha2 = "0.10"
 png = "=0.18.1"
 zune-jpeg = { version = "=0.5.15", default-features = false, features = ["std"] }

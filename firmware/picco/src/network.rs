@@ -106,13 +106,14 @@ fn connect_inner(
         .port_or_known_default()
         .filter(|port| *port != 0)
         .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "invalid request port"))?;
+    crate::wifi::wait_for_link(&budget)?;
     if url.scheme() == "https" {
         // In the first seconds after waking the clock is not yet set; it is
         // about a second after Wi-Fi connects. That is one wait.
         budget
             .retry(|| crate::clock::require_ready().map_err(|_| io::ErrorKind::WouldBlock.into()))
             .map_err(|error| match error.kind() {
-                io::ErrorKind::TimedOut => crate::clock::require_ready().unwrap_err(),
+                io::ErrorKind::TimedOut => crate::clock::require_ready().err().unwrap_or(error),
                 _ => error,
             })?;
     }

@@ -134,3 +134,21 @@ fn tree_limits_stop_decoding_before_an_untrusted_suffix() {
         );
     }
 }
+
+#[test]
+fn many_short_links_cannot_expand_a_long_base_beyond_the_feed_budget() {
+    let long_source = format!("https://example.org/{}/index", "a".repeat(3000));
+    let xml = format!("<feed>{}</feed>", r#"<link href="here"/>"#.repeat(200));
+    let json = json!({
+        "metadata": {"title":"Test"},
+        "links": [{"href":"index", "rel":"self"}],
+        "navigation": vec![json!({"href":"here","title":"Books"});200],
+    })
+    .to_string();
+    for bytes in [xml.as_bytes(), json.as_bytes()] {
+        assert!(matches!(
+            Catalog::parse(bytes, &long_source),
+            Err(femto_catalog::Error::Limit("resolved links"))
+        ));
+    }
+}

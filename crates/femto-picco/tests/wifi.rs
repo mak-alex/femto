@@ -1,4 +1,81 @@
-use femto_picco_board::wifi::{Action, Credentials, Error, Retry, Search};
+use femto_picco_board::wifi::{
+    Action, Credentials, Demand, Error, PowerAction, Retry, Saved, Search, StationPower,
+};
+
+#[test]
+fn only_opted_in_settings_and_saved_network_work_can_wake_the_radio() {
+    let mut saved = Saved::default();
+    let mut power = StationPower::default();
+    assert_eq!(power.poll(0, &saved, Demand::Settings), PowerAction::None);
+    saved.set_enabled(true);
+    assert_eq!(power.poll(10, &saved, Demand::Network), PowerAction::None);
+    assert_eq!(power.poll(30, &saved, Demand::Settings), PowerAction::Start);
+    power.started(30);
+    saved.remember("Known", "password").unwrap();
+    saved.set_enabled(false);
+    assert_eq!(power.poll(35, &saved, Demand::Network), PowerAction::Stop);
+    power.stopped();
+    let saved = Saved::parse(&saved.to_bytes()).unwrap();
+    assert_eq!(power.poll(100, &saved, Demand::Network), PowerAction::None);
+    assert!(!power.running());
+}
+
+#[test]
+fn work_extends_idle_timeout_and_wakes_repeatedly_without_editing_settings() {
+    let mut saved = Saved::default();
+    saved.set_enabled(true);
+    saved.remember("Known", "password").unwrap();
+    let mut power = StationPower::default();
+    let original = saved.to_bytes();
+    for t in [0, 600_000, 1_200_000] {
+        assert_eq!(power.poll(t, &saved, Demand::Network), PowerAction::Start);
+        power.started(t);
+        assert!(power.running());
+        assert_eq!(
+            power.poll(t + 240_000, &saved, Demand::Network),
+            PowerAction::None
+        );
+        assert_eq!(
+            power.poll(t + 299_999, &saved, Demand::Idle),
+            PowerAction::None
+        );
+        assert_eq!(
+            power.poll(t + 300_000, &saved, Demand::Idle),
+            PowerAction::Stop
+        );
+        power.stopped();
+        assert_eq!(
+            power.poll(t + 310_000, &saved, Demand::Idle),
+            PowerAction::None
+        );
+    }
+    assert_eq!(*original, *saved.to_bytes());
+}
+
+#[test]
+fn hotspot_leaves_station_state_alone_and_driver_failures_do_not_spin() {
+    let mut saved = Saved::default();
+    saved.set_enabled(true);
+    let mut power = StationPower::default();
+    assert_eq!(power.poll(0, &saved, Demand::Hotspot), PowerAction::None);
+    power.failed(10);
+    assert_eq!(power.poll(11, &saved, Demand::Settings), PowerAction::None);
+    assert_eq!(
+        power.poll(5010, &saved, Demand::Settings),
+        PowerAction::Start
+    );
+    power.started(5010);
+    assert_eq!(
+        power.poll(80_000, &saved, Demand::Hotspot),
+        PowerAction::None
+    );
+    assert!(power.running());
+    assert_eq!(power.poll(80_001, &saved, Demand::Idle), PowerAction::Stop);
+    power.failed(80_001);
+    assert_eq!(power.poll(80_002, &saved, Demand::Idle), PowerAction::None);
+    assert_eq!(power.poll(85_001, &saved, Demand::Idle), PowerAction::Stop);
+}
+
 #[test]
 fn looks_for_a_network_grow_rarer_until_there_is_reason_to_expect_one() {
     let mut search = Search::default();
@@ -41,11 +118,15 @@ fn bounded_credentials_validate_without_secret_error_text() {
 #[test]
 fn retries_wait_for_dhcp_back_off_and_reset_after_success() {
     let mut retry = Retry::default();
+    assert!(!retry.is_retrying());
     assert_eq!(retry.poll(0, false), Action::Connect);
+    assert!(!retry.is_retrying());
     assert_eq!(retry.poll(29999, false), Action::None);
     assert_eq!(retry.poll(30000, false), Action::Disconnect);
+    assert!(retry.is_retrying());
     assert_eq!(retry.poll(34999, false), Action::None);
     assert_eq!(retry.poll(35000, false), Action::Connect);
+    assert!(retry.is_retrying());
     retry.failed(35000);
     assert_eq!(retry.poll(44999, false), Action::None);
     assert_eq!(retry.poll(45000, false), Action::Connect);

@@ -297,6 +297,17 @@ impl Screen {
     pub fn event(&self) -> Option<crate::input::Event> {
         self.input.next()
     }
+    /// Establish the saved coordinates before accepting the first Home.
+    /// Other controls stay paused until a frame is ready to receive them.
+    pub fn capture_startup_home(
+        &mut self,
+        orientation: femto_picco_board::orientation::Orientation,
+    ) -> Result<std::sync::Arc<crate::input::StartupHome>, String> {
+        self.input.set_view(orientation, true)?;
+        self.input.startup_home.arm();
+        Ok(self.input.startup_home.clone())
+    }
+
     /// Waits up to `limit` for input, which [`Self::event`] then returns.
     pub fn wait_event(&self, limit: std::time::Duration) {
         self.input.wait(limit);
@@ -431,7 +442,7 @@ pub fn open() -> Result<Screen, String> {
     let panel = probe()?;
     log::info!("Detected {panel:?}");
     let p = Peripherals::take().map_err(|e| e.to_string())?;
-    let storage = match crate::storage::mount(
+    let storage = match crate::storage::raw_card(
         p.sdmmc1,
         p.pins.gpio42,
         p.pins.gpio41,
@@ -440,7 +451,9 @@ pub fn open() -> Result<Screen, String> {
         p.pins.gpio44,
         p.pins.gpio43,
         p.pins.gpio38,
-    ) {
+    )
+    .and_then(crate::storage::mount)
+    {
         Ok(storage) => {
             log::info!("SD card mounted at /sdcard");
             Some(storage)

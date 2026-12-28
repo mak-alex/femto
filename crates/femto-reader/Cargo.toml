@@ -12,11 +12,15 @@ esp-idf-sha256 = ["dep:esp-idf-sys"]
 esp-idf-sys = { version = "=0.38.1", optional = true }
 
 [dependencies]
+femto-rpg = { path = "../femto-rpg" }
 femto-remote = { path = "../femto-remote" }
 quireink-stardict.workspace = true
 quireink-platform.workspace = true
 epub-stream.workspace = true
 quick-xml = { version = "=0.39.4", default-features = false }
+base64 = "=0.22.1"
+crc32fast = "=1.5.4"
+encoding_rs = "=0.8.35"
 rustybuzz.workspace = true
 yoke.workspace = true
 swash.workspace = true
@@ -33,6 +37,6 @@ thiserror.workspace = true
 png.workspace = true
 zune-jpeg.workspace = true
 
-[dev-dependencies]
+[target.'cfg(not(target_os = "espidf"))'.dependencies]
 tempfile.workspace = true
 

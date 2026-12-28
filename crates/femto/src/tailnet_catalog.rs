@@ -117,8 +117,12 @@ fn receive(
     )
     .context("fetch catalog through tailnet")?;
     if let Some(download) = request.download {
-        let source =
-            crate::catalog::acquisition_url(&catalog, download.publication, download.acquisition)?;
+        let source = crate::catalog::acquisition_url(
+            &catalog,
+            download.publication,
+            download.acquisition,
+            download.destination.format,
+        )?;
         let result = download.destination.receive(
             transport,
             source,

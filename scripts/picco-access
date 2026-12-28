@@ -1,0 +1,135 @@
+#!/usr/bin/python3 -I
+"""Доступ к USB-консоли одного Picco в активном локальном сеансе Linux."""
+
+import argparse
+import os
+from pathlib import Path
+import re
+import stat
+import subprocess
+import sys
+
+
+DEV = Path("/dev")
+TTY = Path("/sys/class/tty")
+RULES = Path("/etc/udev/rules.d")
+OTHER_RULES = [Path(p) / "udev/rules.d" for p in ("/run", "/usr/local/lib", "/usr/lib")]
+BY_ID = "serial/by-id/usb-Espressif_USB_JTAG_serial_debug_unit_*-if00"
+UDEVADM = "/usr/bin/udevadm"
+
+
+def device_number(node):
+    info = node.stat()
+    if not stat.S_ISCHR(info.st_mode):
+        raise ValueError("Ожидался символьный порт ttyACM.")
+    return f"{os.major(info.st_rdev)}:{os.minor(info.st_rdev)}"
+
+
+def identify(port):
+    if port is None:
+        ports = list(DEV.glob(BY_ID))
+        if not ports:
+            raise ValueError("Picco не найден. Подключите читалку или укажите --port /dev/ttyACM0.")
+        if len(ports) != 1:
+            raise ValueError("Найдено несколько устройств Espressif. Уточните --port /dev/ttyACM…")
+        port = ports[0]
+    node = port.resolve(strict=True)
+    if node.parent != DEV or not re.fullmatch(r"ttyACM[0-9]+", node.name):
+        raise ValueError("Нужен порт /dev/ttyACM с номером или ссылка на него.")
+    tty = (TTY / node.name).resolve(strict=True)
+    if device_number(node) != (tty / "dev").read_text().rstrip("\n"):
+        raise ValueError("Номер порта в /dev не совпадает с sysfs. Повторите обнаружение.")
+    # All ATTRS in a udev rule must match the very same parent device.
+    usb = next((p for p in tty.parents if (p / "idVendor").is_file()), None)
+    if (usb is None or (usb / "idVendor").read_text() != "303a\n"
+            or (usb / "idProduct").read_text() != "1001\n"):
+        raise ValueError("Порт не принадлежит Espressif USB JTAG/serial 303a:1001.")
+    serial = (usb / "serial").read_text(encoding="ascii").removesuffix("\n")
+    if not re.fullmatch(r"(?:[0-9a-fA-F]{2}:){5}[0-9a-fA-F]{2}", serial):
+        raise ValueError("Неожиданный формат серийного номера. Правила не изменены.")
+    return node, serial
+
+
+def rule(serial):
+    name = "70-femto-picco-" + serial.replace(":", "").lower() + ".rules"
+    text = (
+        "# Managed by Femto scripts/picco-access\n"
+        'ACTION=="add|change", SUBSYSTEM=="tty", KERNEL=="ttyACM[0-9]*", '
+        'ATTRS{idVendor}=="303a", ATTRS{idProduct}=="1001", '
+        f'ATTRS{{serial}}=="{serial}", TAG+="uaccess"\n'
+    )
+    return RULES / name, text.encode("ascii")
+
+
+def installed(path, data):
+    for directory in OTHER_RULES:
+        if os.path.lexists(directory / path.name):
+            raise ValueError(f"Одноимённое правило в {directory}. Изменения отменены.")
+    try:
+        info = path.lstat()
+    except FileNotFoundError:
+        return False
+    if not stat.S_ISREG(info.st_mode) or info.st_size != len(data) or path.read_bytes() != data:
+        raise ValueError(f"Файл {path} не принадлежит Femto или изменён. Оставляю его на месте.")
+    return True
+
+
+def udevadm(*args):
+    subprocess.run([UDEVADM, *args], check=True, env={"PATH": "/usr/sbin:/usr/bin:/sbin:/bin"})
+
+
+def run(action, port):
+    node, serial = identify(port)
+    path, data = rule(serial)
+    present = installed(path, data)
+    print(f"Picco {serial}  •  {node}\n{path}")
+    if action == "show":
+        print("Правило установлено." if present else "Правило ещё не установлено.")
+        print(data.decode("ascii"), end="")
+        if os.geteuid() == 0:
+            print("Для проверки прав запустите show без sudo.")
+        elif os.access(node, os.R_OK | os.W_OK):
+            print("Чтение и запись доступны.")
+        else:
+            print("Нет доступа на чтение и запись. Проверьте активный локальный сеанс.")
+        return
+    if os.geteuid() != 0:
+        raise ValueError(f"В обычном терминале запустите sudo ./scripts/picco-access {action}")
+    if action == "install" and not present:
+        # Exclusive creation also rejects a symlink appearing after the check.
+        with path.open("xb") as stream:
+            stream.write(data)
+            os.fchmod(stream.fileno(), 0o644)
+        print("Правило установлено.")
+    elif action == "remove" and present:
+        path.unlink()
+        print("Правило удалено. Прежние права могут сохраниться до переподключения.")
+    elif action == "remove":
+        print("Правило уже отсутствует.")
+        return
+    else:
+        print("Правило уже установлено.")
+    udevadm("control", "--reload")
+    if identify(node) != (node, serial):
+        raise ValueError("Устройство сменилось. Подключите исходный Picco заново.")
+    udevadm("trigger", "--action=change", "--settle", "--subsystem-match=tty",
+            f"--sysname-match={node.name}")
+    print("Проверка без sudo — ./scripts/picco-access show")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("action", choices=["show", "install", "remove"], nargs="?", default="show",
+                        help="показать, установить или удалить правило udev")
+    parser.add_argument("--port", type=Path, help="путь к порту Picco, например /dev/ttyACM0")
+    args = parser.parse_args()
+    try:
+        run(args.action, args.port)
+    except (OSError, ValueError, subprocess.CalledProcessError) as error:
+        print(f"picco-access: {error}", file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
