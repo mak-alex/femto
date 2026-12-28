@@ -23,7 +23,8 @@ impl Card {
 
     fn scan(&self) -> Books {
         let mut books = Books::new();
-        books.set_root(self.path("").to_str().unwrap());
+        books.set_root(self.0.to_str().unwrap());
+        books.root.push("/folioink").unwrap();
         assert!(books.scan());
         books
     }
@@ -42,12 +43,13 @@ impl Drop for Card {
 }
 
 #[test]
-fn card_stays_inside_its_own_directory_and_bounds_the_shelf() {
+fn card_includes_root_but_never_follows_links_and_bounds_the_shelf() {
     let card = Card::new();
     fs::write(card.0.join("outside.txt"), "outside").unwrap();
     let mut books = card.scan();
-    assert_eq!(books.len(), 0);
-    assert!(!books.open(0));
+    assert_eq!(books.len(), 1);
+    assert_eq!(books.title(0), "outside");
+    assert!(!books.open(1));
     assert!(!books.save(0, None));
     card.add("Жұлдыз.TxT", "Үлгі");
     card.add("Another.FB2", "");
@@ -57,16 +59,19 @@ fn card_stays_inside_its_own_directory_and_bounds_the_shelf() {
     #[cfg(unix)]
     std::os::unix::fs::symlink(card.0.join("outside.txt"), card.path("books/link.txt")).unwrap();
     assert!(books.scan());
-    assert_eq!(books.len(), 2);
+    assert_eq!(books.len(), 3);
+    assert_eq!(books.unsupported(), 1);
+    assert!(!books.truncated());
     assert_eq!(books.title(0), "Another");
-    assert_eq!(books.title(1), "Жұлдыз");
-    assert_eq!(books.title(2), "");
+    assert_eq!(books.title(1), "outside");
+    assert_eq!(books.title(2), "Жұлдыз");
+    assert_eq!(books.title(3), "");
     assert_eq!(
-        [books.format(0), books.format(1), books.format(2)],
+        [books.format(0), books.format(2), books.format(3)],
         ["FB2", "TXT", ""]
     );
     assert_ne!(books.file_key(0), books.file_key(1));
-    assert_eq!(books.file_key(2), 0);
+    assert_eq!(books.file_key(3), 0);
     assert!(!books.open(0));
     assert!(books.open(1));
     for n in 0..100 {
@@ -74,6 +79,7 @@ fn card_stays_inside_its_own_directory_and_bounds_the_shelf() {
     }
     assert!(books.scan());
     assert_eq!(books.len(), MAX_FILES);
+    assert!(books.truncated());
     assert_eq!(books.size(), 0);
     assert_eq!(fs::read(card.0.join("outside.txt")).unwrap(), b"outside");
     assert!(size_of::<Books>() < 10 * 1024);
@@ -262,4 +268,164 @@ fn sidecar_cover_has_exact_binary_dimensions_and_size() {
     data.push(0);
     card.add("Бір.pbm", &data);
     assert!(shelf.cover(0, &mut pixels).is_none());
+}
+
+#[test]
+fn card_scan_preserves_legacy_keys_and_separates_same_named_files_and_covers() {
+    let card = Card::new();
+    let old = hash(FNV_OFFSET, "Кітап.txt".as_bytes());
+    let text = "One book. Two folders. Three copies.";
+    card.add("Кітап.txt", text);
+    let mut shelf = card.scan();
+    assert_eq!(shelf.file_key(0), old);
+    assert!(shelf.open(0));
+    assert_eq!(
+        shelf.identity,
+        hash(
+            hash(old, &(text.len() as u32).to_le_bytes()),
+            text.as_bytes()
+        )
+    );
+    assert!(shelf.save(1, Some(3)));
+    let paths = ["", "books", "старое/Архив/Проза", "folioink/books/romans"];
+    for (i, folder) in paths.iter().enumerate() {
+        let dir = card.0.join(folder);
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("Кітап.txt"), text).unwrap();
+        let mut image = b"P4\n64 96\n".to_vec();
+        image.extend([i as u8 + 1; 768]);
+        fs::write(dir.join("Кітап.pbm"), image).unwrap();
+    }
+    assert!(shelf.scan());
+    assert_eq!(shelf.len(), 5);
+    assert!(!shelf.truncated());
+    let mut keys = Vec::new();
+    for i in 0..shelf.len() {
+        let key = shelf.file_key(i);
+        assert!(!keys.contains(&key));
+        keys.push(key);
+        assert_eq!(shelf.title(i), "Кітап");
+        assert!(shelf.open(i));
+        let mut cover = [0; 768];
+        if key == old {
+            assert_eq!((shelf.saved_position(), shelf.bookmark()), (1, Some(3)));
+            assert!(shelf.cover(i, &mut cover).is_none());
+        } else {
+            assert_eq!((shelf.saved_position(), shelf.bookmark()), (0, None));
+            assert_eq!(shelf.cover(i, &mut cover), Some(()));
+            assert!((1..=4).contains(&cover[0]));
+            assert!(shelf.save(i as u32 + 4, Some(0)));
+        }
+    }
+    assert!(keys.contains(&old));
+    let mut again = card.scan();
+    for i in 0..again.len() {
+        assert!(again.open(i));
+        assert_eq!(
+            again.saved_position(),
+            if again.file_key(i) == old {
+                1
+            } else {
+                i as u32 + 4
+            }
+        );
+    }
+}
+
+#[test]
+fn legacy_import_wins_when_card_exceeds_shelf_or_path_budget() {
+    let card = Card::new();
+    for n in 0..90 {
+        fs::write(card.0.join(format!("{n}.txt")), "unused").unwrap();
+    }
+    card.add("Z.txt", "imported");
+    let mut books = card.scan();
+    assert_eq!(books.len(), MAX_FILES);
+    assert!(books.truncated());
+    assert_eq!(books.title(MAX_FILES - 1), "Z");
+    assert!(books.open(MAX_FILES - 1));
+    let mut out = [0; 8];
+    assert_eq!(books.read(0, &mut out), 8);
+    assert_eq!(&out, b"imported");
+    let long = Card::new();
+    for n in 0..60 {
+        long.add(&format!("{n}-{}.txt", "A".repeat(130)), "text");
+    }
+    let books = long.scan();
+    assert!(books.truncated() && books.len() < MAX_FILES && books.used <= NAME_POOL);
+}
+
+#[test]
+fn unsupported_formats_and_hidden_and_deep_paths_do_not_impersonate_empty_cards() {
+    let card = Card::new();
+    for path in [
+        ".trash",
+        "System Volume Information",
+        "$recycle.bin",
+        "__MACOSX",
+        "LOST.DIR",
+        "folioink/progress",
+    ] {
+        fs::create_dir_all(card.0.join(path)).unwrap();
+        fs::write(card.0.join(path).join("system.txt"), "ignore").unwrap();
+    }
+    for name in [
+        "a.Epub",
+        "b.fb2.Zip",
+        "c.zIP",
+        "d.FBZ",
+        "e.XTC",
+        "f.xTch",
+        "g.Xth",
+        ".secret.txt",
+        "notes.ini",
+    ] {
+        fs::write(card.0.join(name), b"test").unwrap();
+    }
+    let mut books = card.scan();
+    assert_eq!(books.len(), 0);
+    assert!(!books.truncated());
+    assert_eq!(books.unsupported(), 7);
+    let d8 = card.0.join("a/b/c/d/e/f/g/h");
+    fs::create_dir_all(d8.join("i")).unwrap();
+    fs::write(d8.join("i/outside.txt"), "ignored").unwrap();
+    fs::write(d8.join("valid.FB2"), "<body>text</body>").unwrap();
+    assert!(books.scan());
+    assert_eq!(books.len(), 1);
+    assert_eq!(books.title(0), "valid");
+    assert!(books.open(0));
+    assert!(books.truncated());
+    assert_eq!(books.unsupported(), 7);
+}
+
+#[cfg(unix)]
+#[test]
+fn card_never_follows_linked_legacy_or_nested_folders_or_files() {
+    use std::os::unix::fs::symlink;
+    let card = Card::new();
+    let outer = Card::new();
+    outer.add("secret.txt", "ignored");
+    symlink(outer.path(""), card.0.join("folioink")).unwrap();
+    symlink(outer.0.join("folioink/books"), card.0.join("other")).unwrap();
+    symlink(outer.path("books/secret.txt"), card.0.join("link.txt")).unwrap();
+    let books = card.scan();
+    assert_eq!(books.len(), 0);
+    assert!(!books.save_settings(b"unsafe"));
+    assert!(!outer.path("progress").exists());
+    assert!(!outer.path("settings.bin").exists());
+}
+
+#[test]
+fn scan_uses_only_the_explicit_host_root() {
+    let card = Card::new();
+    card.add("local.txt", "safe");
+    fs::write(card.0.join("sibling.txt"), "not on the virtual card").unwrap();
+    let mut shelf = Books::new();
+    shelf.set_root(card.path("").to_str().unwrap());
+    assert!(shelf.scan());
+    assert_eq!(shelf.len(), 1);
+    assert_eq!(shelf.title(0), "local");
+    shelf.set_root("");
+    assert!(!shelf.scan());
+    assert_eq!(shelf.len(), 0);
 }

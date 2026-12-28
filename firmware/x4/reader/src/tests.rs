@@ -372,3 +372,151 @@ fn game_accessible_from_empty_card_and_without_card() {
         assert_eq!(r.screen, Screen::Home);
     }
 }
+
+#[test]
+fn display_preferences_survive_restart_and_cleanup_is_one_shot() {
+    let card = Card::new();
+    card.put("Кітап.txt", novel());
+    let (mut r, mut f) = card.init();
+    assert_eq!(
+        (r.refresh_interval(), r.indicator),
+        (10, Indicator::Voltage)
+    );
+    // A card written before the new options had zero in the reserved bytes.
+    r.settings();
+    assert_eq!(
+        &fs::read(card.0.join("settings.bin")).unwrap()[45..48],
+        &[0; 3]
+    );
+    r.init(&mut f, true);
+    keys(&mut r, &mut f, &[7, 2, 2, 2, 2, 2, 2, 2, 5]);
+    assert_eq!(r.screen, Screen::Display);
+    for interval in [15, 1, 5, 10, 15] {
+        r.key(&mut f, 5);
+        assert_eq!(r.refresh_interval(), interval);
+    }
+    r.key(&mut f, 2);
+    for indicator in [
+        Indicator::Language,
+        Indicator::Hidden,
+        Indicator::Voltage,
+        Indicator::Language,
+    ] {
+        r.key(&mut f, 5);
+        assert_eq!(r.indicator, indicator);
+    }
+    r.key(&mut f, 2);
+    let unchanged = f;
+    r.key(&mut f, 5);
+    assert_eq!(r.refresh_interval(), 0);
+    assert_eq!(r.refresh_interval(), 15);
+    assert_eq!(f, unchanged);
+    r.key(&mut f, 6);
+    assert_eq!((r.screen, r.option), (Screen::ShelfMenu, 7));
+    r.init(&mut f, true);
+    assert_eq!(
+        (r.refresh_interval(), r.indicator),
+        (15, Indicator::Language)
+    );
+    // The book action returns to the exact same text, even with a bookmark.
+    keys(&mut r, &mut f, &[5, 2]);
+    for bookmarked in [false, true] {
+        if bookmarked {
+            keys(&mut r, &mut f, &[5, 2, 2, 5]);
+        }
+        let page = f;
+        let start = r.page.start;
+        keys(&mut r, &mut f, &[7, 4, 4, 4, 4, 4, 4, 4, 5]);
+        assert_eq!((r.screen, r.page.start), (Screen::Reading, start));
+        assert_eq!(f, page);
+        assert_eq!(r.refresh_interval(), 0);
+        assert_eq!(r.refresh_interval(), 15);
+    }
+}
+
+#[test]
+fn battery_noise_and_hidden_indicator_do_not_change_the_frame() {
+    let card = Card::new();
+    let (mut r, mut f) = card.init();
+    let language = f;
+    r.update_battery(4050);
+    r.render(&mut f);
+    let voltage = f;
+    assert_ne!(language, voltage);
+    for mv in [4011, 4040, 4060, 4089] {
+        r.update_battery(mv);
+        r.render(&mut f);
+        assert_eq!(voltage, f);
+    }
+    r.update_battery(4010);
+    r.render(&mut f);
+    assert_ne!(voltage, f);
+    r.indicator = Indicator::Language;
+    r.render(&mut f);
+    assert_eq!(language, f);
+    r.indicator = Indicator::Hidden;
+    r.render(&mut f);
+    let hidden = f;
+    assert_ne!(hidden, language);
+    r.update_battery(0);
+    r.render(&mut f);
+    assert_eq!(hidden, f);
+    r.indicator = Indicator::Voltage;
+    r.render(&mut f);
+    assert_eq!(f, language);
+}
+
+#[test]
+fn nested_books_show_basenames_and_the_empty_shelf_counts_unsupported_files() {
+    let card = Card::new();
+    let folder = card.0.join("Long folder — not the author");
+    fs::create_dir(&folder).unwrap();
+    let (mut r, mut frame) = card.init();
+    let empty = frame;
+    fs::write(folder.join("Book.epub"), b"").unwrap();
+    r.key(&mut frame, 5);
+    assert_eq!(r.books.unsupported(), 1);
+    assert_ne!(empty, frame);
+    let one = frame;
+    fs::write(card.0.join("Book.fb2.zip"), b"").unwrap();
+    r.key(&mut frame, 5);
+    assert_eq!(r.books.unsupported(), 2);
+    assert_ne!(&one[232 * 60..260 * 60], &frame[232 * 60..260 * 60]);
+    fs::write(folder.join("Я.txt"), "Текст").unwrap();
+    r.key(&mut frame, 5);
+    assert_eq!(r.books.title(0), "Я");
+    assert_eq!(r.count(), 1);
+    let other = Card::new();
+    other.put("Я.txt", "Текст");
+    let (mut plain, mut other_frame) = other.init();
+    for theme in [Theme::Reading, Theme::Shelf, Theme::Classic] {
+        r.theme = theme;
+        plain.theme = theme;
+        r.render(&mut frame);
+        plain.render(&mut other_frame);
+        assert_eq!(frame, other_frame);
+    }
+}
+
+#[test]
+fn partial_scan_changes_the_list_label_in_all_layouts() {
+    let card = Card::new();
+    card.put("A.txt", "Text");
+    let (mut r, mut frame) = card.init();
+    // A directory beyond the scan limit, with the same one visible book.
+    let deep = card.0.join("a/b/c/d/e/f/g/h/i");
+    for theme in [Theme::Reading, Theme::Shelf, Theme::Classic] {
+        r.theme = theme;
+        r.render(&mut frame);
+        let full = frame;
+        fs::create_dir_all(&deep).unwrap();
+        r.scan();
+        assert!(r.books.truncated());
+        assert_eq!(r.count(), 1);
+        r.render(&mut frame);
+        assert_ne!(full, frame);
+        fs::remove_dir(&deep).unwrap();
+        r.scan();
+        assert!(!r.books.truncated());
+    }
+}

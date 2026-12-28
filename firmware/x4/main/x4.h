@@ -23,12 +23,16 @@
 
 uint16_t x4_battery_mv(void);
 esp_err_t x4_start_input(QueueHandle_t queue);
-esp_err_t x4_panel_start(void);
-esp_err_t x4_panel_draw(const uint8_t *page);
+void x4_enable_input(void);
+// First draw and recovery initialize the controller. Zero forces a clean
+// refresh even if the page is unchanged, N cleans on changed frame N.
+esp_err_t x4_panel_draw(const uint8_t *page, uint8_t interval);
 esp_err_t x4_panel_sleep(void);
+void folioink_books_first_frame(void);
 
 // Rust owns the page contents for the life of the process. All calls are
 // synchronous, serialized on app_main, with no input during a Rust call.
 extern void folioink_x4_init(uint8_t *frame, bool sd_ready);
 extern void folioink_x4_key(uint8_t key);
+extern uint8_t folioink_x4_refresh_interval(void);
 extern void folioink_x4_suspend(void);

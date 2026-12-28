@@ -6,7 +6,7 @@
 #include <unistd.h>
 
 extern void *folioink_books_open_dir(const char *);
-extern int folioink_books_next(void *, char *, size_t);
+extern int folioink_books_next(void *, char *, size_t, bool *);
 extern void folioink_books_close_dir(void *);
 extern int folioink_books_open(const char *, bool);
 extern int folioink_books_seek(int, int, bool);
@@ -22,12 +22,23 @@ int main(void)
     void *dir = folioink_books_open_dir("books");
     char dest[256];
     assert(dir);
-    assert(folioink_books_next(dir, dest, sizeof dest) == (int)strlen(name));
-    assert(strcmp(name, dest) == 0);
-    assert(folioink_books_next(dir, dest, sizeof dest) == 0);
+    bool folder = false, found_file = false, found_dir = false;
+    for (int i = 0; i < 2; ++i) {
+        int n = folioink_books_next(dir, dest, sizeof dest, &folder);
+        assert(n > 0);
+        if (folder) {
+            assert(n == 4 && !strcmp(dest, "skip"));
+            found_dir = true;
+        } else {
+            assert(n == (int)strlen(name) && !strcmp(name, dest));
+            found_file = true;
+        }
+    }
+    assert(found_file && found_dir);
+    assert(folioink_books_next(dir, dest, sizeof dest, &folder) == 0);
     folioink_books_close_dir(dir);
     dir = folioink_books_open_dir("books");
-    assert(dir && folioink_books_next(dir, dest, 5) == 0);
+    assert(dir && folioink_books_next(dir, dest, 4, &folder) == -3);
     folioink_books_close_dir(dir);
     fd = folioink_books_open(book, false);
     assert(fd >= 0 && folioink_books_seek(fd, 0, true) == 9);

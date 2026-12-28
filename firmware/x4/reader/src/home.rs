@@ -1,5 +1,5 @@
 //! Navigation and compact, checksummed preferences for the original X4.
-use crate::{PER_SCREEN, Reader, Screen, books};
+use crate::{Indicator, PER_SCREEN, REFRESH_INTERVALS, Reader, Screen, books};
 
 #[derive(Copy, Clone, Default)]
 pub(super) struct Recent {
@@ -23,6 +23,8 @@ impl Reader {
         self.cover = false;
         self.bindings = 0;
         self.priority = 0;
+        self.interval = 0;
+        self.indicator = Indicator::Voltage;
         self.recent = [Recent::default(); 3];
         if !self.scanned {
             return;
@@ -43,6 +45,8 @@ impl Reader {
             || data[7] > 3
             || data[8] > 15
             || data[44] as usize >= crate::SECTIONS.len()
+            || data[45] as usize >= REFRESH_INTERVALS.len()
+            || data[46] > 2
             || data[48..56] != books::hash(0, &data[..48]).to_le_bytes()
         {
             return;
@@ -54,6 +58,9 @@ impl Reader {
         self.long_titles = data[7] & 2 != 0;
         self.bindings = data[8];
         self.priority = data[44] as usize;
+        self.interval = data[45] as usize;
+        self.indicator =
+            [Indicator::Voltage, Indicator::Language, Indicator::Hidden][data[46] as usize];
         self.selected = self.find(key(&data[9..17])).unwrap_or(0);
         for (recent, row) in self.recent.iter_mut().zip(data[17..44].as_chunks::<9>().0) {
             *recent = Recent {
@@ -73,6 +80,9 @@ impl Reader {
         data[7] = self.cover as u8 | (self.long_titles as u8) << 1;
         data[8] = self.bindings;
         data[44] = self.priority as u8;
+        // Reserved FIX2 bytes were zero in older releases.
+        data[45] = self.interval as u8;
+        data[46] = self.indicator as u8;
         data[9..17].copy_from_slice(&self.books.file_key(self.selected).to_le_bytes());
         for (recent, row) in self.recent.iter().zip(data[17..44].as_chunks_mut::<9>().0) {
             row[..8].copy_from_slice(&recent.id.to_le_bytes());

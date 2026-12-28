@@ -1,5 +1,6 @@
-// SSD1677 Rev 1.0 sections 7–9. Monochrome, full refresh via panel OTP.
+// SSD1677 Rev 1.0 sections 7–9. X4 monochrome updates via panel OTP.
 // This path intentionally supplies no custom voltage settings or waveforms.
+// Board commands: Free-Ink/freeink-sdk, Ssd1677Driver.cpp, ssd1677DefaultConfig.
 #ifndef X4_PANEL_HOST_TEST
 #include "x4.h"
 #include <string.h>
@@ -58,7 +59,9 @@ static esp_err_t reset_panel(void)
         .clock_speed_hz = 8 * 1000 * 1000,
         .mode = 0, .spics_io_num = PIN_CS, .queue_size = 1,
     };
-    ESP_RETURN_ON_ERROR(spi_bus_add_device(X4_SPI, &config, &panel), TAG, "SPI");
+    if (!panel) {
+        ESP_RETURN_ON_ERROR(spi_bus_add_device(X4_SPI, &config, &panel), TAG, "SPI");
+    }
     ESP_RETURN_ON_ERROR(gpio_set_level(PIN_RST, 1), TAG, "reset high");
     vTaskDelay(pdMS_TO_TICKS(20));
     ESP_RETURN_ON_ERROR(gpio_set_level(PIN_RST, 0), TAG, "reset low");
@@ -72,7 +75,9 @@ static esp_err_t reset_panel(void)
 }
 #endif
 
-esp_err_t x4_panel_start(void)
+static bool synced;
+
+static esp_err_t start_panel(void)
 {
     ESP_RETURN_ON_ERROR(reset_panel(), TAG, "reset");
     COMMAND(0x18, 0x80); // Internal temperature sensor.
@@ -80,13 +85,13 @@ esp_err_t x4_panel_start(void)
     // even gates between the two banks (datasheet §8.1, table 8-2).
     // This glass needs SM=1 so all 480 columns are driven consecutively.
     COMMAND(0x01, (PAGE_WIDTH - 1) & 0xff, (PAGE_WIDTH - 1) >> 8, 0x02);
-    COMMAND(0x3c, 0x01);
+    COMMAND(0x3c, 0x80);
     return ESP_OK;
 }
 
-esp_err_t x4_panel_draw(const uint8_t *page)
+static esp_err_t write_plane(uint8_t plane, const uint8_t *page)
 {
-    // 16 rotated rows at a time, without a second framebuffer.
+    // 16 rotated rows at a time. Reset the window for BOTH planes.
     enum { ROWS = 16 };
     static DMA_ATTR uint8_t stripe[ROWS * PANEL_ROW_BYTES];
     _Static_assert(PAGE_WIDTH % ROWS == 0, "whole number of stripes");
@@ -100,22 +105,61 @@ esp_err_t x4_panel_draw(const uint8_t *page)
     COMMAND(0x45, GATE_START & 0xff, GATE_START >> 8, 0, 0);
     COMMAND(0x4e, 0, 0);
     COMMAND(0x4f, GATE_START & 0xff, GATE_START >> 8);
-    COMMAND(0x24);
+    COMMAND(plane);
     for (int y = 0; y < PAGE_WIDTH; y += ROWS) {
         for (int i = 0; i < ROWS; ++i) {
             x4_row(page, y + i, stripe + i * PANEL_ROW_BYTES);
         }
         ESP_RETURN_ON_ERROR(send_bytes(1, stripe, sizeof stripe), TAG, "pixel rows");
     }
-    COMMAND(0x21, 0x40); // Bypass the red RAM plane for this monochrome update.
-    COMMAND(0x22, 0xf7); // OTP mode 1, temperature compensation, power off after refresh.
+    return ESP_OK;
+}
+
+esp_err_t x4_panel_draw(const uint8_t *page, uint8_t interval)
+{
+    // Only a completed update can serve as the reference for the next one.
+    // Compare every byte, including the very first and last portrait columns.
+    static uint8_t shown[FRAME_BYTES];
+    static unsigned fast_count;
+    int64_t started = esp_timer_get_time();
+    if (synced && interval && !memcmp(shown, page, FRAME_BYTES)) {
+        ESP_LOGI(TAG, "skipped %u ms", (unsigned)((esp_timer_get_time() - started) / 1000));
+        return ESP_OK;
+    }
+
+    bool full = !synced || fast_count + 1 >= interval;
+    if (!synced) ESP_RETURN_ON_ERROR(start_panel(), TAG, "panel reset");
+    synced = false; // An interrupted transfer requires a reset and a clean frame.
+
+    // The differential waveform compares BW (new) against RED (previous).
+    // Reload both from the host before activation. Do not assume either plane
+    // survives the controller's previous activation or analog power-down.
+    ESP_RETURN_ON_ERROR(write_plane(0x24, page), TAG, "new image");
+    ESP_RETURN_ON_ERROR(write_plane(0x26, full ? page : shown), TAG, "reference");
+    COMMAND(0x21, full ? 0x40 : 0x00); // Only full updates bypass RED.
+    COMMAND(0x3c, 0xc0);
+    COMMAND(0x22, full ? 0xf7 : 0xfc);
     COMMAND(0x20);
-    return wait_idle(15000);
+    ESP_RETURN_ON_ERROR(wait_idle(15000), TAG, "refresh");
+    if (!full) {
+        // 0xfc, unlike 0xf7, leaves the analog supply and clock on.
+        COMMAND(0x3c, 0x80);
+        COMMAND(0x22, 0x03);
+        COMMAND(0x20);
+        ESP_RETURN_ON_ERROR(wait_idle(2000), TAG, "power down");
+    }
+    memcpy(shown, page, FRAME_BYTES);
+    fast_count = full ? 0 : fast_count + 1;
+    synced = true;
+    ESP_LOGI(TAG, "%s %u ms", full ? "full" : "fast",
+             (unsigned)((esp_timer_get_time() - started) / 1000));
+    return ESP_OK;
 }
 
 #ifndef X4_PANEL_HOST_TEST
 esp_err_t x4_panel_sleep(void)
 {
+    synced = false;
     COMMAND(0x10, 0x01);
     vTaskDelay(pdMS_TO_TICKS(20));
     return ESP_OK;

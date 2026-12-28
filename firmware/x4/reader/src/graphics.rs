@@ -198,17 +198,18 @@ impl Canvas<'_> {
     }
 
     pub fn number(&mut self, right: usize, y: usize, n: usize, white: bool) {
-        let mut raw = [b'0'; 3];
-        raw[0] += ((n / 100) % 10) as u8;
-        raw[1] += ((n / 10) % 10) as u8;
-        raw[2] += (n % 10) as u8;
-        let digits = if n < 10 {
-            2
-        } else if n < 100 {
-            1
-        } else {
-            0
-        };
+        // Also used for counts from the SD scan (up to 4096 entries).
+        let mut raw = [b'0'; 4];
+        let mut value = n;
+        let mut digits = raw.len();
+        while digits > 0 {
+            digits -= 1;
+            raw[digits] += (value % 10) as u8;
+            value /= 10;
+            if value == 0 {
+                break;
+            }
+        }
         self.right(
             right,
             y,

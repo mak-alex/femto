@@ -1,15 +1,21 @@
 //! ESP-IDF VFS adapter. Also exercised on Linux by test-c-abi.
-use super::Path;
+use super::{Path, Stats};
 use core::ffi::{c_char, c_int, c_void};
 
 // Let ESP-IDF own DIR, dirent, off_t and platform-specific open flags.
 unsafe extern "C" {
     fn folioink_books_open_dir(path: *const c_char) -> *mut c_void;
-    fn folioink_books_next(dir: *mut c_void, dest: *mut c_char, size: usize) -> c_int;
+    fn folioink_books_next(
+        dir: *mut c_void,
+        dest: *mut c_char,
+        size: usize,
+        folder: *mut bool,
+    ) -> c_int;
+    fn folioink_books_report(counts: *const Stats);
     fn folioink_books_close_dir(dir: *mut c_void);
     fn folioink_books_open(path: *const c_char, create: bool) -> c_int;
     fn folioink_books_seek(fd: c_int, offset: c_int, end: bool) -> c_int;
-    fn mkdir(path: *const c_char, mode: c_int) -> c_int;
+    fn folioink_books_mkdir(path: *const c_char);
     fn read(fd: c_int, data: *mut c_void, size: usize) -> isize;
     fn write(fd: c_int, data: *const c_void, size: usize) -> isize;
     fn fsync(fd: c_int) -> c_int;
@@ -20,29 +26,40 @@ unsafe extern "C" {
 pub fn ensure_dir(path: &Path) {
     // Existing and read-only libraries are both usable. Opening the
     // directory below is the authority on whether we can actually browse.
-    unsafe { mkdir(path.c_str(), 0o755) };
+    unsafe { folioink_books_mkdir(path.c_str()) };
 }
 
-pub fn visit(path: &Path, mut accept: impl FnMut(&str) -> bool) -> bool {
+pub fn report(counts: &Stats) {
+    unsafe { folioink_books_report(counts) };
+}
+
+pub fn pause() {
+    unsafe { vTaskDelay(1) };
+}
+
+pub fn visit(path: &Path, mut accept: impl FnMut(&str, bool) -> bool) -> bool {
     let dir = unsafe { folioink_books_open_dir(path.c_str()) };
     if dir.is_null() {
         return false;
     }
     let mut name = [0u8; 256];
-    let mut names = 0u8;
     let ok = loop {
-        let n = unsafe { folioink_books_next(dir, name.as_mut_ptr().cast(), name.len()) };
-        if n <= 0 {
+        let mut folder = false;
+        let n =
+            unsafe { folioink_books_next(dir, name.as_mut_ptr().cast(), name.len(), &mut folder) };
+        if n == 0 || n == -1 {
             break n == 0;
         }
-        names = names.wrapping_add(1);
-        if names == 0 {
-            unsafe { vTaskDelay(1) };
-        }
-        if let Some(bytes) = name.get(..n as usize)
-            && let Ok(name) = core::str::from_utf8(bytes)
-            && !accept(name)
-        {
+        // Every entry consumes scan budget, even a special file or a name
+        // too large for our path buffer. Empty names cannot come from FAT.
+        let value = if n == -2 {
+            "."
+        } else {
+            name.get(..n as usize)
+                .and_then(|bytes| core::str::from_utf8(bytes).ok())
+                .unwrap_or("")
+        };
+        if !accept(value, folder) {
             break true;
         }
     };

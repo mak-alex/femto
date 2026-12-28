@@ -161,7 +161,11 @@ impl Reader {
             83,
             694,
             UI,
-            self.t("All books", "Все книги", "Барлық кітап"),
+            if self.books.truncated() {
+                self.partial_list()
+            } else {
+                self.t("All books", "Все книги", "Барлық кітап")
+            },
             false,
         );
         d.number(413, 693, self.count(), false);

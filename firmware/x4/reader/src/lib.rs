@@ -17,6 +17,15 @@ use pages::Page;
 
 const PER_SCREEN: usize = 7;
 const LANGUAGE: [&str; 3] = ["English", "Русский", "Қазақша"];
+// Index 0 keeps the default for cards created before display preferences.
+const REFRESH_INTERVALS: [u8; 4] = [10, 15, 1, 5];
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Indicator {
+    Voltage,
+    Language,
+    Hidden,
+}
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Screen {
@@ -24,6 +33,7 @@ enum Screen {
     Shelf,
     Sections,
     Controls,
+    Display,
     Game,
     Reading,
     ShelfMenu,
@@ -39,6 +49,10 @@ enum Action {
     Cover,
     TitleLength,
     Controls,
+    Display,
+    RefreshInterval,
+    Indicator,
+    ClearScreen,
     SwapGroups,
     FrontDirection,
     SideDirection,
@@ -68,7 +82,13 @@ const SHELF_MENU: &[Action] = &[
     Action::TitleLength,
     Action::Controls,
     Action::Priority,
+    Action::Display,
     Action::Refresh,
+];
+const DISPLAY_MENU: &[Action] = &[
+    Action::RefreshInterval,
+    Action::Indicator,
+    Action::ClearScreen,
 ];
 const CONTROLS: &[Action] = &[
     Action::SwapGroups,
@@ -84,6 +104,7 @@ const BOOK_MENU: &[Action] = &[
     Action::GoTo,
     Action::Beginning,
     Action::Shelf,
+    Action::ClearScreen,
 ];
 const NO_MARK: &[Action] = &[
     Action::Size,
@@ -91,6 +112,7 @@ const NO_MARK: &[Action] = &[
     Action::Bookmark,
     Action::Beginning,
     Action::Shelf,
+    Action::ClearScreen,
 ];
 
 pub struct Reader {
@@ -111,6 +133,9 @@ pub struct Reader {
     bindings: u8,
     priority: usize,
     battery: u16,
+    indicator: Indicator,
+    interval: usize,
+    clear_pending: bool,
     recent: [Recent; 3],
     game: Game,
     selected: usize,
@@ -149,6 +174,9 @@ impl Reader {
             bindings: 0,
             priority: 0,
             battery: 0,
+            indicator: Indicator::Voltage,
+            interval: 0,
+            clear_pending: false,
             recent: [Recent { id: 0, percent: 0 }; 3],
             game: Game::new(),
             selected: 0,
@@ -179,13 +207,44 @@ impl Reader {
         self.game = Game::new();
         self.scanned = sd_ready && self.books.scan();
         self.cover_id = None;
+        self.clear_pending = false;
+        self.battery = 0;
         self.load_settings();
+        self.sample_header();
         if self.scanned
             && let Some(data) = self.books.load_game()
         {
             self.game.restore(&data);
         }
         self.render(frame);
+    }
+
+    /// Read once per submitted frame. Zero is a one-shot request to clean
+    /// even if a menu command left all pixels unchanged.
+    pub fn refresh_interval(&mut self) -> u8 {
+        if core::mem::take(&mut self.clear_pending) {
+            0
+        } else {
+            REFRESH_INTERVALS[self.interval]
+        }
+    }
+
+    #[cfg(any(test, target_os = "none"))]
+    fn update_battery(&mut self, mv: u16) {
+        // Hysteresis is relative to the displayed value, so small changes
+        // accumulate without making the hundredths digit flicker.
+        if mv == 0 || self.battery.abs_diff(mv) >= 40 {
+            self.battery = mv;
+        }
+    }
+
+    fn sample_header(&mut self) {
+        #[cfg(target_os = "none")]
+        if self.indicator == Indicator::Voltage
+            && matches!(self.screen, Screen::Home | Screen::Shelf | Screen::Display)
+        {
+            self.update_battery(board::battery_mv());
+        }
     }
 
     fn scan(&mut self) {
@@ -216,8 +275,8 @@ impl Reader {
 
     fn return_to(&mut self, target: Screen, item: Action) {
         self.screen = target;
-        self.option = if target == Screen::Sections {
-            (0..SECTIONS.len())
+        self.option = if matches!(target, Screen::Sections | Screen::ShelfMenu) {
+            (0..self.menu().len())
                 .find(|&i| self.action(i) == item)
                 .unwrap_or(0)
         } else {
@@ -230,6 +289,7 @@ impl Reader {
             Screen::Sections => SECTIONS,
             Screen::ShelfMenu => SHELF_MENU,
             Screen::Controls => CONTROLS,
+            Screen::Display => DISPLAY_MENU,
             _ if self.books.bookmark().is_none() => NO_MARK,
             _ => BOOK_MENU,
         }
@@ -345,6 +405,25 @@ impl Reader {
                 self.settings();
             }
             Action::Controls => self.show(Screen::Controls, 0),
+            Action::Display => self.show(Screen::Display, 0),
+            Action::RefreshInterval => {
+                self.interval = (self.interval + 1) % REFRESH_INTERVALS.len();
+                self.settings();
+            }
+            Action::Indicator => {
+                self.indicator = match self.indicator {
+                    Indicator::Voltage => Indicator::Language,
+                    Indicator::Language => Indicator::Hidden,
+                    Indicator::Hidden => Indicator::Voltage,
+                };
+                self.settings();
+            }
+            Action::ClearScreen => {
+                self.clear_pending = true;
+                if self.screen == Screen::BookMenu {
+                    self.show(Screen::Reading, 0);
+                }
+            }
             Action::SwapGroups
             | Action::FrontDirection
             | Action::SideDirection
@@ -405,6 +484,7 @@ impl Reader {
         }
         let key = self.mapped(key);
         let forward = key == 2 || key == 4;
+        let before = (self.screen, self.indicator);
         match self.screen {
             Screen::Home | Screen::Shelf => match key {
                 1..=4 if self.count() > 0 => self.move_focus(key),
@@ -443,24 +523,31 @@ impl Reader {
                     self.option = 0;
                 }
             },
-            Screen::BookMenu | Screen::ShelfMenu | Screen::Sections | Screen::Controls => match key
-            {
+            Screen::BookMenu
+            | Screen::ShelfMenu
+            | Screen::Sections
+            | Screen::Controls
+            | Screen::Display => match key {
                 1..=4 => self.option = step(self.option, self.menu().len(), forward),
                 5 => self.choose(),
                 _ => match self.screen {
                     Screen::BookMenu => self.show(Screen::Reading, 0),
                     Screen::ShelfMenu => self.return_to(self.settings_parent, Action::Settings),
+                    Screen::Display => self.return_to(Screen::ShelfMenu, Action::Display),
                     Screen::Controls => {
                         if key == 7 {
                             self.bindings = 0;
                             self.settings();
                         }
-                        self.show(Screen::ShelfMenu, 5);
+                        self.return_to(Screen::ShelfMenu, Action::Controls);
                     }
                     _ => self.show(Screen::Home, 0),
                 },
             },
             Screen::Invalid => self.leave_book(),
+        }
+        if before != (self.screen, self.indicator) {
+            self.sample_header();
         }
         self.render(frame);
     }
@@ -476,6 +563,19 @@ mod board {
     static mut READER: Reader = Reader::new();
     static mut DISPLAY: *mut Frame = ptr::null_mut();
 
+    pub(super) fn battery_mv() -> u16 {
+        // SAFETY: The board initializes its ADC before starting the reader.
+        unsafe { x4_battery_mv() }
+    }
+
+    /// # Safety
+    /// Only the display task may consume a refresh request, between calls.
+    #[unsafe(no_mangle)]
+    pub unsafe extern "C" fn folioink_x4_refresh_interval() -> u8 {
+        // SAFETY: Same serialized task as init and key.
+        unsafe { (&mut *ptr::addr_of_mut!(READER)).refresh_interval() }
+    }
+
     /// # Safety
     /// The board must provide a writable, persistent 48,000-byte frame. The
     /// same task owns all calls and the panel must finish DMA between calls.
@@ -486,7 +586,6 @@ mod board {
             DISPLAY = frame.cast();
             if let Some(display) = DISPLAY.as_mut() {
                 let reader = &mut *ptr::addr_of_mut!(READER);
-                reader.battery = x4_battery_mv();
                 reader.init(display, sd_ready);
             }
         }
@@ -500,7 +599,6 @@ mod board {
         unsafe {
             if let Some(display) = DISPLAY.as_mut() {
                 let reader = &mut *ptr::addr_of_mut!(READER);
-                reader.battery = x4_battery_mv();
                 reader.key(display, key);
             }
         }

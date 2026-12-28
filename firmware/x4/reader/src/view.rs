@@ -1,5 +1,5 @@
 use crate::graphics::{BODY, CAPTION, Canvas, Frame, TITLE, UI};
-use crate::{Action, LANGUAGE, Reader, SECTIONS, Screen, Theme};
+use crate::{Action, Indicator, LANGUAGE, REFRESH_INTERVALS, Reader, SECTIONS, Screen, Theme};
 
 impl Reader {
     pub(super) fn t(&self, en: &'static str, ru: &'static str, kk: &'static str) -> &'static str {
@@ -7,6 +7,9 @@ impl Reader {
     }
     fn library(&self) -> &'static str {
         self.t("Library", "Библиотека", "Кітапхана")
+    }
+    pub(super) fn partial_list(&self) -> &'static str {
+        self.t("Partial list", "Неполный список", "Толық емес тізім")
     }
     fn menu_title(&self) -> &'static str {
         self.t("Menu", "Меню", "Мәзір")
@@ -40,9 +43,11 @@ impl Reader {
         match self.screen {
             Screen::Reading => self.reading(&mut d),
             Screen::Home | Screen::Shelf => self.shelf(&mut d),
-            Screen::ShelfMenu | Screen::BookMenu | Screen::Sections | Screen::Controls => {
-                self.options(&mut d)
-            }
+            Screen::ShelfMenu
+            | Screen::BookMenu
+            | Screen::Sections
+            | Screen::Controls
+            | Screen::Display => self.options(&mut d),
             Screen::Game => {
                 self.game.draw(&mut d, self.language, self.bindings);
                 if self.settings_failed {
@@ -73,13 +78,13 @@ impl Reader {
         }
     }
 
-    fn shelf(&self, d: &mut Canvas<'_>) {
-        d.brand(if self.battery == 0 {
-            LANGUAGE[self.language]
+    fn header(&self, d: &mut Canvas<'_>) {
+        if self.indicator == Indicator::Hidden {
+            d.brand("");
+        } else if self.indicator == Indicator::Language || self.battery == 0 {
+            d.brand(LANGUAGE[self.language]);
         } else {
-            ""
-        });
-        if self.battery > 0 {
+            d.brand("");
             let mv = self.battery as usize;
             let digits = [
                 b'0' + (mv / 1000) as u8,
@@ -107,28 +112,22 @@ impl Reader {
                 false,
             );
         }
+    }
+
+    fn shelf(&self, d: &mut Canvas<'_>) {
+        self.header(d);
         if self.screen == Screen::Home && self.theme == Theme::Reading && self.count() > 0 {
             self.reading_home(d);
             return;
         }
-        d.text(20, 108, TITLE, self.library(), false);
+        if self.scanned && self.books.truncated() && self.count() > 0 {
+            d.text(20, 108, UI, self.partial_list(), false);
+        } else {
+            d.text(20, 108, TITLE, self.library(), false);
+        }
         if self.count() == 0 {
             if self.scanned {
-                d.center(
-                    305,
-                    TITLE,
-                    self.t("No books yet", "Здесь пока пусто", "Кітаптар жоқ"),
-                );
-                d.center(
-                    353,
-                    UI,
-                    self.t(
-                        "Add UTF-8 TXT or FB2 files to",
-                        "Добавьте TXT или FB2 в UTF-8",
-                        "UTF-8 TXT немесе FB2 қосыңыз",
-                    ),
-                );
-                d.center(404, TITLE, "/folioink/books/");
+                self.empty_shelf(d);
                 d.rule(736);
                 d.hint(20, self.ok(), self.t("Refresh", "Обновить", "Жаңарту"));
             } else {
@@ -189,6 +188,74 @@ impl Reader {
         }
     }
 
+    fn empty_shelf(&self, d: &mut Canvas<'_>) {
+        let unsupported = self.books.unsupported();
+        if unsupported > 0 {
+            d.center(
+                200,
+                TITLE,
+                self.t(
+                    "No TXT or FB2 found",
+                    "Не найдены TXT и FB2",
+                    "TXT пен FB2 табылмады",
+                ),
+            );
+            d.text(
+                42,
+                256,
+                UI,
+                self.t("Unsupported files", "Другие форматы", "Басқа пішімдер"),
+                false,
+            );
+            d.number(438, 256, unsupported, false);
+            d.center(
+                295,
+                CAPTION,
+                self.t(
+                    "No support for EPUB, ZIP, FBZ or XTC.",
+                    "EPUB, ZIP, FBZ и XTC не поддерживаются.",
+                    "EPUB, ZIP, FBZ, XTC қолдау таппайды.",
+                ),
+            );
+            d.rule(320);
+        } else {
+            d.center(
+                265,
+                TITLE,
+                self.t("No books yet", "Здесь пока пусто", "Кітаптар жоқ"),
+            );
+        }
+        d.center(
+            363,
+            UI,
+            self.t(
+                "Copy TXT or FB2 files to microSD.",
+                "Скопируйте TXT или FB2 на microSD.",
+                "microSD-ге TXT не FB2 жазыңыз.",
+            ),
+        );
+        d.center(
+            401,
+            CAPTION,
+            self.t(
+                "Use UTF-8 and unpack archives first.",
+                "Нужны файлы в UTF-8 без архива.",
+                "UTF-8 пішімі қажет. Мұрағатты ашыңыз.",
+            ),
+        );
+        if self.books.truncated() {
+            d.center(
+                464,
+                UI,
+                self.t(
+                    "Scan limit reached",
+                    "Достигнут лимит поиска",
+                    "Іздеу шегіне жетті",
+                ),
+            );
+        }
+    }
+
     fn reading(&self, d: &mut Canvas<'_>) {
         let marked = self
             .books
@@ -226,11 +293,17 @@ impl Reader {
     }
 
     fn options(&self, d: &mut Canvas<'_>) {
-        d.brand(LANGUAGE[self.language]);
+        if self.screen == Screen::Display {
+            self.header(d);
+        } else {
+            d.brand(LANGUAGE[self.language]);
+        }
+        let display = self.t("Display", "Экран", "Экран");
         let heading = match self.screen {
             Screen::Sections => self.t("Sections", "Разделы", "Бөлімдер"),
             Screen::ShelfMenu => self.t("Settings", "Настройки", "Баптаулар"),
             Screen::Controls => self.t("Buttons", "Кнопки", "Түймелер"),
+            Screen::Display => display,
             _ => self.menu_title(),
         };
         d.text(20, 112, TITLE, heading, false);
@@ -277,6 +350,28 @@ impl Reader {
                     },
                 ),
                 Action::Controls => (self.t("Buttons", "Кнопки", "Түймелер"), "›"),
+                Action::Display => (display, "›"),
+                Action::RefreshInterval => (
+                    self.t("Full refresh", "Очистка", "Тазарту"),
+                    match REFRESH_INTERVALS[self.interval] {
+                        5 => self.t("Every 5 frames", "Каждые 5 кадров", "Әр 5 кадр"),
+                        10 => self.t("Every 10 frames", "Каждые 10 кадров", "Әр 10 кадр"),
+                        15 => self.t("Every 15 frames", "Каждые 15 кадров", "Әр 15 кадр"),
+                        _ => self.t("Every time", "Каждый раз", "Әр жолы"),
+                    },
+                ),
+                Action::Indicator => (
+                    self.t("Indicator", "Индикатор", "Индикатор"),
+                    match self.indicator {
+                        Indicator::Voltage => self.t("Voltage", "Напряжение", "Кернеу"),
+                        Indicator::Language => self.t("Language", "Язык", "Тіл"),
+                        Indicator::Hidden => self.t("Hidden", "Скрыт", "Жасырын"),
+                    },
+                ),
+                Action::ClearScreen => (
+                    self.t("Refresh now", "Очистить экран", "Экранды тазарту"),
+                    "",
+                ),
                 Action::Priority => (
                     self.t("First section", "Первый пункт", "Бірінші бөлім"),
                     section(SECTIONS[self.priority]),
@@ -341,21 +436,27 @@ impl Reader {
                 ),
                 Action::Shelf => (self.library(), ""),
             };
-            let y = 136 + i * 72;
+            let pitch = if self.screen == Screen::ShelfMenu {
+                64
+            } else {
+                72
+            };
+            let y = 136 + i * pitch;
+            let baseline = y + pitch / 2 + 8;
             if focused {
-                d.focus(y + 2, 68);
+                d.focus(y + 2, pitch - 4);
             } else if i + 1 != self.option {
-                d.rule(y + 71);
+                d.rule(y + pitch - 1);
             }
             d.clipped(
                 34,
-                y + 44,
+                baseline,
                 UI,
                 label,
                 399usize.saturating_sub(UI.width(value)),
                 false,
             );
-            d.right(447, y + 44, UI, value, false);
+            d.right(447, baseline, UI, value, false);
         }
         if self.settings_failed {
             d.center(730, CAPTION, self.failed());
@@ -369,14 +470,33 @@ impl Reader {
                     "Қуат түймесі баптауды қалпына келтіреді.",
                 ),
             );
+        } else if self.screen == Screen::Display {
+            d.center(
+                420,
+                CAPTION,
+                self.t(
+                    "Full refresh clears faint traces.",
+                    "Очистка убирает следы текста.",
+                    "Тазарту мәтін іздерін кетіреді.",
+                ),
+            );
+            d.center(
+                454,
+                CAPTION,
+                self.t(
+                    "Longer intervals reduce flashing.",
+                    "Чем реже очистка, тем меньше вспышек.",
+                    "Аралық ұзарса, экран сирек жыпылықтайды.",
+                ),
+            );
         } else if self.screen == Screen::BookMenu {
             d.center(
-                615,
+                672,
                 CAPTION,
                 self.t("Text preview", "Образец текста", "Мәтін үлгісі"),
             );
             d.center(
-                667,
+                715,
                 BODY[self.size],
                 self.t("A quiet morning", "Тихое утро", "Арайлы таң"),
             );
@@ -389,6 +509,8 @@ impl Reader {
                 | Action::Theme
                 | Action::Cover
                 | Action::TitleLength
+                | Action::Indicator
+                | Action::RefreshInterval
                 | Action::SwapGroups
                 | Action::FrontDirection
                 | Action::SideDirection

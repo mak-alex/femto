@@ -9,6 +9,7 @@
 static const char *TAG = "x4-input";
 static adc_oneshot_unit_handle_t adc;
 static adc_cali_handle_t battery_calibration;
+static TaskHandle_t input;
 
 static int sample(adc_channel_t channel)
 {
@@ -38,11 +39,20 @@ static void input_task(void *arg)
 {
     QueueHandle_t queue = arg;
     x4_buttons_t buttons = {0};
+    // Do not queue actions while the first frame is being prepared.
+    // x4_sample also requires a stable release before accepting a press.
+    ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
     for (;;) {
         int front = sample(ADC_CHANNEL_1);
         int side = sample(ADC_CHANNEL_2);
         x4_key_t raw = x4_decode(front, side, !gpio_get_level(PIN_POWER));
+        x4_key_t previous = buttons.stable;
         x4_key_t key = x4_sample(&buttons, raw, esp_timer_get_time() / 1000);
+        // One reading per debounced press, including an unrecognized ladder
+        // value (KEY_INVALID). A held key and its release stay silent.
+        if (previous == KEY_NONE && buttons.stable != KEY_NONE) {
+            ESP_LOGI(TAG, "front=%d side=%d key=%u", front, side, (unsigned)buttons.stable);
+        }
         if (key == KEY_SLEEP) {
             xQueueReset(queue);
             xQueueSend(queue, &key, 0);
@@ -52,6 +62,11 @@ static void input_task(void *arg)
         }
         vTaskDelay(pdMS_TO_TICKS(20));
     }
+}
+
+void x4_enable_input(void)
+{
+    xTaskNotifyGive(input);
 }
 
 esp_err_t x4_start_input(QueueHandle_t queue)
@@ -74,6 +89,6 @@ esp_err_t x4_start_input(QueueHandle_t queue)
         battery_calibration = NULL;
         ESP_LOGW(TAG, "battery measurement unavailable");
     }
-    return xTaskCreate(input_task, "x4-keys", 3072, queue, 2, NULL) == pdPASS
+    return xTaskCreate(input_task, "x4-keys", 3072, queue, 2, &input) == pdPASS
         ? ESP_OK : ESP_ERR_NO_MEM;
 }

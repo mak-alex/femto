@@ -1,22 +1,41 @@
 //! Host-only shelf for UI tests and previews.
-use super::Path;
+use super::{Path, Stats};
 use std::fs::{self, OpenOptions};
 use std::io::{Read, Seek, SeekFrom, Write};
 
-pub fn ensure_dir(path: &Path) {
-    let _ = fs::create_dir(path.as_str());
+pub fn report(_: &Stats) {}
+pub fn pause() {}
+
+// FAT has no symlinks. Keep the host fixture inside its test card as well.
+fn allowed(path: &Path) -> bool {
+    !std::path::Path::new(path.as_str())
+        .ancestors()
+        .any(|p| p.is_symlink())
 }
 
-pub fn visit(path: &Path, mut accept: impl FnMut(&str) -> bool) -> bool {
+pub fn ensure_dir(path: &Path) {
+    if allowed(path) {
+        let _ = fs::create_dir(path.as_str());
+    }
+}
+
+pub fn visit(path: &Path, mut accept: impl FnMut(&str, bool) -> bool) -> bool {
+    if !allowed(path) {
+        return false;
+    }
     let Ok(dir) = fs::read_dir(path.as_str()) else {
         return false;
     };
     for entry in dir {
         let Ok(entry) = entry else { return false };
-        if entry.file_type().is_ok_and(|kind| kind.is_file())
-            && let Some(name) = entry.file_name().to_str()
-            && !accept(name)
-        {
+        let name = entry.file_name();
+        let (text, folder) = match entry.file_type() {
+            Ok(kind) if kind.is_dir() || kind.is_file() => {
+                (name.to_str().unwrap_or(""), kind.is_dir())
+            }
+            _ => (".", false),
+        };
+        if !accept(text, folder) {
             break;
         }
     }
@@ -26,10 +45,10 @@ pub fn visit(path: &Path, mut accept: impl FnMut(&str) -> bool) -> bool {
 pub struct File(fs::File);
 impl File {
     pub fn open(path: &Path, create: bool) -> Option<Self> {
-        let path = std::path::Path::new(path.as_str());
-        if path.is_symlink() || path.parent()?.is_symlink() {
+        if !allowed(path) {
             return None;
         }
+        let path = std::path::Path::new(path.as_str());
         OpenOptions::new()
             .read(!create)
             .write(create)

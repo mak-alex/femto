@@ -49,9 +49,28 @@ static esp_err_t mount_card(void)
     return err;
 }
 
-// Called only after the UI has finished its synchronous read/save and the
-// display is idle. The power key is active low and has already been released.
-static void sleep_reader(bool reader_ready, bool display_ready)
+static bool show_page(void)
+{
+    static bool first = true;
+    esp_err_t err = x4_panel_draw(page, folioink_x4_refresh_interval());
+    if (err != ESP_OK) {
+        ESP_LOGW(TAG, "display: %s, retrying full frame", esp_err_to_name(err));
+        err = x4_panel_draw(page, 0);
+        if (err != ESP_OK) {
+            ESP_LOGE(TAG, "display retry failed: %s", esp_err_to_name(err));
+            return false;
+        }
+    }
+    if (first) {
+        first = false;
+        ESP_LOGI(TAG, "first frame ready");
+        folioink_books_first_frame();
+    }
+    return true;
+}
+
+// No outstanding I/O. The power key is active low and has been released.
+static void sleep_reader(bool display_ready)
 {
     esp_err_t wake = esp_deep_sleep_enable_gpio_wakeup(
         1ULL << PIN_POWER, ESP_GPIO_WAKEUP_GPIO_LOW);
@@ -59,7 +78,7 @@ static void sleep_reader(bool reader_ready, bool display_ready)
         ESP_LOGE(TAG, "power key wake unavailable: %s", esp_err_to_name(wake));
         return;
     }
-    if (reader_ready) folioink_x4_suspend();
+    folioink_x4_suspend();
     if (card) {
         // IDF may free the card even if VFS unregister reports an error.
         // In either case, leave it alone until a fresh mount on wake.
@@ -95,28 +114,22 @@ void app_main(void)
     QueueHandle_t queue = xQueueCreate(2, sizeof(x4_key_t));
     ESP_ERROR_CHECK(queue ? ESP_OK : ESP_ERR_NO_MEM);
     ESP_ERROR_CHECK(x4_start_input(queue));
-    esp_err_t display = x4_panel_start();
-    bool reader_ready = display == ESP_OK;
-    if (reader_ready) {
-        folioink_x4_init(page, card != NULL);
-        display = x4_panel_draw(page);
-        if (display == ESP_OK) ESP_LOGI(TAG, "first frame ready");
-    }
-    if (display != ESP_OK) {
-        ESP_LOGE(TAG, "display startup stopped: %s", esp_err_to_name(display));
-    }
+    folioink_x4_init(page, card != NULL);
+    bool display_ready = show_page();
+    // Arm only after the initial frame. Even after a failed retry allow
+    // Power and the recovery path below, without replaying startup presses.
+    x4_enable_input();
     for (;;) {
         x4_key_t key;
         if (xQueueReceive(queue, &key, portMAX_DELAY) != pdTRUE) continue;
         ESP_LOGI(TAG, "key %u", (unsigned)key);
         if (key == KEY_SLEEP) {
-            sleep_reader(reader_ready, display == ESP_OK);
-        } else if (display == ESP_OK) {
-            folioink_x4_key((uint8_t)key);
-            display = x4_panel_draw(page);
-            if (display != ESP_OK) {
-                ESP_LOGE(TAG, "display updates stopped: %s", esp_err_to_name(display));
-            }
+            sleep_reader(display_ready);
+        } else {
+            // After a failed retry, the next key must recover the pending
+            // frame instead of advancing the UI while the screen is stale.
+            if (display_ready) folioink_x4_key((uint8_t)key);
+            display_ready = show_page();
         }
     }
 }

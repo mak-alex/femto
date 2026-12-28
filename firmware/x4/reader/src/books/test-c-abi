@@ -7,7 +7,7 @@ tmp=$(mktemp -d)
 trap 'rm -rf -- "$tmp"' EXIT
 mkdir "$tmp/books"
 ln -s "$PWD/../books.rs" "$tmp/books.rs"
-ln -s "$PWD/fb2.rs" "$PWD/tests.rs" "$tmp/books/"
+ln -s "$PWD/fb2.rs" "$PWD/scan.rs" "$PWD/tests.rs" "$tmp/books/"
 # Select the unmodified device implementation in the host module slot.
 ln -s "$PWD/device.rs" "$tmp/books/host.rs"
 cat > "$tmp/test.rs" <<'RUST'

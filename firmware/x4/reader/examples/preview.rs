@@ -84,6 +84,10 @@ fn main() -> io::Result<()> {
         }
         r.key(&mut f, 6);
         capture(&out, sample.lang, "empty", &f)?;
+        fs::write(root.join("Sample.epub"), b"")?;
+        fs::write(root.join("Sample.fb2.zip"), b"")?;
+        r.key(&mut f, 5);
+        capture(&out, sample.lang, "unsupported", &f)?;
         // Fictional demo metadata belongs to these temporary files only.
         let names = [
             [
@@ -133,7 +137,8 @@ fn main() -> io::Result<()> {
             ("game", &[5]),
             ("settings", &[6, 6, 7]),
             ("buttons", &[2, 2, 2, 2, 2, 5]),
-            ("cover", &[6, 1, 1, 5, 6]),
+            ("display", &[6, 2, 2, 5]),
+            ("cover", &[6, 1, 1, 1, 1, 5, 6]),
             ("shelf", &[7, 2, 2, 5, 6]),
             ("library", &[7, 2, 2, 5, 6]),
         ] {

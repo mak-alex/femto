@@ -1,9 +1,10 @@
-//! A fixed-size shelf for the original X4. All paths are inside the card's
-//! folioink/ directory. Text offsets count bytes of the displayed UTF-8 stream.
+//! A fixed-size shelf for the original X4. Storage stays in /folioink/,
+//! while book paths are relative to the mounted card. Text offsets count
+//! bytes of the displayed UTF-8 stream.
 //! The UI owns page breaks and may re-read any range, including a partial rune.
 //!
-//! Put UTF-8 TXT or unpacked UTF-8 FB2 files directly inside /folioink/books/.
-//! A shelf holds up to 64 entries and 6144 UTF-8 filename bytes in total.
+//! Read UTF-8 TXT and unpacked UTF-8 FB2 in the root and ordinary folders.
+//! A shelf holds up to 64 entries and 6144 UTF-8 path bytes in total.
 //! Paths including /sdcard/ must be shorter than 256 bytes. Each book must
 //! be smaller than 2 GiB. The first FB2 body is indexed at every open,
 //! using a fixed 1 KiB of seek points. Images, extra bodies, DTDs and CDATA
@@ -11,6 +12,8 @@
 //! Progress and one bookmark per book use alternating /folioink/progress/
 //! records. Reader preferences are stored separately in /folioink/settings.bin.
 mod fb2;
+mod scan;
+use scan::Stats;
 #[cfg(target_os = "none")]
 #[path = "books/device.rs"]
 mod file;
@@ -76,7 +79,6 @@ impl Path {
         Some(path)
     }
 
-    #[cfg(not(target_os = "none"))]
     fn as_str(&self) -> &str {
         core::str::from_utf8(&self.bytes[..self.len]).unwrap_or_default()
     }
@@ -90,6 +92,8 @@ struct Entry {
 
 pub struct Books {
     root: Path,
+    mount_len: usize,
+    stats: Stats,
     ready: bool,
     names: [u8; NAME_POOL],
     entries: [Entry; MAX_FILES],
@@ -111,6 +115,8 @@ impl Books {
     pub const fn new() -> Self {
         Self {
             root: Path::root(),
+            mount_len: "/sdcard".len(),
+            stats: Stats::new(),
             ready: false,
             names: [0; NAME_POOL],
             entries: [Entry { start: 0, len: 0 }; MAX_FILES],
@@ -136,11 +142,13 @@ impl Books {
         if self.root.push(root.trim_end_matches('/')).is_none() {
             self.root.len = 0;
         }
+        self.mount_len = self.root.len;
     }
 
     fn clear(&mut self) {
         self.close();
         self.ready = false;
+        self.stats = Stats::new();
         self.used = 0;
         self.count = 0;
     }
@@ -155,46 +163,29 @@ impl Books {
         self.generation = 0;
     }
 
-    /// Creates just our own layout on first use. A read-only shelf is valid.
-    pub fn scan(&mut self) -> bool {
-        self.clear();
-        if self.root.len == 0 {
-            return false;
+    pub fn unsupported(&self) -> usize {
+        (self.stats.epub + self.stats.fb2zip + self.stats.zip + self.stats.xtc) as usize
+    }
+
+    pub fn truncated(&self) -> bool {
+        self.stats.cut != 0
+    }
+
+    fn mount(&self) -> Path {
+        let mut card = self.root.clone();
+        card.len = self.mount_len;
+        card.bytes[card.len] = 0;
+        card
+    }
+
+    // Existing /folioink/books/<name> entries use the original bare name
+    // for both progress and recent-book IDs. Every new path starts with /.
+    fn book_path(&self, name: &str) -> Option<Path> {
+        if name.starts_with('/') {
+            self.mount().with(name)
+        } else {
+            self.root.with("/books/")?.with(name)
         }
-        let Some(books) = self.root.with("/books") else {
-            return false;
-        };
-        file::ensure_dir(&self.root);
-        file::ensure_dir(&books);
-        if let Some(progress) = self.root.with("/progress") {
-            file::ensure_dir(&progress);
-        }
-        self.ready = file::visit(&books, |name| {
-            if name.len() <= 4
-                || name.starts_with('.')
-                || name.contains(['/', '\\'])
-                || name.chars().any(char::is_control)
-                || books.len + 1 + name.len() >= 256
-                || self.used + name.len() > NAME_POOL
-                || !(extension(name, ".txt") || extension(name, ".fb2"))
-            {
-                return true;
-            }
-            let at = self.entries[..self.count].partition_point(|entry| self.name(*entry) < name);
-            self.entries.copy_within(at..self.count, at + 1);
-            self.entries[at] = Entry {
-                start: self.used as u16,
-                len: name.len() as u8,
-            };
-            self.names[self.used..self.used + name.len()].copy_from_slice(name.as_bytes());
-            self.used += name.len();
-            self.count += 1;
-            self.count < MAX_FILES
-        });
-        if !self.ready {
-            self.count = 0;
-        }
-        self.ready
     }
 
     pub fn len(&self) -> usize {
@@ -210,7 +201,7 @@ impl Books {
         let Some(entry) = self.entries[..self.count].get(index) else {
             return "";
         };
-        let name = self.name(*entry);
+        let name = basename(self.name(*entry));
         &name[..name.len() - 4]
     }
 
@@ -238,8 +229,8 @@ impl Books {
         if index >= self.count {
             return None;
         }
-        let mut path = self.root.with("/books/")?;
-        path.push(self.title(index))?;
+        let name = self.name(self.entries[index]);
+        let mut path = self.book_path(&name[..name.len() - 4])?;
         path.push(".pbm")?;
         let mut file = File::open(&path, false)?;
         if file.size()? as usize != HEADER.len() + pixels.len() || !file.seek(0) {
@@ -258,12 +249,9 @@ impl Books {
             return false;
         };
         let name = self.name(*entry);
-        let Some(mut path) = self.root.with("/books/") else {
+        let Some(path) = self.book_path(name) else {
             return false;
         };
-        if path.push(name).is_none() {
-            return false;
-        }
         let key = hash(FNV_OFFSET, name.as_bytes());
         self.fiction = extension(name, ".fb2");
         let Some(mut source) = File::open(&path, false) else {
@@ -497,9 +485,13 @@ fn word(data: &[u8]) -> u32 {
     u32::from_le_bytes([data[0], data[1], data[2], data[3]])
 }
 
+fn basename(name: &str) -> &str {
+    name.rsplit('/').next().unwrap_or(name)
+}
+
 fn extension(name: &str, suffix: &str) -> bool {
     name.as_bytes()
-        .get(name.len().saturating_sub(4)..)
+        .get(name.len().saturating_sub(suffix.len())..)
         .is_some_and(|s| s.eq_ignore_ascii_case(suffix.as_bytes()))
 }
 
