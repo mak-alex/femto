@@ -685,6 +685,7 @@ fn run(storage_result: Option<usb_session::Outcome>) -> Result<(), String> {
             ));
             let previous_light = reader.state.frontlight;
             let previous_language = reader.state.ui_language;
+            let previous_home = reader.state.home;
             let received = Instant::now();
             let effect = match event {
                 input::Event::Power => ui.power(&mut reader),
@@ -718,14 +719,16 @@ fn run(storage_result: Option<usb_session::Outcome>) -> Result<(), String> {
                     .map_err(|_| folioink_reader::Error::Document("Menu choice unavailable".into())),
                 input::Event::Choose => ui.choose(&mut reader, &chosen),
             };
-            // Changing the language returns to Settings, where the usual
-            // book-page checkpoint may be minutes away.
-            if previous_language != reader.state.ui_language {
+            // A settings change can precede the next book-page checkpoint by minutes.
+            let language_changed = previous_language != reader.state.ui_language;
+            if language_changed {
                 ui.set_update(Some(updater.view(ui.language())));
+            }
+            if language_changed || previous_home != reader.state.home {
                 if let Some(store) = &mut journal
                     && let Err(error) = store.save(&reader.state)
                 {
-                    log::error!("Language save failed; saving disabled: {error}");
+                    log::error!("Preference save failed; saving disabled: {error}");
                     ui.set_sleep_available(false);
                     journal = None;
                 }
@@ -733,9 +736,9 @@ fn run(storage_result: Option<usb_session::Outcome>) -> Result<(), String> {
                     ui.show_error(
                         ui.language()
                             .tr3(
-                                "Язык не сохранён. Проверьте карту.",
-                                "Language not saved. Check the card.",
-                                "Тіл сақталмады. Картаны тексеріңіз.",
+                                "Настройки не сохранены. Проверьте карту.",
+                                "Settings not saved. Check the card.",
+                                "Баптаулар сақталмады. Картаны тексеріңіз.",
                             )
                             .into(),
                     );

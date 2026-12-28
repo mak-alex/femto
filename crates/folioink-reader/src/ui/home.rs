@@ -5,7 +5,11 @@ use super::{
     Action, Canvas, CatalogEvent, Command, Effect, Kind, Language, LibraryScan, Panel, Reader,
     ReaderUi, Result, library_view::Icon,
 };
-use crate::controller::CellStyle;
+use crate::{controller::CellStyle, state::HomeLayout};
+mod layouts;
+mod options;
+#[cfg(test)]
+mod tests;
 use unicode_segmentation::UnicodeSegmentation;
 
 const WIDTH: usize = 480;
@@ -239,9 +243,20 @@ impl ReaderUi {
             self.reading_tools = false;
             return Some((0, Command::Open(Panel::Recent)));
         }
+        // A customized footer must not hide console commands such as --games.
+        if reader.state.home.layout != HomeLayout::Classic
+            && let Some((_, cmd)) = self
+                .home_order(reader)
+                .into_iter()
+                .map(|key| self.home_action(key))
+                .find(|(name, _)| name.starts_with(label))
+        {
+            self.reading_tools = false;
+            return Some((0, cmd));
+        }
         self.reading_tools = !self.reading_tools;
         let entry = self
-            .home_items()
+            .home_items(reader)
             .into_iter()
             .enumerate()
             .find_map(|(i, (name, cmd, _))| name.starts_with(label).then_some((i, cmd)));
@@ -438,38 +453,24 @@ impl ReaderUi {
         Ok(view.canvas.pixels)
     }
 
-    fn home_items(&self) -> Vec<Entry<'_>> {
+    fn home_items(&self, reader: &Reader) -> Vec<Entry<'_>> {
         if self.reading_tools {
             return self.reading_items();
         }
         let l = self.language.labels();
-        let io = if self.catalog_available {
-            (l.catalog, Command::Catalog(CatalogEvent::Open))
-        } else if self.scan_root.is_some() {
-            (l.rescan, Command::Rescan)
+        let mut entries = Vec::with_capacity(14);
+        if reader.state.home.layout == HomeLayout::Classic {
+            entries.push((l.resume, Command::Resume, Area(0, 76, 480, 278)));
+            for (index, key) in self.home_order(reader).into_iter().enumerate() {
+                let (name, command) = self.home_action(key);
+                entries.push((
+                    name,
+                    command,
+                    Area(index % 2 * 240, GRID + index / 2 * ROW, 240, ROW),
+                ));
+            }
         } else {
-            (l.search, Command::Open(Panel::Search))
-        };
-        let mut entries = Vec::with_capacity(13);
-        entries.push((l.resume, Command::Resume, Area(0, 76, 480, 278)));
-        for (index, (name, command)) in [
-            (l.all_books, Command::Open(Panel::Books)),
-            (l.games, Command::Open(Panel::Games)),
-            (l.authors, Command::Open(Panel::Groups(Kind::Authors))),
-            (l.series, Command::Open(Panel::Groups(Kind::Series))),
-            (l.genres, Command::Open(Panel::Groups(Kind::Genres))),
-            (l.folders, Command::Open(Panel::Folders)),
-            io,
-            (l.settings, Command::Open(Panel::Settings)),
-        ]
-        .into_iter()
-        .enumerate()
-        {
-            entries.push((
-                name,
-                command,
-                Area(index % 2 * 240, GRID + index / 2 * ROW, 240, ROW),
-            ));
+            self.reading_home_entries(reader, &mut entries);
         }
         let right = if self.battery.is_some() || self.device_status.is_some() {
             368
@@ -505,8 +506,8 @@ impl ReaderUi {
         entries
     }
 
-    pub(super) fn home_menu(&self) -> Vec<(String, Command)> {
-        self.home_items()
+    pub(super) fn home_menu(&self, reader: &Reader) -> Vec<(String, Command)> {
+        self.home_items(reader)
             .into_iter()
             .map(|(name, command, _)| (name.into(), command))
             .collect()
@@ -518,11 +519,14 @@ impl ReaderUi {
         x: u32,
         y: u32,
     ) -> Result<super::Effect> {
-        if !self.reading_tools && Area(126, 355, 114, 97).contains(x as usize, y as usize) {
+        if !self.reading_tools
+            && reader.state.home.layout == HomeLayout::Classic
+            && Area(126, 355, 114, 97).contains(x as usize, y as usize)
+        {
             return self.activate(reader, Command::Open(Panel::Recent));
         }
         let hit = self
-            .home_items()
+            .home_items(reader)
             .into_iter()
             .enumerate()
             .find(|(_, (_, _, area))| area.contains(x as usize, y as usize));
@@ -545,21 +549,10 @@ impl ReaderUi {
             pixels: vec![255; WIDTH * HEIGHT],
             width: WIDTH,
         };
-        if let Some(image) = reader.home_cover(COVER.0 as u32, COVER.1 as u32, levels)
-            && (8..=COVER.0 as u32).contains(&image.size.width)
-            && (8..=COVER.1 as u32).contains(&image.size.height)
-        {
-            let (w, h) = (image.size.width as usize, image.size.height as usize);
-            canvas.blit(
-                34 + (COVER.0 - w) / 2,
-                106 + (COVER.1 - h) / 2,
-                &image.pixels,
-                w,
-                false,
-            );
-            canvas.frame(34 + (COVER.0 - w) / 2, 106 + (COVER.1 - h) / 2, w, h, 0);
-        } else {
-            canvas.landscape(34, 106);
+        let classic = reader.state.home.layout == HomeLayout::Classic;
+        let empty = self.library.entries.is_empty();
+        if reader.state.home.cover && (classic || !empty) {
+            layouts::cover(&mut canvas, reader, levels);
         }
         let mut view = Sheet {
             canvas,
@@ -569,16 +562,20 @@ impl ReaderUi {
         };
         view.canvas.header_icon(Icon::Read, 34, 36);
         view.label("FolioInk", Area(57, 11, 146, 49), 30, true, false)?;
-        let entries = self.home_items();
+        let entries = self.home_items(reader);
         let selected = self.selected.min(entries.len() - 1);
-        view.current(selected == 0)?;
-        view.stats(self.library.entries.len())?;
-        view.canvas.fill(20, GRID - 2, 440, 2, 0);
-        for y in 0..4 {
-            if y > 0 {
-                view.canvas.fill(22, GRID + y * ROW, 436, 1, 0);
+        if classic {
+            view.current(selected == 0)?;
+            view.stats(self.library.entries.len())?;
+            view.canvas.fill(20, GRID - 2, 440, 2, 0);
+            for y in 0..4 {
+                if y > 0 {
+                    view.canvas.fill(22, GRID + y * ROW, 436, 1, 0);
+                }
+                view.canvas.fill(240, GRID + y * ROW + 20, 1, ROW - 40, 0);
             }
-            view.canvas.fill(240, GRID + y * ROW + 20, 1, ROW - 40, 0);
+        } else {
+            view.reading_home(&self.library, selected == 0, &entries)?;
         }
         for (i, (name, command, area)) in entries.into_iter().enumerate().skip(1) {
             let Area(x, y, w, h) = area;
@@ -586,6 +583,10 @@ impl ReaderUi {
             if selected == i {
                 view.canvas
                     .border(Area(x + 6, y + 6, w - 12, h - 12), 10, 2);
+            }
+            if !classic && y > 0 {
+                view.reading_row(&self.library, name, command, area)?;
+                continue;
             }
             match command {
                 Command::Open(Panel::Search) if y == 0 => {
@@ -658,6 +659,15 @@ impl Sheet<'_> {
         bold: bool,
         center: bool,
     ) -> Result<()> {
+        self.styled_label(text, area, CellStyle::Label { size, bold }, center)
+    }
+    fn styled_label(
+        &mut self,
+        text: &str,
+        area: Area,
+        style: CellStyle,
+        center: bool,
+    ) -> Result<()> {
         let Area(x, y, w, h) = area;
         let stride = (w + 40).max(80);
         let text = &text[..text
@@ -667,13 +677,9 @@ impl Sheet<'_> {
         if text.is_empty() {
             return Ok(());
         }
-        let rendered = self.reader.render_styled_cell(
-            text,
-            stride as u32,
-            h as u32,
-            self.levels,
-            CellStyle::Label { size, bold },
-        )?;
+        let rendered =
+            self.reader
+                .render_styled_cell(text, stride as u32, h as u32, self.levels, style)?;
         let mut left = stride;
         let mut right = 0;
         for row in rendered.chunks_exact(stride) {
@@ -698,26 +704,32 @@ impl Sheet<'_> {
         self.canvas
             .border(Area(16, 84, 448, 262), 15, if selected { 3 } else { 1 });
         let meta = &self.reader.document.metadata;
+        let left = if self.reader.state.home.cover {
+            201
+        } else {
+            36
+        };
+        let width = 442 - left;
         self.label(
             self.local("СЕЙЧАС ЧИТАЮ", "NOW READING", "ҚАЗІР ОҚЫП ЖАТЫРМЫН"),
-            Area(201, 101, 240, 23),
+            Area(left, 101, width, 23),
             14,
             true,
             false,
         )?;
-        self.label(&meta.title, Area(201, 126, 241, 59), 23, true, false)?;
+        self.home_title(Area(left, 126, width, 59), 23, 2, false)?;
         // Keep co-authors together as individual names, including bylines
         // that use surname first. No guesses about name order are needed.
         if let [first, second, rest @ ..] = meta.tags.authors.as_slice() {
-            self.label(first, Area(201, 185, 241, 20), 16, false, false)?;
+            self.label(first, Area(left, 185, width, 20), 16, false, false)?;
             let second = if rest.is_empty() {
                 second.to_owned()
             } else {
                 format!("{second} +{}", rest.len())
             };
-            self.label(&second, Area(201, 205, 241, 20), 16, false, false)?;
+            self.label(&second, Area(left, 205, width, 20), 16, false, false)?;
         } else {
-            self.label(&meta.author, Area(201, 185, 241, 40), 16, false, false)?;
+            self.label(&meta.author, Area(left, 185, width, 40), 16, false, false)?;
         }
         let pct = self.reader.book_progress_percent();
         let (done, text) =
@@ -740,9 +752,9 @@ impl Sheet<'_> {
                 );
                 (pct.unwrap_or(0) as usize, text)
             };
-        self.canvas.frame(201, 227, 240, 8, 0);
-        self.canvas.fill(201, 227, 240 * done / 100, 8, 0);
-        self.label(&text, Area(201, 239, 178, 30), 15, false, false)?;
+        self.canvas.frame(left, 227, width, 8, 0);
+        self.canvas.fill(left, 227, width * done / 100, 8, 0);
+        self.label(&text, Area(left, 239, width - 63, 30), 15, false, false)?;
         if let Some(value) = pct {
             self.label(
                 &progress_label(self.reader, value),
@@ -752,10 +764,10 @@ impl Sheet<'_> {
                 true,
             )?;
         }
-        self.canvas.border(Area(201, 280, 241, 45), 11, 2);
+        self.canvas.border(Area(left, 280, width, 45), 11, 2);
         self.label(
             self.local("Продолжить", "Continue", "Жалғастыру"),
-            Area(210, 282, 182, 40),
+            Area(left + 9, 282, width - 59, 40),
             19,
             true,
             true,
@@ -862,7 +874,7 @@ impl Canvas {
             Command::Open(Panel::Games) => self.die(x, y, 32, 5),
             Command::Open(Panel::Books) => self.icon(Icon::Books, x, y, 0),
             Command::Open(Panel::Recent) => self.icon(Icon::Clock, x, y, 0),
-            Command::Open(Panel::Book) => {
+            Command::Open(Panel::Book | Panel::HomeMore) => {
                 for dx in [0, 11, 22] {
                     self.ring(x + dx - 11, y, 3, 0);
                 }

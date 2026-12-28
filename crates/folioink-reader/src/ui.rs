@@ -69,6 +69,10 @@ enum Panel {
     Typography,
     /// Device preferences and connections.
     Settings,
+    HomeOptions,
+    HomeLayout,
+    HomeButton(usize),
+    HomeMore,
     Language,
     Remote,
     Light,
@@ -106,12 +110,15 @@ impl Panel {
             | Self::Light
             | Self::Typography
             | Self::Settings
+            | Self::HomeMore
             | Self::LinkPreview
             | Self::Footnote => Self::Root,
             Self::Chapters | Self::GoTo | Self::Links | Self::Clippings | Self::Kosync => {
                 Self::Book
             }
+            Self::HomeLayout | Self::HomeButton(_) => Self::HomeOptions,
             Self::Device
+            | Self::HomeOptions
             | Self::Language
             | Self::Tailnet
             | Self::Update
@@ -164,6 +171,10 @@ enum Command {
     Rotation(crate::state::Rotation),
     IdleSleep(crate::state::IdleSleep),
     Language(Language),
+    HomeLayout(crate::state::HomeLayout),
+    HomeCover,
+    HomeTitle,
+    HomeButton(usize, crate::state::HomeShortcut),
     FullRefresh(u8),
     Resume,
     Home,
@@ -510,7 +521,7 @@ struct BookOrigin {
     panel: Panel,
     selected: usize,
     remembered: Vec<(Panel, usize)>,
-    from_home: Option<Panel>,
+    from_home: Option<(Panel, Panel)>,
     library_from_settings: bool,
     reading_tools: bool,
 }
@@ -563,8 +574,8 @@ pub struct ReaderUi {
     panel: Option<Panel>,
     /// The row last activated in each panel, restored when Back returns there.
     remembered: Vec<(Panel, usize)>,
-    /// A library panel reached directly from Home.
-    from_home: Option<Panel>,
+    /// The destination and return panel of a Home shortcut.
+    from_home: Option<(Panel, Panel)>,
     library_from_settings: bool,
     /// Root keeps the reading toolbar as the parent of its controls.
     reading_tools: bool,
@@ -1098,9 +1109,11 @@ impl ReaderUi {
         self.panel = if self.panel == Some(Panel::Clippings) && std::mem::take(&mut self.from_marks)
         {
             Some(Panel::Bookmarks)
-        } else if self.from_home.is_some() && self.panel == self.from_home {
+        } else if let Some((destination, origin)) = self.from_home
+            && self.panel == Some(destination)
+        {
             self.from_home = None;
-            Some(Panel::Root)
+            Some(origin)
         } else if self.panel == Some(Panel::Library)
             && std::mem::take(&mut self.library_from_settings)
         {
@@ -2653,6 +2666,9 @@ impl ReaderUi {
             Command::Catalog(event) => {
                 if event == CatalogEvent::Open {
                     self.remember();
+                    if self.panel == Some(Panel::HomeMore) {
+                        self.from_home = Some((Panel::Catalog, Panel::HomeMore));
+                    }
                 }
                 self.catalog_event = Some(event);
                 Ok(Effect::Redraw)
@@ -2871,6 +2887,29 @@ impl ReaderUi {
                 reader.state.idle_sleep = timeout;
                 Ok(Effect::Redraw)
             }
+            Command::HomeLayout(layout) => {
+                reader.state.home.layout = layout;
+                self.leave();
+                Ok(Effect::Redraw)
+            }
+            Command::HomeCover => {
+                reader.state.home.cover = !reader.state.home.cover;
+                Ok(Effect::Redraw)
+            }
+            Command::HomeTitle => {
+                reader.state.home.long_title = !reader.state.home.long_title;
+                Ok(Effect::Redraw)
+            }
+            Command::HomeButton(slot, action) => {
+                let buttons = &mut reader.state.home.shortcuts;
+                if buttons[1 - slot] == action {
+                    buttons.swap(0, 1);
+                } else {
+                    buttons[slot] = action;
+                }
+                self.leave();
+                Ok(Effect::Redraw)
+            }
             Command::Language(language) => {
                 reader.state.ui_language = Some(language);
                 self.set_language(language);
@@ -3008,7 +3047,9 @@ impl ReaderUi {
                         | Panel::Groups(_)
                 ) && self.panel == Some(Panel::Root)
                 {
-                    self.from_home = self.home_active(reader).then_some(panel);
+                    self.from_home = self.home_active(reader).then_some((panel, Panel::Root));
+                } else if self.panel == Some(Panel::HomeMore) {
+                    self.from_home = Some((panel, Panel::HomeMore));
                 }
                 if panel == Panel::Books {
                     self.enter_book_list(reader);
@@ -3023,6 +3064,7 @@ impl ReaderUi {
                 self.panel = Some(panel);
                 self.selected = match panel {
                     Panel::Filter(kind) => self.filter_position(kind),
+                    Panel::HomeLayout | Panel::HomeButton(_) => self.home_choice(reader, panel),
                     Panel::Language => Language::ALL
                         .iter()
                         .position(|&l| l == self.language)
@@ -3117,7 +3159,10 @@ impl ReaderUi {
                 rows
             }
             Panel::Catalog => unreachable!("catalog rows are borrowed"),
-            Panel::Root if self.home_active(reader) => self.home_menu(),
+            Panel::Root if self.home_active(reader) => self.home_menu(reader),
+            Panel::HomeOptions | Panel::HomeLayout | Panel::HomeButton(_) | Panel::HomeMore => {
+                self.home_options(reader)
+            }
             Panel::Root => [
                 (labels.resume.into(), Command::Resume),
                 (labels.contents.into(), Command::Open(Panel::Contents)),
@@ -3190,6 +3235,12 @@ impl ReaderUi {
                     format!("{}   ·   {}", labels.language, self.language.native_name()),
                     Command::Open(Panel::Language),
                 )))
+                .chain(self.has_home(reader).then(|| {
+                    (
+                        self.home_heading(Panel::HomeOptions).into(),
+                        Command::Open(Panel::HomeOptions),
+                    )
+                }))
                 .chain(
                     self.update
                         .is_some()
@@ -4061,6 +4112,10 @@ impl ReaderUi {
             Panel::Root => &reader_title,
             Panel::Book => labels.book,
             Panel::Settings => labels.settings,
+            panel @ (Panel::HomeOptions
+            | Panel::HomeLayout
+            | Panel::HomeButton(_)
+            | Panel::HomeMore) => self.home_heading(panel),
             Panel::Language => labels.language,
             Panel::Rotation => labels.orientation,
             Panel::Tailnet => "Tailnet",
