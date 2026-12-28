@@ -56,7 +56,7 @@ pub struct Adventure {
     header: [u8; 24],
     save_key: u32,
     locale: locale::Locale,
-    language: Option<&'static str>,
+    languages: Vec<&'static str>,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -205,7 +205,7 @@ impl Adventure {
             header: p.header,
             save_key: p.save_key,
             locale: Default::default(),
-            language: p.language,
+            languages: p.translations.keys().copied().collect(),
         };
         drop(p);
         if read_saves {
@@ -306,7 +306,7 @@ fn shelf(root: &Path, read_saves: bool) -> Result<Vec<Adventure>> {
             header: [0; 24],
             save_key: 0,
             locale: Default::default(),
-            language: None,
+            languages: Vec::new(),
         });
         games.push(game);
     }
@@ -343,7 +343,7 @@ fn shelf(root: &Path, read_saves: bool) -> Result<Vec<Adventure>> {
             header: [0; 24],
             save_key: 0,
             locale: Default::default(),
-            language: None,
+            languages: Vec::new(),
         });
     }
     Ok(games)

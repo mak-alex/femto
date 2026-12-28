@@ -1,14 +1,22 @@
 # Femto for BOOX Picco
 
-**English** · [Русский](README.ru.md) · [Download](https://github.com/mak-alex/femto/releases/latest) · [Screenshots](docs/screenshots/README.md) · [Changelog](CHANGELOG.md) · [Build guide](docs/development.md)
+**English** · [Русский](README.ru.md) · [Қазақша](README.kk.md) · [Wiki](https://github.com/mak-alex/femto/wiki/EN-Home) · **[Explore Femto](https://mak-alex.github.io/femto/)** · [Download](https://github.com/mak-alex/femto/releases/latest) · [Screenshots](docs/screenshots/README.md) · [Changelog](CHANGELOG.md) · [Build guide](docs/development.md)
 
 Read your own books, play a turn-based adventure and write the next one. Femto runs on the pocket-sized BOOX Picco and in a desktop simulator. Your library and game saves work offline without an account.
 
-This fork builds on [eikopf/femto](https://github.com/eikopf/femto), an open-source reader written in Rust. It expands the library with FictionBook and Picco OPUB, adds Russian and English controls, and brings a game engine and a campaign editor to the reader.
+> **Femto + [FolioWake](https://github.com/mak-alex/foliowake)** · [Explore the home server](https://mak-alex.github.io/foliowake/#picco)
+>
+> Keep your collection on a home server. On Picco, open **OPDS catalogs → Add FolioWake** to search the collection and start reading over Wi-Fi. Tap an underlined note to read it in place. Pair once to save books for a trip. [Connect the two apps](docs/foliowake.md#english).
+>
+> **Versions.** Femto 0.2.0 supports standard OPDS catalogs. The native FolioWake source and pop-up notes are in the development build. FolioWake 0.3.7 supports guest reading. Pairing and online notes require the updated server.
+
+This fork builds on [eikopf/femto](https://github.com/eikopf/femto), an open-source reader written in Rust. It expands the library with FictionBook and Picco OPUB, adds English, Russian and Kazakh controls, and brings a game engine and a campaign editor to the reader.
+
+**The screenshots show the development build.** It adds Kazakh to the reader, the keyboard, *Viy* and both editions of World Builder. The 0.2.0 firmware and game release include English and Russian.
 
 | Resume reading | Browse by author | Play *Viy* | Translate a scene |
 | :---: | :---: | :---: | :---: |
-| [![Home with reading progress and shortcuts](docs/screenshots/home.png)](docs/navigation.md#home-screen) | [![Books on the SD card](docs/screenshots/library.png)](docs/navigation.md#browsing-the-library) | [![The captain’s yard in Viy](docs/screenshots/viy.png)](docs/navigation.md#games) | [![Original passage and English translation](docs/screenshots/translations.png)](docs/game-languages.md) |
+| [![Home with reading progress and shortcuts](site/screens/en/home.png)](docs/navigation.md#home-screen) | [![Books on the SD card](site/screens/en/library.png)](docs/navigation.md#browsing-the-library) | [![The captain’s yard in Viy](site/screens/en/viy.png)](docs/navigation.md#games) | [![Original passage and English translation](site/screens/en/translations.png)](docs/game-languages.md) |
 
 > [!WARNING]
 > **Experimental firmware.** Try the desktop simulator first. Installing Femto replaces the stock reading application. Check the partition layout and verify a full backup of your own Picco before writing anything. The [restore procedure](docs/install.md#returning-to-the-stock-firmware) remains unverified.
@@ -19,11 +27,11 @@ From the repository root in a graphical session, use Rust stable via rustup, Bas
 
 ```sh
 rustup toolchain install stable --profile minimal
-cargo +stable fetch --locked
+rustup run stable cargo fetch --locked
 ./scripts/run-simulator tests/fixtures/sample.epub --home --language en
 ```
 
-Click to tap, drag to swipe, or use the arrow keys, Enter and Esc. Press **Q** outside a text field to save and quit. The launchers default to Russian on a fresh profile. Change **Settings → Language** (**Настройки → Язык**) to set a persistent preference.
+Click to tap, drag to swipe, or use the arrow keys, Enter and Esc. Press **Q** outside a text field to save and quit. The launchers default to Russian on a fresh profile. Change **Settings → Language** (**Настройки → Язык**) to save your choice. In development builds, select **Қазақша** for Kazakh or use `--language kk` for one launch. The book’s language stays unchanged.
 
 | Try next | Command |
 | --- | --- |
@@ -42,15 +50,15 @@ See [simulator setup](docs/development.md#reader-and-simulator) for the Nix envi
 - **Metadata.** Tap **ⓘ** to [edit genres](docs/navigation.md#editing-genres). You can [recover missing OPUB genres](docs/navigation.md#restoring-opub-genres) from original FB2 or EPUB files. The library menu also lets you [export an INPX catalog](docs/navigation.md#inpx-export).
 - **[Typography](docs/typography.md#text-style).** Preview fonts, size, margins, spacing, hyphenation, stroke weight and edge darkness. Load fonts from the card. Russian text supports automatic hyphenation, and library search treats `е` and `ё` alike.
 - **[Reading tools](docs/navigation.md#reading-controls).** Jump by chapter or percentage, preview footnotes, follow links and return, use [Focus reading](docs/navigation.md#focus-reading) or look up a word offline in [StarDict](docs/navigation.md#offline-dictionary-backend). Keep [named bookmarks](docs/navigation.md#bookmarks), highlights and [clippings](docs/navigation.md#saved-clippings). Show progress and battery charge in the status line, or the cover during sleep.
-- **Optional networking.** Manage [OPDS 1.x and 2.0 catalogs](docs/catalogs.md#on-the-reader), search and download books over Wi-Fi. [KOReader sync](docs/koreader-sync.md) shares positions manually or automatically on opening a book and before sleep. If both devices advanced, you choose which position to keep. A [Tailscale-compatible client](docs/device-network.md) can reach private services.
+- **Optional networking.** Manage [OPDS 1.x and 2.0 catalogs](docs/catalogs.md#on-the-reader), search and download books over Wi-Fi. Development builds request localized catalogs and select the matching language for multilingual OPDS 2 titles. [KOReader sync](docs/koreader-sync.md) shares positions manually or automatically on opening a book and before sleep. If both devices advanced, you choose which position to keep. A [Tailscale-compatible client](docs/device-network.md) can reach private services.
 
 ## Games and World Builder
 
 *Viy. The Black Book* is a single-player mystery inspired by Nikolai Gogol. Choose one of three roles, question witnesses, trade and fight by initiative. Clues and witnesses vary between runs. Time advances with your actions, so you can study the map or your notes without spending a turn. There are 20 endings.
 
-Open **Games → Workshop** to create a campaign or edit a copy of an FQST 3 game. Use **Hero → Game language** to change a game's language independently of the reader. You can return to the same turn in either language when the module has a translation.
+Open **Games → Workshop** to create a campaign or edit a copy of an FQST 3 game. Use **Hero → Game language** to change a game's language independently of the reader. Switch languages on the same turn when the module includes a translation. [Try the three-language version of Viy](https://github.com/mak-alex/femto/wiki/EN-Games) with `./scripts/run-viy --language kk`.
 
-[![World Builder with the original scene, its translation and the game preview](docs/screenshots/workshop.png)](docs/world-builder.md)
+[![World Builder with the original scene, its translation and the game preview](site/screens/en/workshop.png)](docs/world-builder.md)
 
 | Where to edit | How it works |
 | --- | --- |
@@ -89,6 +97,8 @@ The [first release of this fork](https://github.com/mak-alex/femto/releases/tag/
 | Touch and hold | Frontlight controls |
 | Side switch | Light on or off |
 | Power button | Sleep or wake |
+
+The [on-screen keyboard](docs/navigation.md#on-screen-keyboard) cycles through EN, KK and RU in development builds. In the Kazakh layout, the top row contains **Ә І Ғ Қ Ң Ү Ұ Ө Һ**. Tap **?123** for digits and punctuation. OPDS addresses and passwords start in Latin.
 
 In menus, the page buttons move the selection, the power button selects, and holding a page button goes back. You can configure gestures, page buttons and screen orientation.
 

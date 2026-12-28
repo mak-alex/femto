@@ -431,3 +431,25 @@ fn game_language_follows_device_or_persists_for_one_module_without_restarting() 
     assert_eq!(page(&ui).world.objective.as_deref(), Some("Graveyard"));
     assert_eq!(page(&ui).view.turn, 1);
 }
+
+#[test]
+fn kazakh_game_language_can_override_russian_controls_and_return_to_device() {
+    let (card, mut r, mut ui) = seeded(BLACK_BOOK, 0, 1);
+    for name in ["Герой", "Язык игры", "Қазақша", "Оралу"] {
+        ui.choose(&mut r, name).unwrap();
+        ui.render(&mut r, 2).unwrap();
+    }
+    assert_eq!(ui.language, Language::Russian);
+    assert_eq!(page(&ui).world.room, "Жүзбасының ауласы");
+    assert_eq!(page(&ui).view.turn, 0);
+    assert_eq!(
+        femto_rpg::scan(card.path()).unwrap()[0].preferred_language(),
+        Some("kk")
+    );
+    for name in ["Кейіпкер", "Ойын тілі", "Как на устройстве", "Вернуться"]
+    {
+        ui.choose(&mut r, name).unwrap();
+    }
+    assert_eq!(page(&ui).world.room, "Двор сотника");
+    assert_eq!(page(&ui).view.turn, 0);
+}

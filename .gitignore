@@ -11,6 +11,7 @@
 /firmware/picco/sdkconfig
 /firmware/picco/sdkconfig.old
 /output/
+/_site/
 /.direnv/
 .femto-library-cache.json
 ..femto-library-cache.json.*.tmp
@@ -25,3 +26,4 @@ __pycache__/
 /.claude/
 /.codex/
 /.codex-attachments/
+*.foliowake/

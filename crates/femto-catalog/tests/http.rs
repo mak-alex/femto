@@ -92,6 +92,57 @@ fn fragmented_length_chunked_and_close_delimited_feeds_work() {
     }
 }
 #[test]
+fn catalog_locale_survives_redirects_and_selects_opds2_text() {
+    let document = serde_json::json!({
+       "metadata":{"title":{"kk-KZ":"Кітап","ru":"Книга","en":"Book","und":"Untitled"},"author":{"name":{"kk":"Автор","en":"Author","ru":"Писатель"}}},
+       "links":[{"href":"book.txt","type":"text/plain","rel":"download","title":{"KK":"Жүктеу","ru":"Скачать","en":"Download"}}]
+    });
+    for (language, tag, title, author, action) in [
+        (http::Language::English, "en", "Book", "Author", "Download"),
+        (
+            http::Language::Russian,
+            "ru",
+            "Книга",
+            "Писатель",
+            "Скачать",
+        ),
+        (http::Language::Kazakh, "kk", "Кітап", "Автор", "Жүктеу"),
+    ] {
+        let mut transport = http::Localized(
+            Mock {
+                responses: [
+                    b"HTTP/1.1 302 Found\r\nLocation: /next\r\n\r\n".to_vec(),
+                    reply("", &serde_json::to_vec(&document).unwrap()),
+                ]
+                .into(),
+                ..Default::default()
+            },
+            language,
+        );
+        let catalog = http::fetch_search(
+            &mut transport,
+            &femto_catalog::search::Search::Feed(SOURCE.into()),
+            femto_catalog::deadline::Limit::SILENCE,
+            Arc::default(),
+            None,
+        )
+        .unwrap();
+        assert_eq!(catalog.title, title);
+        assert_eq!(catalog.publications[0].authors, [author]);
+        assert_eq!(
+            catalog.publications[0].links[0].title.as_deref(),
+            Some(action)
+        );
+        assert_eq!(transport.0.requests.len(), 2);
+        for req in transport.0.requests {
+            let request = String::from_utf8(req.lock().unwrap().clone()).unwrap();
+            assert_eq!(request.matches("Accept-Language:").count(), 1);
+            assert!(request.contains(&format!("\r\nAccept-Language: {tag}\r\n")));
+        }
+    }
+}
+
+#[test]
 fn redirects_change_relative_link_base_and_never_downgrade_https() {
     let mut mock = Mock {
         responses: [

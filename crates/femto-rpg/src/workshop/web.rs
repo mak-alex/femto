@@ -96,12 +96,22 @@ fn project(draft: Draft) -> Result<Vec<u8>> {
         .into_iter()
         .map(|k| (k.to_owned(), true))
         .collect();
+    let other = draft.alternate();
     let mut book = draft.data;
     if !draft.words.is_empty() {
         book["translations"] = json!({});
         book["translations"][draft.language] = Value::Object(
             draft
                 .words
+                .into_iter()
+                .map(|(k, v)| (k, Value::String(v)))
+                .collect(),
+        );
+    }
+    if !draft.other.is_empty() {
+        book["translations"][other] = Value::Object(
+            draft
+                .other
                 .into_iter()
                 .map(|(k, v)| (k, Value::String(v)))
                 .collect(),
@@ -126,17 +136,18 @@ fn edit(source: Option<Adventure>, mut book: Value) -> Result<Draft> {
     }
     let meta = book.as_object_mut().ok_or("metadata")?;
     meta.remove("translation_review");
-    let mut words = BTreeMap::new();
-    let mut language = "en";
+    let mut maps = BTreeMap::new();
     if let Some(dict) = meta.remove("translations") {
         let Value::Object(map) = dict else {
             return Err("translations".into());
         };
-        if map.len() != 1 {
+        if !(1..=2).contains(&map.len()) {
             return Err("translations".into());
         }
         for (code, pairs) in map {
-            language = match code.as_str() {
+            let mut words = BTreeMap::new();
+            let language = match code.as_str() {
+                "kk" => "kk",
                 "en" => "en",
                 "ru" => "ru",
                 _ => return Err("translations".into()),
@@ -150,14 +161,10 @@ fn edit(source: Option<Adventure>, mut book: Value) -> Result<Draft> {
                 };
                 words.insert(k, v);
             }
+            maps.insert(language, words);
         }
     }
-    Ok(Draft {
-        source,
-        data: book,
-        language,
-        words,
-    })
+    Draft::from_maps(source, book, maps)
 }
 
 /// `list`, `open`, `new`, `check`, `publish` return UTF-8 JSON. `art` returns
@@ -192,7 +199,7 @@ pub fn handle(root: &Path, op: &str, body: &[u8]) -> Result<Vec<u8>> {
                 .collect::<Vec<_>>();
             encode(&json!({"games":games}))
         }
-        "new" => project(Draft::new(req.language.as_deref() != Some("en"))),
+        "new" => project(Draft::localized(req.language.as_deref().unwrap_or("ru"))),
         "open" => project(Draft::open(&source()?.ok_or("sourceKey")?)?),
         "art" => {
             let id = req.id.as_deref().filter(|id| package::id(id)).ok_or("id")?;

@@ -369,9 +369,10 @@ fn run(storage_result: Option<usb_session::Outcome>) -> Result<(), String> {
     if failed_open.is_some() {
         ui.show_error(
             ui.language()
-                .tr(
+                .tr3(
                     "Не удалось открыть последнюю книгу",
                     "The last book did not open",
+                    "Соңғы кітап ашылмады",
                 )
                 .into(),
         );
@@ -731,9 +732,10 @@ fn run(storage_result: Option<usb_session::Outcome>) -> Result<(), String> {
                 if journal.is_none() {
                     ui.show_error(
                         ui.language()
-                            .tr(
+                            .tr3(
                                 "Язык не сохранён. Проверьте карту.",
                                 "Language not saved. Check the card.",
+                                "Тіл сақталмады. Картаны тексеріңіз.",
                             )
                             .into(),
                     );
@@ -1035,11 +1037,15 @@ fn run(storage_result: Option<usb_session::Outcome>) -> Result<(), String> {
                 Err(e) => {
                     log::warn!("FB2 index failed: {e}");
                     ui.open();
-                    ui.show_error(if ui.language() == Language::Russian {
-                        "Ошибка чтения книги. Проверьте файл.".into()
-                    } else {
-                        "Book indexing failed. Check the file.".into()
-                    });
+                    ui.show_error(
+                        ui.language()
+                            .tr3(
+                                "Ошибка чтения книги. Проверьте файл.",
+                                "Book indexing failed. Check the file.",
+                                "Кітап оқылмады. Файлды тексеріңіз.",
+                            )
+                            .into(),
+                    );
                     render(&mut reader, &ui, &mut plane)?;
                     screen.present(&plane)?;
                 }
@@ -1076,7 +1082,11 @@ fn run(storage_result: Option<usb_session::Outcome>) -> Result<(), String> {
                 ui.set_sleep_available(false);
                 ui.show_error(
                     ui.language()
-                        .tr("Не удалось сохранить вёрстку", "Could not save layout")
+                        .tr3(
+                            "Не удалось сохранить вёрстку",
+                            "Could not save layout",
+                            "Бет пішімі сақталмады",
+                        )
                         .into(),
                 );
                 render(&mut reader, &ui, &mut plane)?;
@@ -1436,7 +1446,9 @@ fn load_fonts(card: bool, family: Option<&str>) -> Result<Fonts, String> {
         Ok(fonts)
     };
     if !card {
-        return default_fonts().map_err(|e| e.to_string());
+        return default_fonts()
+            .and_then(Fonts::with_cyrillic_fallback)
+            .map_err(|e| e.to_string());
     }
     let loaded = femto_reader::fontset::load(
         std::path::Path::new(FONTS),
@@ -1449,7 +1461,10 @@ fn load_fonts(card: bool, family: Option<&str>) -> Result<Fonts, String> {
         log::warn!("Font: {warning}");
     }
     log::info!("Loaded {} bytes of SD font data", loaded.bytes);
-    Ok(loaded.fonts)
+    loaded
+        .fonts
+        .with_cyrillic_fallback()
+        .map_err(|e| e.to_string())
 }
 
 fn startup_reader(
@@ -1565,18 +1580,15 @@ fn pack_pixels(
 }
 
 fn wifi_label(label: &'static str, lang: Language) -> &'static str {
-    if lang == Language::English {
-        return label;
-    }
     match label {
-        "Wi-Fi AP" => "Точка Wi-Fi",
-        "Wi-Fi off" => "Wi-Fi выкл.",
-        "Wi-Fi idle" => "Wi-Fi спит",
-        "Wi-Fi online, time?" => "Wi-Fi без времени",
-        "Wi-Fi retry" => "Wi-Fi повтор",
-        "Wi-Fi connecting" => "Wi-Fi поиск",
-        "Wi-Fi online" => "Wi-Fi в сети",
-        "Wi-Fi stopped" => "Wi-Fi остановлен",
+        "Wi-Fi AP" => lang.tr3("Точка Wi-Fi", label, "Wi-Fi нүктесі"),
+        "Wi-Fi off" => lang.tr3("Wi-Fi выкл.", label, "Wi-Fi өшірулі"),
+        "Wi-Fi idle" => lang.tr3("Wi-Fi спит", label, "Wi-Fi ұйқыда"),
+        "Wi-Fi online, time?" => lang.tr3("Wi-Fi без времени", label, "Wi-Fi уақытсыз"),
+        "Wi-Fi retry" => lang.tr3("Wi-Fi повтор", label, "Wi-Fi қайталау"),
+        "Wi-Fi connecting" => lang.tr3("Wi-Fi поиск", label, "Wi-Fi іздеу"),
+        "Wi-Fi online" => lang.tr3("Wi-Fi в сети", label, "Wi-Fi қосылды"),
+        "Wi-Fi stopped" => lang.tr3("Wi-Fi остановлен", label, "Wi-Fi тоқтады"),
         _ => label,
     }
 }
@@ -1584,26 +1596,32 @@ fn wifi_label(label: &'static str, lang: Language) -> &'static str {
 fn battery_label(sample: Option<femto_picco_board::battery::Sample>, lang: Language) -> String {
     use femto_picco_board::battery::Power;
     let Some(sample) = sample else {
-        return lang.tr("Нет данных о заряде", "Battery unavailable").into();
+        return lang
+            .tr3(
+                "Нет данных о заряде",
+                "Battery unavailable",
+                "Батарея деректері жоқ",
+            )
+            .into();
     };
     let voltage = sample
         .millivolts
         .map(|mv| format!("{mv}mV"))
-        .unwrap_or_else(|| lang.tr("мВ?", "voltage?").into());
+        .unwrap_or_else(|| lang.tr3("мВ?", "voltage?", "кернеу?").into());
     let percentage = sample
         .percentage
         .map(|p| format!("~{p}%"))
         .unwrap_or_else(|| "?%".into());
     let power = match sample.power {
-        None => lang.tr("питание?", "power?"),
-        Some(Power::Battery) => lang.tr("батарея", "battery"),
-        Some(Power::Charging) => lang.tr("зарядка", "charging"),
-        Some(Power::Complete) => lang.tr("заряжено", "complete"),
-        Some(Power::External) => lang.tr("от сети", "external"),
+        None => lang.tr3("питание?", "power?", "қуат?"),
+        Some(Power::Battery) => lang.tr3("батарея", "battery", "батарея"),
+        Some(Power::Charging) => lang.tr3("зарядка", "charging", "қуатталуда"),
+        Some(Power::Complete) => lang.tr3("заряжено", "complete", "толды"),
+        Some(Power::External) => lang.tr3("от сети", "external", "сыртқы қуат"),
     };
     format!(
         "{} {percentage} {voltage} {power}",
-        lang.tr("Заряд", "Battery")
+        lang.tr3("Заряд", "Battery", "Батарея")
     )
 }
 

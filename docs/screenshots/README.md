@@ -1,33 +1,61 @@
-# Femto · Screenshots / Экраны
+# Femto · Screenshots / Экраны / Экрандар
 
-[English guide](../../README.md) · [Руководство на русском](../../README.ru.md)
+[English](../../README.md) · [Русский](../../README.ru.md) · [Қазақша](../../README.kk.md) · [GitHub Pages](https://mak-alex.github.io/femto/)
+
+**Development build.** Choose an image to see its full size. Reader screens come from the desktop simulator at 480 × 800. [Release 0.2.0](https://github.com/mak-alex/femto/releases/tag/v0.2.0) supports English and Russian. Kazakh, FolioWake pairing and footnotes require a development build.
+
+**Сборка для разработки.** Нажмите на снимок, чтобы открыть его в полном размере. Экраны читалки сняты в симуляторе при разрешении 480 × 800. В выпуске 0.2.0 доступны русский и английский. Для казахского языка, привязки к FolioWake и сносок нужна сборка для разработки.
+
+**Әзірлеу нұсқасы.** Суретті толық өлшемде көру үшін басыңыз. Құрылғы экрандары симуляторда 480 × 800 өлшемімен түсірілді. 0.2.0 шығарылымында ағылшын және орыс тілдері бар. Қазақша интерфейс, FolioWake серверімен байланыстыру және түсіндірмелер үшін әзірлеу нұсқасы қажет.
 
 ## Reader / Читалка
 
-| [Resume a book](../navigation.md#home-screen) · Продолжить чтение | [Browse by author](../navigation.md#book-cards-sorting-and-filters) · Книги по авторам |
-| --- | --- |
-| [![Home with reading progress and a shortcut to the current chapter](home.png)](home.png) | [![Library grouped by author with series and genre filters](library.png)](library.png) |
+[Home](../navigation.md#home-screen) · [Библиотека и фильтры](../navigation.md#book-cards-sorting-and-filters) · [Қазақша нұсқаулық](https://github.com/mak-alex/femto/wiki/KK-Home)
 
-The desktop simulator shows a sample library at the Picco’s native 480 × 800 resolution. Femto draws the landscape when a book has no cover.
+| Resume a book | Продолжить чтение | Оқуды жалғастыру |
+| :---: | :---: | :---: |
+| [<img src="../../site/screens/en/home.png" width="228" alt="Resume a book">](../../site/screens/en/home.png) | [<img src="../../site/screens/ru/home.png" width="228" alt="Продолжить чтение">](../../site/screens/ru/home.png) | [<img src="../../site/screens/kk/home.png" width="228" alt="Оқуды жалғастыру">](../../site/screens/kk/home.png) |
 
-На снимках симулятора открыта тестовая библиотека в разрешении Picco 480 × 800. Если у книги нет обложки, Femto рисует пейзаж.
+| Browse by author | Книги по авторам | Автор бойынша іздеу |
+| :---: | :---: | :---: |
+| [<img src="../../site/screens/en/library.png" width="228" alt="Browse by author">](../../site/screens/en/library.png) | [<img src="../../site/screens/ru/library.png" width="228" alt="Книги по авторам">](../../site/screens/ru/library.png) | [<img src="../../site/screens/kk/library.png" width="228" alt="Автор бойынша іздеу">](../../site/screens/kk/library.png) |
+
+## Femto + FolioWake
+
+[Pair and read](../foliowake.md#english) · [Подключение и чтение](../foliowake.md#русский) · [Серверді қосу және оқу](../foliowake.md#қазақша)
+
+| Paired FolioWake catalog | Каталог после привязки | Байланысқан каталог |
+| :---: | :---: | :---: |
+| [<img src="../../site/screens/en/foliowake.png" width="228" alt="Paired FolioWake catalog">](../../site/screens/en/foliowake.png) | [<img src="../../site/screens/ru/foliowake.png" width="228" alt="Каталог после привязки">](../../site/screens/ru/foliowake.png) | [<img src="../../site/screens/kk/foliowake.png" width="228" alt="Байланысқан каталог">](../../site/screens/kk/foliowake.png) |
+
+| An inline footnote | Сноска поверх страницы | Беттегі түсіндірме |
+| :---: | :---: | :---: |
+| [<img src="../../site/screens/en/footnote.png" width="228" alt="An inline footnote">](../../site/screens/en/footnote.png) | [<img src="../../site/screens/ru/footnote.png" width="228" alt="Сноска поверх страницы">](../../site/screens/ru/footnote.png) | [<img src="../../site/screens/kk/footnote.png" width="228" alt="Беттегі түсіндірме">](../../site/screens/kk/footnote.png) |
 
 ## Viy / Вий. Чёрная книга
 
-| [The Captain’s Yard](../adventures.md#как-начать) · Двор сотника | [On-device editor](../adventures.md#как-перевести-кампанию-на-читалке) · Перевод на читалке |
-| --- | --- |
-| [![The first turn offers a conversation, a change of location or a wait](viy.png)](viy.png) | [![Russian source passage and its English translation](translations.png)](translations.png) |
+[Game language](../game-languages.md#english) · [Язык игры](../game-languages.md) · [Ойын тілі](../game-languages.md#қазақша)
 
-The game can run in English while the reader stays in Russian. In the workshop, tap the pencil next to either text to edit it.
+| Captain’s Yard | Двор сотника | Жүзбасының ауласы |
+| :---: | :---: | :---: |
+| [<img src="../../site/screens/en/viy.png" width="228" alt="Captain’s Yard">](../../site/screens/en/viy.png) | [<img src="../../site/screens/ru/viy.png" width="228" alt="Двор сотника">](../../site/screens/ru/viy.png) | [<img src="../../site/screens/kk/viy.png" width="228" alt="Жүзбасының ауласы">](../../site/screens/kk/viy.png) |
 
-Можно играть на английском, сохранив русское меню читалки. В мастерской нажми карандаш у оригинала или перевода, чтобы изменить текст.
+| On-device editor | Перевод на читалке | Құрылғыдағы аударма |
+| :---: | :---: | :---: |
+| [<img src="../../site/screens/en/translations.png" width="228" alt="On-device editor">](../../site/screens/en/translations.png) | [<img src="../../site/screens/ru/translations.png" width="228" alt="Перевод на читалке">](../../site/screens/ru/translations.png) | [<img src="../../site/screens/kk/translations.png" width="228" alt="Құрылғыдағы аударма">](../../site/screens/kk/translations.png) |
 
 ## World Builder / Веб-мастерская
 
-[![A room in Viy with the Russian and English texts side by side and a live preview](workshop.png)](workshop.png)
+[Desktop workshop](../world-builder.md#english) · [Веб-мастерская](../world-builder.md#на-компьютере) · [Шеберхана](../world-builder.md#қазақша)
 
-Choose **Side by side** to edit a translation and preview the scene. This capture uses the Picco web server running locally with a test library.
+| Side by side | Рядом | Қатар |
+| :---: | :---: | :---: |
+| [<img src="../../site/screens/en/workshop.png" width="228" alt="Side by side">](../../site/screens/en/workshop.png) | [<img src="../../site/screens/ru/workshop.png" width="228" alt="Рядом">](../../site/screens/ru/workshop.png) | [<img src="../../site/screens/kk/workshop.png" width="228" alt="Қатар">](../../site/screens/kk/workshop.png) |
 
-Выбери **Рядом**, чтобы видеть, как меняется сцена при правке перевода. Снимок сделан в браузере с локально запущенным веб-сервером Picco и тестовой библиотекой.
+Each browser capture shows a source and translation from Viy at 1440 × 920. The original text stays in Russian when the editor language changes.
 
-[Wi-Fi on Picco · Через Wi-Fi Picco](../world-builder.md#из-браузера-через-wi-fi-picco) · [Desktop · На компьютере](../world-builder.md#на-компьютере)
+На каждом снимке браузера видны оригинал и перевод одной сцены «Вия» в разрешении 1440 × 920. Интерфейс меняется, оригинал остаётся на русском.
+
+Браузер суреттерінде «Вий» ойынының бір көрінісі мен аудармасы 1440 × 920 өлшемінде көрсетілген. Редактор тілі өзгергенде түпнұсқа орыс тілінде қалады.
+
+[Wi-Fi on Picco](../world-builder.md#из-браузера-через-wi-fi-picco) · [Каталог проекта](https://github.com/mak-alex/foliowake) · [FolioWake қазақша](https://github.com/mak-alex/foliowake/blob/main/README.kk.md)

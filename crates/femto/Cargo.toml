@@ -16,6 +16,7 @@ path = "src/simulator.rs"
 required-features = ["desktop"]
 
 [dependencies]
+base64 = "=0.22.1"
 serde.workspace = true
 zeroize = { version = "=1.9.1", features = ["serde"] }
 url = "=2.5.8"

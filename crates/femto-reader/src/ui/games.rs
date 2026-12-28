@@ -113,7 +113,7 @@ struct Layout {
     w: usize,
     h: usize,
     wide: bool,
-    ru: bool,
+    language: Language,
 }
 
 pub(super) fn supported(reader: &Reader) -> bool {
@@ -128,12 +128,12 @@ impl Layout {
             w: l.width as usize,
             h: l.height as usize,
             wide: l.height < 760,
-            ru: lang == Language::Russian,
+            language: lang,
         }
     }
 
-    fn local(&self, ru: &'static str, en: &'static str) -> &'static str {
-        if self.ru { ru } else { en }
+    fn local(&self, ru: &'static str, en: &'static str, kk: &'static str) -> &'static str {
+        self.language.tr3(ru, en, kk)
     }
 
     fn card(&self, i: usize) -> Area {
@@ -175,6 +175,43 @@ impl Layout {
 fn error_text(language: Language, detail: String) -> String {
     if language == Language::Russian {
         return detail;
+    }
+    if language == Language::Kazakh {
+        return match detail.as_str() {
+            "Партия изменилась. Откройте её заново" => {
+                "Ойын өзгерді. Қайта ашыңыз"
+            }
+            "Модуль изменился. Откройте список игр заново" => {
+                "Модуль өзгерді. Ойындар тізімін қайта ашыңыз"
+            }
+            "Сохранение повреждено или относится к другой версии игры" => {
+                "Сақталған ойын бүлінген немесе басқа нұсқаға тиесілі"
+            }
+            "Некорректное сохранение игры" => "Сақталған ойын жарамсыз",
+            "Конфликт версий. Оставьте один модуль с этим кодом." => {
+                "Нұсқалар қайшылығы. Осы кодпен бір модуль қалдырыңыз."
+            }
+            "Чтобы увидеть остальные игры, освободите место на полке." => {
+                "Қалған ойындарды көру үшін сөреден орын босатыңыз."
+            }
+            "Неподдерживаемая версия модуля или движка" => {
+                "Модуль не қозғалтқыш нұсқасына қолдау жоқ"
+            }
+            "Повреждён перевод игры" => "Ойын аудармасы бүлінген",
+            "Некорректная таблица перевода" => {
+                "Аударма кестесі жарамсыз"
+            }
+            "Невозможно сохранить язык игры" => {
+                "Ойын тілін сақтау мүмкін емес"
+            }
+            "Действие недоступно" => "Әрекет қолжетімсіз",
+            "Сначала выйдите из боя" => "Алдымен шайқастан шығыңыз",
+            _ if detail.chars().any(|c| ('А'..='я').contains(&c)) => {
+                "Ойын файлдарын тексеріп, ойынды қайта ашыңыз."
+            }
+            _ => return detail,
+        }
+        .into();
     }
     match detail.as_str() {
         "Партия изменилась. Откройте её заново"
@@ -283,6 +320,7 @@ impl Games {
                 self.preferred[i] = match entry.preferred_language() {
                     Some("ru") => Some(Language::Russian),
                     Some("en") => Some(Language::English),
+                    Some("kk") => Some(Language::Kazakh),
                     _ => None,
                 };
                 let lang = self.preferred[i].unwrap_or(self.device);
@@ -381,6 +419,7 @@ impl Games {
                     None => 0,
                     Some(Language::Russian) => 1,
                     Some(Language::English) => 2,
+                    Some(Language::Kazakh) => 3,
                 });
             }
             Action::PickLanguage(choice) => self.pick_language(choice)?,
@@ -397,7 +436,11 @@ impl Games {
                     if entry.set_language(language.code()).is_err() {
                         // Keep the canonical adventure playable even if the
                         // optional record was damaged during a transfer.
-                        entry.set_language(language.tr("en", "ru"))?;
+                        let source = Language::ALL
+                            .into_iter()
+                            .find(|l| !entry.translations().contains(&l.code()))
+                            .unwrap();
+                        entry.set_language(source.code())?;
                     }
                     self.roles = entry.roles()?;
                     self.screen = if entry.status == Status::Fresh {
@@ -473,14 +516,14 @@ impl Games {
             return page.buttons(layout);
         }
         use Action::*;
-        let tr = |ru, en| layout.local(ru, en);
+        let tr = |ru, en, kk| layout.local(ru, en, kk);
         let mut rows = Vec::with_capacity(7);
-        let book = (tr("В книгу", "Read"), Book);
-        let shelf = (tr("К играм", "Games"), Shelf);
-        let back = (tr("Назад", "Back"), Back);
-        let new = tr("Новая партия", "New game");
+        let book = (tr("В книгу", "Read", "Кітапқа"), Book);
+        let shelf = (tr("К играм", "Games", "Ойындарға"), Shelf);
+        let back = (tr("Назад", "Back", "Артқа"), Back);
+        let new = tr("Новая партия", "New game", "Жаңа ойын");
         if self.error.is_some() {
-            rows.push(Button::new(tr("Понятно", "Dismiss"), Back));
+            rows.push(Button::new(tr("Понятно", "Dismiss", "Түсінікті"), Back));
             layout.arrange(&mut rows);
             layout.footer(&mut rows, &[book]);
             return rows;
@@ -489,7 +532,7 @@ impl Games {
             Screen::Shelf => {
                 for (i, entry) in self.entries.iter().skip(self.page * 2).take(2).enumerate() {
                     let index = self.page * 2 + i;
-                    let badge = super::workshop::copy_badge(&self.entries, index, layout.ru);
+                    let badge = super::workshop::copy_badge(&self.entries, index, layout.language);
                     let title = super::workshop::shelf_title(&entry.title, badge.as_deref());
                     let mut row = Button::new(&title, Open(index));
                     row.area = layout.card(i);
@@ -497,25 +540,30 @@ impl Games {
                 }
                 let mut links = Vec::with_capacity(4);
                 if self.page > 0 {
-                    links.push((tr("Раньше", "Previous"), Page(self.page - 1)));
+                    links.push((tr("Раньше", "Previous", "Бұрынғы"), Page(self.page - 1)));
                 }
-                links.push((tr("Как добавить", "Add games"), Help));
-                links.push((tr("Мастерская", "Workshop"), Workshop));
+                links.push((tr("Как добавить", "Add games", "Қалай қосамын?"), Help));
+                links.push((tr("Мастерская", "Workshop", "Шеберхана"), Workshop));
                 if (self.page + 1) * 2 < self.entries.len() {
-                    links.push((tr("Дальше", "Next"), Page(self.page + 1)));
+                    links.push((tr("Дальше", "Next", "Әрі қарай"), Page(self.page + 1)));
                 }
                 layout.footer(&mut rows, &links);
                 return rows;
             }
             Screen::Languages => {
-                for choice in [None, Some(Language::Russian), Some(Language::English)] {
+                for choice in [
+                    None,
+                    Some(Language::Russian),
+                    Some(Language::English),
+                    Some(Language::Kazakh),
+                ] {
                     let label = choice.map_or_else(
-                        || tr("Как на устройстве", "Use device language"),
+                        || tr("Как на устройстве", "Use device language", "Құрылғыдағыдай"),
                         Language::native_name,
                     );
                     let mut row = Button::new(label, PickLanguage(choice));
                     if choice == self.preferred[self.current % 2] {
-                        row = row.hint(tr("Выбрано", "Selected"));
+                        row = row.hint(tr("Выбрано", "Selected", "Таңдалды"));
                     }
                     rows.push(row);
                 }
@@ -526,14 +574,18 @@ impl Games {
                 if status != Status::Damaged {
                     rows.push(Button::new(
                         if matches!(status, Status::Finished(_)) {
-                            tr("Посмотреть финал", "See ending")
+                            tr("Посмотреть финал", "See ending", "Соңын көру")
                         } else {
-                            tr("Продолжить", "Continue")
+                            tr("Продолжить", "Continue", "Жалғастыру")
                         },
                         Resume,
                     ));
                 }
-                rows.push(Button::new(new, Restart).hint(tr("Выбрать роль", "Choose a role")));
+                rows.push(Button::new(new, Restart).hint(tr(
+                    "Выбрать роль",
+                    "Choose a role",
+                    "Рөл таңдау",
+                )));
             }
             Screen::Roles => {
                 for (i, role) in self.roles.iter().enumerate() {
@@ -541,16 +593,24 @@ impl Games {
                 }
             }
             Screen::Confirm(i) => {
-                rows.push(Button::new(tr("Отмена", "Cancel"), Back));
+                rows.push(Button::new(tr("Отмена", "Cancel", "Бас тарту"), Back));
                 rows.push(
-                    Button::new(tr("Начать заново", "Start over"), Start(i))
-                        .hint(tr("Заменить сохранение", "Replace saved game")),
+                    Button::new(tr("Начать заново", "Start over", "Қайта бастау"), Start(i)).hint(
+                        tr(
+                            "Заменить сохранение",
+                            "Replace saved game",
+                            "Сақталған ойынды ауыстыру",
+                        ),
+                    ),
                 );
             }
             Screen::World => {
                 let v = self.view().unwrap();
                 if v.roll.is_some() {
-                    rows.push(Button::new(tr("Продолжить", "Continue"), Advance));
+                    rows.push(Button::new(
+                        tr("Продолжить", "Continue", "Жалғастыру"),
+                        Advance,
+                    ));
                 } else if v.ending {
                     rows.push(Button::new(shelf.0, Shelf));
                     rows.push(Button::new(new, Restart));
@@ -573,7 +633,10 @@ impl Games {
                         ));
                     }
                 }
-                rows.push(Button::new(tr("Вернуться в игру", "Return to game"), Back));
+                rows.push(Button::new(
+                    tr("Вернуться в игру", "Return to game", "Ойынға оралу"),
+                    Back,
+                ));
             }
         }
         layout.arrange(&mut rows);
@@ -581,16 +644,23 @@ impl Games {
             Screen::World => {
                 let v = self.view().unwrap();
                 let hero = if v.points > 0 && !v.ending && v.roll.is_none() {
-                    tr("Герой +", "Hero +")
+                    tr("Герой +", "Hero +", "Кейіпкер +")
                 } else {
-                    tr("Герой", "Hero")
+                    tr("Герой", "Hero", "Кейіпкер")
                 };
-                layout.footer(&mut rows, &[shelf, (hero, Hero), (tr("Сумка", "Bag"), Bag)]);
+                layout.footer(
+                    &mut rows,
+                    &[shelf, (hero, Hero), (tr("Сумка", "Bag", "Сөмке"), Bag)],
+                );
             }
             Screen::Help => layout.footer(&mut rows, &[book]),
             Screen::Hero | Screen::Roles | Screen::Saved => layout.footer(
                 &mut rows,
-                &[back, (tr("Язык игры", "Language"), Languages), book],
+                &[
+                    back,
+                    (tr("Язык игры", "Language", "Ойын тілі"), Languages),
+                    book,
+                ],
             ),
             Screen::Languages => layout.footer(&mut rows, &[back]),
             _ => layout.footer(&mut rows, &[back, book]),

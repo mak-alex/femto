@@ -496,12 +496,15 @@ impl Book {
                             byte: p.text.len(),
                             ..start
                         };
+                        let reference = string(body, 20)?;
+                        let label = &p.text[start.byte..];
                         chapter.links.push(DocumentLink {
                             start,
                             end,
-                            label: p.text[start.byte..].to_owned(),
+                            label: label.to_owned(),
                             href: self.href(dest, block)?,
-                            noteref: string(body, 20)?.starts_with("#n_"),
+                            noteref: reference.starts_with("#n_")
+                                || super::notes::legacy_reference(reference, label),
                         });
                     }
                     _ => return Err(invalid()),

@@ -12,7 +12,7 @@ while (( $# )); do
     case "$1" in
         --library) library=${2:?--library requires a directory}; shift ;;
         --library=*) library=${1#*=} ;;
-        --language) language=(--language "${2:?--language requires en or ru}"); shift ;;
+        --language) language=(--language "${2:?--language requires en, ru or kk}"); shift ;;
         --language=*) language=(--language "${1#*=}") ;;
         --games) games=true; args+=("$1") ;;
         -*) args+=("$1") ;;

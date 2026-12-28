@@ -369,6 +369,8 @@ impl Shelf<'_> {
                 self.previous_author = Some(key);
                 let heading = if !author.is_empty() {
                     author
+                } else if ui.language == Language::Kazakh {
+                    "Авторы белгісіз"
                 } else if ui.language == Language::Russian {
                     "Без автора"
                 } else {
@@ -553,7 +555,7 @@ impl ReaderUi {
         };
         let edge = EDGE as usize;
         shelf.canvas.icon(Icon::Back, 32, header / 2, 0);
-        let compact = heading.chars().count() > 20;
+        let compact = heading.chars().count() > if refresh && w <= 480 { 10 } else { 20 };
         shelf.label(
             heading,
             (60, 0, w - 60 - buttons * edge - 6, header),
@@ -592,6 +594,7 @@ impl ReaderUi {
             if genres {
                 let (tagged, untagged) = self.genre_counts();
                 let summary = match self.language {
+                    Language::Kazakh => format!("Жанры бар {tagged}  ·  Жанры жоқ {untagged}"),
                     Language::Russian => format!("С жанром {tagged}   ·   Без жанра {untagged}"),
                     Language::English => format!("Tagged {tagged}   ·   No genre {untagged}"),
                 };
@@ -758,6 +761,7 @@ impl ReaderUi {
             let found = entries.len();
             let total = self.library.entries.len();
             let summary = match self.language {
+                Language::Kazakh => format!("Табылды {found} / {total}"),
                 Language::Russian => format!("Найдено {found} из {total}"),
                 Language::English => format!("Showing {found} of {total}"),
             };
@@ -774,17 +778,23 @@ impl ReaderUi {
             }
             shelf.canvas.fill(w - 6, top + offset, 4, thumb, 0);
         }
-        if panel == Panel::Library && pages == 2 && self.language == super::Language::Russian {
+        if panel == Panel::Library && pages == 2 && self.language != super::Language::English {
             if start == 0 {
                 shelf.label(
-                    "Управление",
+                    self.language.tr3("Управление", "Manage", "Басқару"),
                     (w - 190, y + 5, 130, h - 10),
                     18,
                     false,
                     Align::Right,
                 )?;
             } else {
-                shelf.label("Разделы", (60, y + 5, 130, h - 10), 18, false, Align::Left)?;
+                shelf.label(
+                    self.language.tr3("Разделы", "Sections", "Бөлімдер"),
+                    (60, y + 5, 130, h - 10),
+                    18,
+                    false,
+                    Align::Left,
+                )?;
             }
         }
         Ok(shelf.canvas.pixels)
@@ -1262,7 +1272,9 @@ fn progress(reader: &Reader, entry: &LibraryEntry, language: Language) -> Option
         .position
         .chapter
         .saturating_add(1);
-    let prefix = if language == Language::Russian {
+    let prefix = if language == Language::Kazakh {
+        "Тар."
+    } else if language == Language::Russian {
         "Гл."
     } else {
         "Ch."
@@ -1336,7 +1348,7 @@ impl ReaderUi {
         let entry = &self.library.entries[index];
         let meta = &entry.metadata;
         let layout = reader.state.layout;
-        let ru = self.language == Language::Russian;
+        let language = self.language;
         let mut lines = Vec::new();
         let face = rustybuzz::ttf_parser::Face::parse(
             include_bytes!("../../fonts/DejaVuSansUI-Regular.ttf"),
@@ -1355,14 +1367,14 @@ impl ReaderUi {
                 remaining = remaining[end..].trim_start();
             }
         };
-        field(if ru { "Название" } else { "Title" }, &meta.title);
+        field(language.tr3("Название", "Title", "Атауы"), &meta.title);
         field(self.language.labels().authors, &authors(entry));
         for series in &meta.tags.series {
             let mut caption = series.name.clone();
             if let Some(n) = &series.number {
                 let _ = write!(caption, " · {n}");
             }
-            field(if ru { "Серия" } else { "Series" }, &caption);
+            field(language.tr3("Серия", "Series", "Серия"), &caption);
         }
         let genres = shelves::genres(meta, self.language)
             .collect::<Vec<_>>()
@@ -1376,10 +1388,10 @@ impl ReaderUi {
             },
         );
         if let Some(position) = progress(reader, entry, self.language) {
-            field(if ru { "Прогресс" } else { "Progress" }, &position);
+            field(language.tr3("Прогресс", "Progress", "Оқылды"), &position);
         }
         let filename = entry.path.file_name().unwrap_or_default().to_string_lossy();
-        field(if ru { "Файл" } else { "File" }, &filename);
+        field(language.tr3("Файл", "File", "Файл"), &filename);
         if let Some(folder) = entry.path.parent() {
             let folder = self
                 .scan_root
@@ -1387,7 +1399,7 @@ impl ReaderUi {
                 .and_then(|(root, _)| folder.strip_prefix(root).ok())
                 .unwrap_or(folder);
             field(
-                if ru { "Папка" } else { "Folder" },
+                language.tr3("Папка", "Folder", "Қалта"),
                 &folder.to_string_lossy(),
             );
         }
@@ -1484,7 +1496,7 @@ impl ReaderUi {
     pub(super) fn submit_genres(&mut self, reader: &Reader) -> Effect {
         let editor = self.book_list.genre_editor.as_ref().unwrap();
         let meta = &self.library.entries[editor.book].metadata;
-        let ru = self.language == Language::Russian;
+        let language = self.language;
         let text = editor.text.trim();
         if text
             == shelves::genres(meta, self.language)
@@ -1500,12 +1512,13 @@ impl ReaderUi {
         for tag in text.split(',').map(str::trim).filter(|s| !s.is_empty()) {
             if !BookTags::label_valid(tag) || tag.contains(':') || !shelves::is_genre(tag) {
                 self.show_error(
-                    if ru {
-                        "Проверьте название жанра"
-                    } else {
-                        "Invalid genre name"
-                    }
-                    .into(),
+                    language
+                        .tr3(
+                            "Проверьте название жанра",
+                            "Invalid genre name",
+                            "Жанр атауын тексеріңіз",
+                        )
+                        .into(),
                 );
                 return Effect::Redraw;
             }
@@ -1515,32 +1528,22 @@ impl ReaderUi {
             }
             if tags.len() == BookTags::GENRES {
                 self.show_error(
-                    if ru {
-                        "До 16 жанров"
-                    } else {
-                        "Up to 16 genres"
-                    }
-                    .into(),
+                    language
+                        .tr3("До 16 жанров", "Up to 16 genres", "16 жанрға дейін")
+                        .into(),
                 );
                 return Effect::Redraw;
             }
             // Retain FB2 codes for untouched labels in the localized editor.
-            let original = meta
-                .tags
-                .genres
-                .iter()
-                .find(|g| ru && crate::genres::russian(g) == tag);
+            let original = meta.tags.genres.iter().find(|g| language.genre(g) == tag);
             tags.push(original.map_or_else(|| tag.to_owned(), Clone::clone));
             keys.push(key);
         }
         if tags.is_empty() && !text.is_empty() {
             self.show_error(
-                if ru {
-                    "Укажите жанр"
-                } else {
-                    "Enter a genre"
-                }
-                .into(),
+                language
+                    .tr3("Укажите жанр", "Enter a genre", "Жанрды енгізіңіз")
+                    .into(),
             );
             return Effect::Redraw;
         }
@@ -1549,7 +1552,9 @@ impl ReaderUi {
             self.library
                 .set_custom_genres(root, editor.book, (!tags.is_empty()).then_some(tags));
         if let Err(error) = update {
-            self.show_error(if ru {
+            self.show_error(if language == Language::Kazakh {
+                "Жанрлар сақталмады".into()
+            } else if language == Language::Russian {
                 error
             } else {
                 "Cannot save genres".into()
@@ -1567,17 +1572,17 @@ impl Shelf<'_> {
     fn details(&mut self, info: &BookDetails, language: Language, height: usize) -> Result<()> {
         let width = self.canvas.width;
         let bar = INFO_BAR as usize;
-        let ru = language == Language::Russian;
+
         self.canvas.icon(Icon::Back, 32, bar / 2, 0);
         self.label(
-            if ru { "О книге" } else { "Book details" },
+            language.tr3("О книге", "Book details", "Кітап туралы"),
             (60, 0, width - 230, bar),
             25,
             true,
             Align::Left,
         )?;
         self.label(
-            if ru { "Открыть" } else { "Open" },
+            language.tr3("Открыть", "Open", "Ашу"),
             (width - 152, 0, 124, bar),
             21,
             true,
@@ -1596,7 +1601,7 @@ impl Shelf<'_> {
             if info.edit_line == Some(start + i) {
                 let y = bar + 8 + INFO_LINE * i;
                 self.label(
-                    if ru { "Изменить" } else { "Edit" },
+                    language.tr3("Изменить", "Edit", "Өзгерту"),
                     (width - 174, y + 3, 118, 32),
                     18,
                     true,

@@ -1,5 +1,5 @@
 //! The simulation always runs against the author's original IDs and strings.
-//! Only display data is translated. A module may supply a second language in
+//! Only display data is translated. A module may supply two translations in
 //! record 6. Keep eight bytes per key, read the requested sentences on demand,
 //! and drop the file as soon as the current screen has been constructed.
 use crate::{
@@ -13,10 +13,11 @@ use std::{
 };
 
 mod english;
+mod kazakh;
 
 #[derive(Debug, Clone, Default)]
 pub(crate) struct Locale {
-    english: bool,
+    language: Option<&'static str>,
     translated: bool,
     dictionary: Option<Arc<Dictionary>>,
 }
@@ -106,7 +107,7 @@ impl Dictionary {
 }
 
 pub(crate) struct Translator<'a> {
-    english: bool,
+    language: Option<&'static str>,
     dictionary: Option<(&'a Dictionary, Package)>,
     buffer: Vec<u8>,
 }
@@ -141,9 +142,12 @@ impl Translator<'_> {
     }
 
     fn exact<'s>(&'s mut self, key: &str) -> Option<&'s str> {
-        let english = self.english;
-        self.authored(key)
-            .or_else(|| if english { english::phrase(key) } else { None })
+        let language = self.language;
+        self.authored(key).or_else(|| match language {
+            Some("en") => english::phrase(key),
+            Some("kk") => kazakh::phrase(key),
+            _ => None,
+        })
     }
 
     fn story(&mut self, text: &mut String) {
@@ -156,7 +160,7 @@ impl Translator<'_> {
     // combat logs interleave names, numbers and system messages. Match only
     // complete phrases on word boundaries, preserving punctuation and numbers.
     fn translate(&mut self, text: &mut String) {
-        if text.is_empty() || (!self.english && self.dictionary.is_none()) {
+        if text.is_empty() || (self.language.is_none() && self.dictionary.is_none()) {
             return;
         }
         if let Some(replacement) = self.exact(text) {
@@ -197,7 +201,7 @@ impl Translator<'_> {
                 }
                 // No partial word substitutions in untranslated authored
                 // prose. Leave the whole line in its original language.
-                if self.english && ('\u{0400}'..='\u{04ff}').contains(&first) {
+                if self.language.is_some() && ('\u{0400}'..='\u{04ff}').contains(&first) {
                     return;
                 }
             }
@@ -222,7 +226,13 @@ impl Translator<'_> {
 impl Adventure {
     /// Alternate text available in addition to the author's original.
     pub fn translation(&self) -> Option<&'static str> {
-        self.language
+        self.languages.first().copied()
+    }
+
+    /// Alternate dictionaries are indexed separately. Only the selected
+    /// dictionary is read from the card when starting or changing a game.
+    pub fn translations(&self) -> &[&'static str] {
+        &self.languages
     }
 
     /// Apply a language to this entry and future games started from it.
@@ -237,20 +247,23 @@ impl Adventure {
     }
 
     fn apply_language(&mut self, language: &str, preview: bool) -> Result<()> {
-        if !matches!(language, "ru" | "en") {
-            return Err("Неизвестный язык игры".into());
-        }
-        if self.language != Some(language)
+        let system = match language {
+            "ru" => None,
+            "en" => Some("en"),
+            "kk" => Some("kk"),
+            _ => return Err("Неизвестный язык игры".into()),
+        };
+        if !self.languages.contains(&language)
             && self.locale.dictionary.is_none()
             && !self.locale.translated
         {
-            self.locale.english = language == "en";
+            self.locale.language = system;
             return Ok(());
         }
         let mut pkg = self.open()?;
         let meta = pkg.metadata()?;
-        let dictionary = if self.language == Some(language) {
-            Some(Arc::new(pkg.dictionary(preview)?))
+        let dictionary = if self.languages.contains(&language) {
+            Some(Arc::new(pkg.dictionary(language, preview)?))
         } else {
             None
         };
@@ -258,7 +271,7 @@ impl Adventure {
         self.locale = Locale {
             translated: dictionary.is_some(),
             dictionary,
-            english: language == "en",
+            language: system,
         };
         let mut tr = self.translator();
         let (mut title, mut blurb, mut author) = (meta.title, meta.blurb, meta.author);
@@ -281,7 +294,7 @@ impl Adventure {
 
     pub(crate) fn translator(&self) -> Translator<'_> {
         Translator {
-            english: self.locale.english,
+            language: self.locale.language,
             dictionary: self
                 .locale
                 .dictionary
@@ -292,7 +305,7 @@ impl Adventure {
     }
 
     pub(crate) fn translate_view(&self, view: &mut View) {
-        if !self.locale.english && self.locale.dictionary.is_none() {
+        if self.locale.language.is_none() && self.locale.dictionary.is_none() {
             return;
         }
         let mut tr = self.translator();
@@ -389,12 +402,13 @@ impl Adventure {
         match &bytes {
             b"ru" => Some("ru"),
             b"en" => Some("en"),
+            b"kk" => Some("kk"),
             _ => None,
         }
     }
 
     pub fn prefer_language(&self, code: Option<&str>) -> Result<()> {
-        if !package::id(&self.id) || !matches!(code, None | Some("ru" | "en")) {
+        if !package::id(&self.id) || !matches!(code, None | Some("ru" | "en" | "kk")) {
             return Err("Невозможно сохранить язык игры".into());
         }
         #[cfg(not(target_os = "espidf"))]

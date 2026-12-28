@@ -12,6 +12,9 @@ use crate::{
 };
 use unicode_segmentation::UnicodeSegmentation;
 
+mod footnote;
+pub(crate) use footnote::{draw_link_underlines, note_hit};
+
 #[derive(Clone, Copy, Debug)]
 pub enum Action {
     Next,
@@ -43,7 +46,7 @@ pub enum Effect {
 pub struct Reader {
     pub document: Document,
     pub state: ReaderState,
-    fonts: Fonts,
+    pub(crate) fonts: Fonts,
     pagination: PageCache,
     position: Locator,
     history: Vec<Locator>,
@@ -1316,61 +1319,6 @@ impl Reader {
         Ok(words)
     }
 
-    /// Returns the page-link index under a logical display coordinate.
-    pub fn link_at(&self, x: u32, y: u32) -> Option<usize> {
-        if x >= self.state.layout.width || y >= self.state.layout.height {
-            return None;
-        }
-        let (x, y) = (x as f32, y as f32);
-        let links = self.page_links();
-        if links.is_empty() {
-            return None;
-        }
-        for image in &self.page().images {
-            if x >= image.x as f32
-                && x < image.x as f32 + image.size.width as f32
-                && y >= image.y as f32
-                && y < image.y as f32 + image.size.height as f32
-                && let Some(index) = links
-                    .iter()
-                    .position(|link| link.start <= image.location && link.end > image.location)
-            {
-                return Some(index);
-            }
-        }
-        for line in &self.page().lines {
-            if y < line.baseline - line.ascent || y >= line.baseline + line.descent {
-                continue;
-            }
-            for glyph in &line.glyphs {
-                if glyph.advance <= 0.0 || x < glyph.x || x >= glyph.x + glyph.advance {
-                    continue;
-                }
-                let start = Locator {
-                    byte: glyph.cluster,
-                    ..line.start
-                };
-                let end = Locator {
-                    byte: line
-                        .glyphs
-                        .iter()
-                        .map(|g| g.cluster)
-                        .filter(|byte| *byte > glyph.cluster)
-                        .min()
-                        .unwrap_or(line.end.byte),
-                    ..line.start
-                };
-                if let Some(index) = links
-                    .iter()
-                    .position(|link| link.start < end && link.end > start)
-                {
-                    return Some(index);
-                }
-            }
-        }
-        None
-    }
-
     fn link_target(&mut self, index: usize) -> Result<Locator> {
         let href = self
             .page_links()
@@ -1605,7 +1553,12 @@ impl Reader {
                 self.pagination.warnings.push(warning);
             }
         }
-        self.draw_link_underlines(&mut rendered.pixels);
+        draw_link_underlines(
+            self.page(),
+            &self.links,
+            self.state.layout,
+            &mut rendered.pixels,
+        );
         let mut ranges: Vec<_> = pending.into_iter().cloned().collect();
         let mut omitted = false;
         let chapter = self.pagination.chapter();
@@ -1693,50 +1646,6 @@ impl Reader {
         for (index, pixel) in pixels.iter_mut().enumerate() {
             if coverage[index / 8] & (1 << (index % 8)) != 0 {
                 *pixel = 255 - *pixel;
-            }
-        }
-    }
-
-    fn draw_link_underlines(&self, pixels: &mut [u8]) {
-        let links = self.page_links();
-        if links.is_empty() {
-            return;
-        }
-        let config = self.state.layout;
-        for line in &self.page().lines {
-            let mut clusters: Vec<_> = line.glyphs.iter().map(|glyph| glyph.cluster).collect();
-            clusters.push(line.end.byte);
-            clusters.sort_unstable();
-            clusters.dedup();
-            for glyph in &line.glyphs {
-                if glyph.advance <= 0.0 {
-                    continue;
-                }
-                let start = Locator {
-                    byte: glyph.cluster,
-                    ..line.start
-                };
-                let next = clusters.partition_point(|byte| *byte <= glyph.cluster);
-                let end = Locator {
-                    byte: clusters.get(next).copied().unwrap_or(line.end.byte),
-                    ..line.start
-                };
-                if !links
-                    .iter()
-                    .any(|link| link.start < end && link.end > start)
-                {
-                    continue;
-                }
-                let left = glyph.x.floor().max(0.0) as u32;
-                let right = (glyph.x + glyph.advance).ceil().max(0.0) as u32;
-                let top = (glyph.y + glyph.size * 0.12).round().max(0.0) as u32;
-                let thickness = (glyph.size / 18.0).round().max(1.0) as u32;
-                for y in top..top.saturating_add(thickness).min(config.height) {
-                    let row = y as usize * config.width as usize;
-                    let start = row + left.min(config.width) as usize;
-                    let end = row + right.min(config.width) as usize;
-                    pixels[start..end].fill(0);
-                }
             }
         }
     }

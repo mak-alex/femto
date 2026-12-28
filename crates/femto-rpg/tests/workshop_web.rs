@@ -204,3 +204,26 @@ fn only_valid_bounded_requests_can_publish() {
     );
     assert!(scan(root).unwrap().is_empty());
 }
+
+#[test]
+fn kazakh_original_and_two_translations_round_trip() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let mut draft = call(root, "new", json!({"language":"kk"}));
+    assert_eq!(draft["book"]["source_language"], "kk");
+    let original = draft["book"]["title"].as_str().unwrap().to_owned();
+    assert_eq!(original, "Түнгі өткел");
+    draft["book"]["translations"] = json!({"ru":{original.clone():"Ночная переправа"},"en":{original.clone():"Night crossing"}});
+    call(root, "publish", json!({"book":draft["book"]}));
+    let key = call(root, "list", json!({}))["games"][0]["sourceKey"].clone();
+    let project = call(root, "open", json!({"sourceKey":key}));
+    assert_eq!(
+        project["book"]["translations"]["ru"][&original],
+        "Ночная переправа"
+    );
+    assert_eq!(
+        project["book"]["translations"]["en"][&original],
+        "Night crossing"
+    );
+    assert_eq!(project["book"]["source_language"], "kk");
+}

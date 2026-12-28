@@ -55,6 +55,16 @@ struct Rest {
     missing: usize,
 }
 
+/// Use the innermost complete note for both the quick view and full preview.
+pub(crate) fn note_range(chapter: &Chapter, target: Locator) -> Option<std::ops::Range<Locator>> {
+    chapter
+        .notes
+        .iter()
+        .filter(|range| range.contains(&target))
+        .max_by_key(|range| (range.start, std::cmp::Reverse(range.end)))
+        .cloned()
+}
+
 fn missing_glyphs(page: &Page) -> usize {
     page.lines
         .iter()
@@ -360,14 +370,7 @@ impl PageIndexer {
         config: LayoutConfig,
         target: Locator,
     ) -> Result<Self> {
-        // Nested note bodies select the innermost complete containing range.
-        let range = chapter
-            .notes
-            .iter()
-            .filter(|range| range.contains(&target))
-            .max_by_key(|range| (range.start, std::cmp::Reverse(range.end)))
-            .cloned();
-        let Some(range) = range else {
+        let Some(range) = note_range(&chapter, target) else {
             return Self::from_shared(chapter, config, target);
         };
         let mut job = Self::from_shared(chapter, config, target)?;

@@ -13,7 +13,7 @@ const ROWS: usize = 6;
 
 /// Lines retain the source text without generated hyphens. A gap in their
 /// byte offsets represents whitespace trimmed during line breaking.
-fn preview_text(lines: &[Line], language: &str, ru: bool) -> (String, &'static str) {
+fn preview_text(lines: &[Line], language: &str, ui_language: Language) -> (String, &'static str) {
     const LIMIT: usize = 320;
     let mut text = String::with_capacity(LIMIT);
     let mut end = None;
@@ -37,7 +37,12 @@ fn preview_text(lines: &[Line], language: &str, ru: bool) -> (String, &'static s
         end = Some((line.start.block, line.start.byte + line.text.len()));
     }
     if text.is_empty() {
-        return if ru {
+        return if ui_language == Language::Kazakh {
+            (
+                "Өзен үстіне тұман түсті. Көпірдегі шамдар әлі жанып тұр.".into(),
+                "kk",
+            )
+        } else if ui_language == Language::Russian {
             (
                 "Над рекой плыл туман. На мосту ещё горели фонари.".into(),
                 "ru",
@@ -58,10 +63,12 @@ fn preview_text(lines: &[Line], language: &str, ru: bool) -> (String, &'static s
     }
     // Keep the book's hyphenation language in the menu cell cache key.
     let primary = language.split(['-', '_']).next().unwrap_or_default();
-    let lang = ["ru", "rus", "en", "de", "fr", "es", "it", "nl", "pt"]
-        .into_iter()
-        .find(|code| primary.eq_ignore_ascii_case(code))
-        .unwrap_or("und");
+    let lang = [
+        "ru", "rus", "kk", "kaz", "en", "de", "fr", "es", "it", "nl", "pt",
+    ]
+    .into_iter()
+    .find(|code| primary.eq_ignore_ascii_case(code))
+    .unwrap_or("und");
     (text, lang)
 }
 
@@ -202,15 +209,18 @@ impl ReaderUi {
             false,
         )?;
         out.label(
-            if ru { "Готово" } else { "Done" },
+            self.language.labels().done,
             (w - 116, 0, 116, head),
             19,
             true,
             true,
         )?;
         out.canvas.rule(head);
-        let (text, lang) =
-            preview_text(&reader.page().lines, &reader.document.metadata.language, ru);
+        let (text, lang) = preview_text(
+            &reader.page().lines,
+            &reader.document.metadata.language,
+            self.language,
+        );
         let mut sample = BookTypography::current(&reader.state);
         sample.margin = sample.margin.min(64);
         let preview = reader.render_styled_cell(
@@ -304,7 +314,9 @@ impl ReaderUi {
                     out.canvas.chevron(w - 28, y + 40, true, 0);
                 }
             } else {
-                let names = if ru {
+                let names = if self.language == Language::Kazakh {
+                    ["Негізгі", "Қосымша"]
+                } else if ru {
                     ["Основные", "Дополнительно"]
                 } else {
                     ["Basic", "Advanced"]
@@ -349,11 +361,11 @@ mod tests {
         let text = "— Смотри-ка, «достопримечательность»! А вот и снег…";
         let reader = book(text);
         assert!(reader.page().lines.len() > 1);
-        let (shown, lang) = preview_text(&reader.page().lines, "ru-RU", false);
+        let (shown, lang) = preview_text(&reader.page().lines, "ru-RU", Language::English);
         assert_eq!(lang, "ru");
         assert_eq!(shown, text);
         let reader = book(&"я́".repeat(256));
-        let (shown, _) = preview_text(&reader.page().lines, "ru", true);
+        let (shown, _) = preview_text(&reader.page().lines, "ru", Language::Russian);
         assert_eq!(shown, "я́".repeat(80));
     }
 
@@ -370,13 +382,21 @@ mod tests {
         let lines = &reader.page().lines;
         assert!(lines[0].text.starts_with("зился полдень."));
         assert!(lines[0].hyphenated && lines[0].text.ends_with("досто"));
-        assert_eq!(preview_text(lines, "ru", true).0, sentence);
+        assert_eq!(preview_text(lines, "ru", Language::Russian).0, sentence);
     }
 
     #[test]
     fn image_pages_use_the_interface_language() {
-        assert!(preview_text(&[], "en", true).0.starts_with("Над рекой"));
-        assert!(preview_text(&[], "ru", false).0.starts_with("A mist"));
+        assert!(
+            preview_text(&[], "en", Language::Russian)
+                .0
+                .starts_with("Над рекой")
+        );
+        assert!(
+            preview_text(&[], "ru", Language::English)
+                .0
+                .starts_with("A mist")
+        );
     }
 
     #[test]

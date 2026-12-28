@@ -5,6 +5,7 @@ pub use acquisition::BookFormat;
 pub mod auth;
 pub mod browser;
 pub mod deadline;
+pub mod foliowake;
 pub mod http;
 mod json;
 mod memory;
@@ -139,7 +140,7 @@ fn string(value: &Value, key: &'static str) -> Result<String> {
 fn optional_string(value: Option<&Value>, key: &'static str) -> Result<Option<String>> {
     value.map(|v| string(v, key)).transpose()
 }
-fn text(value: &Value) -> Result<String> {
+fn text(value: &Value, language: http::Language) -> Result<String> {
     if value.is_string() {
         return string(value, "title");
     }
@@ -147,9 +148,24 @@ fn text(value: &Value) -> Result<String> {
     if map.is_empty() || map.len() > 32 || map.values().any(|v| !v.is_string()) {
         return Err(Error::Field("localized title"));
     }
+    let code = language.code();
+    let matching = map
+        .get(code)
+        .or_else(|| {
+            map.iter()
+                .find(|(key, _)| key.eq_ignore_ascii_case(code))
+                .map(|(_, v)| v)
+        })
+        .or_else(|| {
+            map.iter()
+                .find(|(key, _)| {
+                    key.split_once('-')
+                        .is_some_and(|(prefix, _)| prefix.eq_ignore_ascii_case(code))
+                })
+                .map(|(_, v)| v)
+        });
     string(
-        map.get("ru")
-            .or_else(|| map.get("ru-RU"))
+        matching
             .or_else(|| map.get("und"))
             .or_else(|| map.get("en"))
             .or_else(|| map.values().next())
@@ -157,16 +173,18 @@ fn text(value: &Value) -> Result<String> {
         "title",
     )
 }
-fn title(object: &Value) -> Result<String> {
+fn title(object: &Value, language: http::Language) -> Result<String> {
     text(
         object
             .get("metadata")
             .and_then(|v| v.get("title"))
             .ok_or(Error::Field("metadata.title"))?,
+        language,
     )
 }
 
 struct Parser {
+    language: http::Language,
     base: Url,
     links: LinkBudget,
     publications: usize,
@@ -200,7 +218,10 @@ impl Parser {
                     }
                     _ => return Err(Error::Field("rel")),
                 };
-                let title = v.get("title").map(text).transpose()?;
+                let title = v
+                    .get("title")
+                    .map(|value| text(value, self.language))
+                    .transpose()?;
                 if titled && title.is_none() {
                     return Err(Error::Field("navigation.title"));
                 }
@@ -248,12 +269,12 @@ impl Parser {
                         if a.is_string() {
                             string(a, "author")
                         } else {
-                            text(&a["name"])
+                            text(&a["name"], self.language)
                         }
                     })
                     .collect::<Result<_>>()?;
                 Ok(Publication {
-                    title: title(v)?,
+                    title: title(v, self.language)?,
                     identifier: optional_string(metadata.get("identifier"), "identifier")?,
                     authors,
                     links: self.links(v, "links", false)?,
@@ -266,6 +287,11 @@ impl Parser {
 
 impl Catalog {
     pub fn parse(bytes: &[u8], source: &str) -> Result<Self> {
+        // Preserve the preference of callers without an attached reader UI.
+        Self::parse_for(bytes, source, http::Language::Russian)
+    }
+
+    pub(crate) fn parse_for(bytes: &[u8], source: &str, language: http::Language) -> Result<Self> {
         if bytes.len() > MAX_FEED_BYTES {
             return Err(Error::Limit("feed bytes"));
         }
@@ -277,6 +303,7 @@ impl Catalog {
         }
         let value = json::parse(bytes)?;
         let mut parser = Parser {
+            language,
             base,
             links: LinkBudget::default(),
             publications: 0,
@@ -326,7 +353,7 @@ impl Catalog {
                     return Err(Error::Field("group collection"));
                 }
                 Ok(Group {
-                    title: title(v)?,
+                    title: title(v, language)?,
                     links: parser.links(v, "links", false)?,
                     navigation: parser.links(v, "navigation", true)?,
                     publications: parser.publications(v)?,
@@ -337,14 +364,14 @@ impl Catalog {
             .iter()
             .map(|v| {
                 Ok(Facet {
-                    title: title(v)?,
+                    title: title(v, language)?,
                     links: parser.links(v, "links", false)?,
                 })
             })
             .collect::<Result<_>>()?;
         Ok(Self {
             source: source.into(),
-            title: title(&value)?,
+            title: title(&value, language)?,
             links,
             navigation,
             publications,

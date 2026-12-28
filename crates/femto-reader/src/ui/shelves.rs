@@ -23,9 +23,13 @@ impl Tab {
     pub(super) fn label(self, language: Language) -> &'static str {
         match (self, language) {
             (Self::Recent, Language::Russian) => "Недавние",
+            (Self::Recent, Language::Kazakh) => "Соңғылар",
             (Self::Title, Language::Russian) => "Название",
+            (Self::Title, Language::Kazakh) => "Атауы",
             (Self::Author, Language::Russian) => "Автор",
+            (Self::Author, Language::Kazakh) => "Автор",
             (Self::Volume, Language::Russian) => "Том",
+            (Self::Volume, Language::Kazakh) => "Том",
             (Self::Recent, Language::English) => "Recent",
             (Self::Title, Language::English) => "Title",
             (Self::Author, Language::English) => "Author",
@@ -125,6 +129,7 @@ impl BookList {
                 match language {
                     Language::English => "All series",
                     Language::Russian => "Все серии",
+                    Language::Kazakh => "Барлық серия",
                 },
             ),
             Kind::Genres => (
@@ -132,6 +137,7 @@ impl BookList {
                 match language {
                     Language::English => "All genres",
                     Language::Russian => "Все жанры",
+                    Language::Kazakh => "Барлық жанр",
                 },
             ),
             Kind::Authors => unreachable!("authors use a sort tab"),
@@ -353,7 +359,9 @@ impl Kind {
     pub(super) fn filter_title(self, language: Language) -> &'static str {
         match (self, language) {
             (Self::Series, Language::Russian) => "Серия",
+            (Self::Series, Language::Kazakh) => "Серия",
             (Self::Genres, Language::Russian) => "Жанр",
+            (Self::Genres, Language::Kazakh) => "Жанр",
             (Self::Genres, Language::English) => "Genre",
             _ => self.title(language),
         }
@@ -520,6 +528,7 @@ fn sort_volumes<T>(
 pub(super) fn missing_genre(language: Language) -> &'static str {
     match language {
         Language::Russian => "Без жанра",
+        Language::Kazakh => "Жанры жоқ",
         Language::English => "No genre",
     }
 }
@@ -528,6 +537,11 @@ pub(super) fn is_genre(tag: &str) -> bool {
     !tag.is_empty()
         && !tag.eq_ignore_ascii_case("unrecognised")
         && !tag.eq_ignore_ascii_case(missing_genre(Language::English))
+        && !(tag.len() == missing_genre(Language::Kazakh).len()
+            && tag
+                .chars()
+                .flat_map(char::to_lowercase)
+                .eq("жанры жоқ".chars()))
         && !(tag.len() == missing_genre(Language::Russian).len()
             && tag
                 .chars()
@@ -541,10 +555,7 @@ pub(super) fn genres(meta: &LibraryMetadata, language: Language) -> impl Iterato
         .iter()
         .map(|tag| tag.trim())
         .filter(|tag| is_genre(tag))
-        .map(move |tag| match language {
-            Language::Russian => crate::genres::russian(tag),
-            Language::English => tag,
-        })
+        .map(move |tag| language.genre(tag))
 }
 
 impl BookList {

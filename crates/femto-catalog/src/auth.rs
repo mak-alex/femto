@@ -1,4 +1,4 @@
-//! Explicit Basic credentials scoped to one URL origin.
+//! Explicit catalog credentials scoped to one URL origin.
 use base64::{Engine, engine::general_purpose::STANDARD};
 use url::{Origin, Url};
 use zeroize::Zeroizing;
@@ -9,6 +9,29 @@ pub struct BasicAuth {
     header: Zeroizing<String>,
 }
 impl BasicAuth {
+    /// A Foliowake profile token is accepted only on HTTPS. No HTTP opt-in,
+    /// URL parameters or Basic fallback apply to this credential.
+    pub fn foliowake(source: &str, token: &str) -> Result<Self, crate::Error> {
+        let url = crate::foliowake::parse_url(source)?;
+        if url.scheme() != "https"
+            || token.is_empty()
+            || token.len() > 512
+            || !token
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b"-._~+/=".contains(&b))
+        {
+            return Err(crate::Error::Field("Foliowake HTTPS token"));
+        }
+        Ok(Self {
+            origin: url.origin(),
+            header: Zeroizing::new(format!("Bearer {token}")),
+        })
+    }
+
+    pub(crate) fn is_foliowake(&self) -> bool {
+        self.header.starts_with("Bearer ")
+    }
+
     /// Device configuration permits plaintext HTTP only through an explicit field.
     /// Errors never contain credential values or serde's input excerpts.
     pub fn from_json(source: &str, bytes: &[u8]) -> Result<Self, crate::Error> {

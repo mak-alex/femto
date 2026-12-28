@@ -1,7 +1,7 @@
 # Menu faces
 
 DejaVuSansUI-Regular.ttf and DejaVuSansUI-Bold.ttf are subsets of DejaVu
-Sans 2.37 for the English and Russian controls. They keep the original
+Sans 2.37 for the English, Russian and Kazakh controls. They keep the original
 outlines and hinting. Include the [DejaVu copyright and license
 notices](../../../tests/fixtures/DejaVu-LICENSE.txt) with distributions.
 Bitstream Vera glyphs are copyright © 2003 Bitstream, Inc. DejaVu
@@ -21,3 +21,9 @@ The source files have the following SHA-256 checksums.
 Menu labels that need other characters use the reading font and its
 configured fallback faces. Switching the reading font does not change
 menu text covered by these two subsets.
+
+Both weights include all 42 letters of the Kazakh Cyrillic alphabet.
+On Picco, a reading family without full Cyrillic coverage can also use
+the regular UI subset as its last fallback. Card fonts take priority.
+If the card supplies all eight fallback slots, they stay in place.
+The default DejaVu Serif reading face already covers these letters.

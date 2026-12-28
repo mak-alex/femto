@@ -19,12 +19,12 @@ impl<'a> Connection<'a> {
     }
     pub(super) fn status(self, lang: Language) -> &'static str {
         match self {
-            Self::Off => lang.tr("Выключен", "Off"),
-            Self::Idle => lang.tr("В режиме ожидания", "Asleep"),
-            Self::Disconnected => lang.tr("Нет подключения", "Disconnected"),
-            Self::Connecting(_) => lang.tr("Подключение…", "Connecting…"),
-            Self::Retrying(_) => lang.tr("Повторное подключение…", "Retrying…"),
-            Self::Online(_) => lang.tr("Подключено", "Connected"),
+            Self::Off => lang.tr3("Выключен", "Off", "Өшірулі"),
+            Self::Idle => lang.tr3("В режиме ожидания", "Asleep", "Ұйқыда"),
+            Self::Disconnected => lang.tr3("Нет подключения", "Disconnected", "Ажыратылған"),
+            Self::Connecting(_) => lang.tr3("Подключение…", "Connecting…", "Қосылуда…"),
+            Self::Retrying(_) => lang.tr3("Повторное подключение…", "Retrying…", "Қайта қосылуда…"),
+            Self::Online(_) => lang.tr3("Подключено", "Connected", "Қосылды"),
         }
     }
 }
@@ -63,21 +63,21 @@ impl Network<'_> {
         let mut note = if state.target() == Some(self.ssid) {
             state.status(lang)
         } else if self.saved {
-            lang.tr("Сохранена", "Saved")
+            lang.tr3("Сохранена", "Saved", "Сақталды")
         } else if self.secured {
-            lang.tr("Нужен пароль", "Password required")
+            lang.tr3("Нужен пароль", "Password required", "Құпиясөз қажет")
         } else {
-            lang.tr("Открытая сеть", "Open network")
+            lang.tr3("Открытая сеть", "Open network", "Ашық желі")
         }
         .to_string();
         if let Some(signal) = self.signal {
             note.push_str(" · ");
             note.push_str(if signal >= -60 {
-                lang.tr("Сильный сигнал", "Strong signal")
+                lang.tr3("Сильный сигнал", "Strong signal", "Сигнал күшті")
             } else if signal >= -75 {
-                lang.tr("Средний сигнал", "Fair signal")
+                lang.tr3("Средний сигнал", "Fair signal", "Сигнал орташа")
             } else {
-                lang.tr("Слабый сигнал", "Weak signal")
+                lang.tr3("Слабый сигнал", "Weak signal", "Сигнал әлсіз")
             });
         }
         note
@@ -89,14 +89,19 @@ pub(super) fn check_password(text: &str, lang: Language) -> Result<(), String> {
     // let an empty submission in the password dialog select that mode.
     if !(8..=63).contains(&text.chars().count()) {
         return Err(lang
-            .tr("Пароль от 8 до 63 знаков", "Enter 8 to 63 characters")
+            .tr3(
+                "Пароль от 8 до 63 знаков",
+                "Enter 8 to 63 characters",
+                "8–63 таңба енгізіңіз",
+            )
             .into());
     }
     if !text.bytes().all(|b| (0x20..=0x7e).contains(&b)) {
         return Err(lang
-            .tr(
+            .tr3(
                 "Только латиница, цифры и знаки",
                 "Use printable ASCII characters",
+                "Басылатын ASCII таңбаларын қолданыңыз",
             )
             .into());
     }

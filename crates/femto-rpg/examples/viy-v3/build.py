@@ -175,7 +175,7 @@ def campaign():
         dict(id="flying", title="Летучий гроб", text="Удержи гроб на второй страже. Можно найти гвозди, пустить в ход мак или подставить плечо.",start="deposition",done="second"),
         dict(id="night_three",title="Суд у гроба",text="Сопоставь листок с показаниями. На третьей страже тебя спросят, кто вписал панночку в чёрную книгу.",start="second",done="finished"),
     ]
-    book["translations"] = {"en": json.loads((HERE / "en.json").read_text(encoding="utf8"))}
+    book["translations"] = {lang: json.loads((HERE / f"{lang}.json").read_text(encoding="utf8")) for lang in ("en","kk")}
     return book
 
 

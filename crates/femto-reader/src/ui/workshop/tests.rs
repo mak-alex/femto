@@ -19,7 +19,8 @@ fn setup(ru: bool, with_viy: bool) -> (tempfile::TempDir, Reader, ReaderUi) {
     } else {
         Language::English
     });
-    ui.choose(&mut r, local(ru, "Игры", "Games")).unwrap();
+    ui.choose(&mut r, if ru { "Игры" } else { "Games" })
+        .unwrap();
     (card, r, ui)
 }
 
@@ -101,11 +102,25 @@ fn edit_viy_source_and_translation_with_real_keyboard_then_test_language() {
     ui.edge_back(&mut r).unwrap();
     assert!(ui.panel == Some(Panel::Workshop));
     ui.choose(&mut r, "На полку").unwrap();
+    // The renamed source also had a Kazakh translation. The first
+    // publication request opens this pending review automatically.
+    assert_eq!(
+        ui.workshop.as_ref().unwrap().text_language(true),
+        Language::Kazakh
+    );
+    ui.choose(&mut r, "Принять").unwrap();
+    ui.back(&mut r).unwrap();
+    ui.choose(&mut r, "На полку").unwrap();
     assert!(ui.game_menu(&r)[ui.selected].0.ends_with("Копия 1"));
     frame(&ui, &mut r);
     let mut all = femto_rpg::scan(card.path()).unwrap();
     assert_eq!(all.len(), 2);
     let copy = all.iter_mut().find(|a| a.id.starts_with("draft_")).unwrap();
+    copy.set_language("kk").unwrap();
+    assert_eq!(
+        copy.start(0, 4).unwrap().view.mud.unwrap().room,
+        "Жүзбасының ауласы"
+    );
     copy.set_language("en").unwrap();
     assert_eq!(
         copy.start(0, 4).unwrap().view.mud.unwrap().room,
@@ -189,10 +204,10 @@ fn translations_guide_review_missing_and_clear() {
         ui.workshop
             .as_ref()
             .unwrap()
-            .progress(true)
+            .progress(Language::Russian)
             .contains("863/863"),
         "{}",
-        ui.workshop.as_ref().unwrap().progress(true)
+        ui.workshop.as_ref().unwrap().progress(Language::Russian)
     );
     ui.choose(&mut r, "Переводы").unwrap();
     capture(&ui, &mut r, "pair");
@@ -207,7 +222,7 @@ fn translations_guide_review_missing_and_clear() {
         ui.workshop
             .as_ref()
             .unwrap()
-            .progress(true)
+            .progress(Language::Russian)
             .contains("863/863")
     );
     ui.choose(&mut r, "Перевод").unwrap();
@@ -216,14 +231,14 @@ fn translations_guide_review_missing_and_clear() {
         ui.workshop
             .as_ref()
             .unwrap()
-            .progress(true)
+            .progress(Language::Russian)
             .contains("862/863")
     );
     capture(&ui, &mut r, "missing");
     ui.choose(&mut r, "Следующая").unwrap();
     ui.choose(&mut r, "Пропуски").unwrap();
     assert_eq!(
-        ui.workshop.as_ref().unwrap().rows(true, false)[0].hint,
+        ui.workshop.as_ref().unwrap().rows(Language::Russian, false)[0].hint,
         "Панночка"
     );
     ui.choose(&mut r, "Перевод").unwrap();
@@ -301,7 +316,7 @@ fn tap_and_edit_inside_a_shared_translation_keeps_both_sources() {
     ui.type_char('б');
     ui.submit_edit(&mut r);
     let s = ui.workshop.as_ref().unwrap();
-    assert_eq!(s.rows(false, false)[1].hint, "берег");
+    assert_eq!(s.rows(Language::English, false)[1].hint, "берег");
     assert_eq!(s.draft.as_ref().unwrap().data["name"], "Riverbank");
     ui.choose(&mut r, "Original").unwrap();
     replace(&mut ui, &mut r, "Riverbank 2");
@@ -342,14 +357,14 @@ fn unusual_paths_empty_optional_text_and_added_locations_refresh_the_catalog() {
     replace(&mut ui, &mut r, "A long road.");
     ui.choose(&mut r, "Text").unwrap();
     assert_eq!(
-        ui.workshop.as_ref().unwrap().rows(false, false)[0].hint,
+        ui.workshop.as_ref().unwrap().rows(Language::English, false)[0].hint,
         "A long road."
     );
     ui.back(&mut r).unwrap();
     ui.choose(&mut r, "Add location").unwrap();
     ui.choose(&mut r, "Title").unwrap();
     assert_eq!(
-        ui.workshop.as_ref().unwrap().rows(false, false)[0].hint,
+        ui.workshop.as_ref().unwrap().rows(Language::English, false)[0].hint,
         "New place"
     );
 }
@@ -358,7 +373,7 @@ fn unusual_paths_empty_optional_text_and_added_locations_refresh_the_catalog() {
 fn identical_titles_and_revisions_use_the_same_copy_numbers_on_both_screens() {
     for ru in [true, false] {
         let (card, mut r, mut ui) = setup(ru, false);
-        let t = |a, b| local(ru, a, b);
+        let t = |a, b| if ru { a } else { b };
         let root = card.path();
         Draft::new(ru).stage(root).unwrap().publish().unwrap();
         let original = femto_rpg::scan(root).unwrap().remove(0);
@@ -404,7 +419,14 @@ fn identical_titles_and_revisions_use_the_same_copy_numbers_on_both_screens() {
                 ui.workshop
                     .as_ref()
                     .unwrap()
-                    .rows(ru, false)
+                    .rows(
+                        if ru {
+                            Language::Russian
+                        } else {
+                            Language::English
+                        },
+                        false
+                    )
                     .iter()
                     .any(|row| row.label == title && row.hint == badge)
             );
@@ -416,4 +438,51 @@ fn identical_titles_and_revisions_use_the_same_copy_numbers_on_both_screens() {
             ui.back(&mut r).unwrap();
         }
     }
+}
+
+#[test]
+fn kazakh_workshop_keeps_reviews_separate_after_a_source_edit() {
+    let (_card, mut r, mut ui) = setup(true, true);
+    ui.home(&mut r).unwrap();
+    ui.set_language(Language::Kazakh);
+    for label in ["Ойындар", "Шеберхана", "Вий"] {
+        ui.choose(&mut r, label).unwrap();
+        frame(&ui, &mut r);
+    }
+    let studio = ui.workshop.as_mut().unwrap();
+    assert_eq!(studio.text_language(false), Language::Russian);
+    assert_eq!(studio.text_language(true), Language::Kazakh);
+    let path = "/world/rooms/0/title";
+    let source = studio
+        .draft
+        .as_ref()
+        .unwrap()
+        .data
+        .pointer(path)
+        .unwrap()
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let revised = "Перед грозой";
+    studio.catalog.revise(
+        studio.draft.as_ref().unwrap(),
+        path,
+        revised,
+        Language::Kazakh,
+        &mut studio.notice,
+    );
+    studio.set(path, json!(revised));
+    studio.catalog.refresh(studio.draft.as_ref().unwrap());
+    let kk = studio.catalog.review[revised].clone();
+    assert_eq!(kk, studio.draft.as_ref().unwrap().words[&source]);
+    ui.choose(&mut r, "Аударма тілі").unwrap();
+    let studio = ui.workshop.as_ref().unwrap();
+    assert_eq!(studio.text_language(true), Language::English);
+    assert_eq!(
+        studio.catalog.review[revised],
+        studio.draft.as_ref().unwrap().words[&source]
+    );
+    assert_ne!(studio.catalog.review[revised], kk);
+    ui.choose(&mut r, "Аударма тілі").unwrap();
+    assert_eq!(ui.workshop.as_ref().unwrap().catalog.review[revised], kk);
 }

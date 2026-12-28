@@ -61,7 +61,7 @@ impl Write for Connection {
 }
 /// Connects a stream that enforces the limit; coordinator callers must supply HTTPS.
 pub fn connect(url: &Url, limit: Limit, cancelled: Arc<AtomicBool>) -> io::Result<Connection> {
-    connect_inner(url, limit, cancelled, None)
+    connect_inner(url, limit, cancelled, None, None)
 }
 /// Connects an explicit relay address while verifying the supplied certificate name.
 pub fn connect_tls_at(
@@ -77,13 +77,37 @@ pub fn connect_tls_at(
             "invalid TLS endpoint",
         ));
     }
-    connect_inner(url, limit, cancelled, Some((address, name)))
+    connect_inner(url, limit, cancelled, Some((address, name)), None)
+}
+/// Use a paired server's CA for this socket only. Keep name, time and
+/// certificate verification enabled and exclude the public CA bundle.
+pub fn connect_paired(
+    url: &Url,
+    address: std::net::SocketAddr,
+    name: &str,
+    ca: &[u8],
+    limit: Limit,
+    cancelled: Arc<AtomicBool>,
+) -> io::Result<Connection> {
+    if url.scheme() != "https"
+        || url.port_or_known_default() != Some(address.port())
+        || url
+            .host_str()
+            .and_then(|s| s.parse::<std::net::IpAddr>().ok())
+            != Some(address.ip())
+        || ca.is_empty()
+        || ca.len() > 4096
+    {
+        return Err(io::ErrorKind::InvalidInput.into());
+    }
+    connect_inner(url, limit, cancelled, Some((address, name)), Some(ca))
 }
 fn connect_inner(
     url: &Url,
     limit: Limit,
     cancelled: Arc<AtomicBool>,
     peer: Option<(std::net::SocketAddr, &str)>,
+    ca: Option<&[u8]>,
 ) -> io::Result<Connection> {
     let budget = Budget::new(limit, cancelled);
     budget.check()?;
@@ -147,7 +171,7 @@ fn connect_inner(
     };
     if url.scheme() == "https" {
         let tls = EspTls::adopt(Adopted(Some(stream))).map_err(tls_error)?;
-        let config = sys::esp_tls_cfg {
+        let mut config = sys::esp_tls_cfg {
             // The socket is already connected and nonblocking. Skip ESP-TLS's
             // internal connect/select state, as EspAsyncTls::negotiate does.
             non_block: false,
@@ -159,6 +183,15 @@ fn connect_inner(
                 .map_or(std::ptr::null(), |name| name.as_ptr()),
             ..Default::default()
         };
+        if let Some(der) = ca {
+            config.crt_bundle_attach = None;
+            config.__bindgen_anon_1.cacert_buf = der.as_ptr();
+            config.__bindgen_anon_2.cacert_bytes = der.len() as u32;
+        }
+        let tls_host = match (ca, peer) {
+            (Some(_), Some((_, name))) => name,
+            _ => host,
+        };
         let secured = Instant::now();
         budget.retry(|| {
             crate::clock::require_ready()?;
@@ -166,8 +199,8 @@ fn connect_inner(
             // every handshake step; the context owns its socket until drop.
             let result = unsafe {
                 sys::esp_tls_conn_new_async(
-                    host.as_ptr().cast(),
-                    host.len() as i32,
+                    tls_host.as_ptr().cast(),
+                    tls_host.len() as i32,
                     0,
                     &config,
                     tls.context_handle(),

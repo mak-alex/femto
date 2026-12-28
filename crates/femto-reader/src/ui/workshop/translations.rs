@@ -25,6 +25,7 @@ struct Phrase {
 pub(super) struct Catalog {
     entries: Vec<Phrase>,
     pub review: HashMap<String, String>,
+    other_review: HashMap<String, String>,
     missing: usize,
 }
 
@@ -142,7 +143,16 @@ impl Catalog {
                 });
             }
         });
+        self.other_review
+            .retain(|s, _| seen.contains_key(s.as_str()));
         self.review.retain(|s, _| seen.contains_key(s.as_str()));
+    }
+    pub fn switch_translation(&mut self, d: &Draft) {
+        std::mem::swap(&mut self.review, &mut self.other_review);
+        self.refresh(d);
+    }
+    pub fn has_other_reviews(&self) -> bool {
+        !self.other_review.is_empty()
     }
     pub fn index(&self, d: &Draft, path: &str) -> Option<usize> {
         if let Some(i) = self.entries.iter().position(|e| e.path == path) {
@@ -157,18 +167,35 @@ impl Catalog {
         e.missing = missing;
     }
 
-    pub fn revise(&mut self, d: &Draft, path: &str, new: &str, ru: bool, notice: &mut String) {
+    pub fn revise(
+        &mut self,
+        d: &Draft,
+        path: &str,
+        new: &str,
+        language: Language,
+        notice: &mut String,
+    ) {
         let old = phrase(d, path);
         if old == new {
             return;
         }
+        if !d.other_words().contains_key(new)
+            && !self.other_review.contains_key(new)
+            && let Some(prev) = d
+                .other_words()
+                .get(old)
+                .or_else(|| self.other_review.get(old))
+        {
+            self.other_review.insert(new.into(), prev.clone());
+        }
         if d.words.contains_key(new) {
-            *notice = local(
-                ru,
-                "У этой фразы уже есть перевод",
-                "This phrase already has a translation",
-            )
-            .into();
+            *notice = language
+                .tr3(
+                    "У этой фразы уже есть перевод",
+                    "This phrase already has a translation",
+                    "Бұл тіркес аударылған",
+                )
+                .into();
         } else if !self.review.contains_key(new)
             && let Some(prev) = d.words.get(old).or_else(|| self.review.get(old))
         {
@@ -181,22 +208,23 @@ impl Catalog {
 
 impl Studio {
     pub(super) fn text_language(&self, translated: bool) -> Language {
-        if translated == (self.draft.as_ref().unwrap().language == "en") {
-            Language::English
-        } else {
-            Language::Russian
-        }
+        let d = self.draft.as_ref().unwrap();
+        let code = if translated { d.language } else { d.original() };
+        Language::ALL
+            .into_iter()
+            .find(|l| l.code() == code)
+            .unwrap()
     }
 
-    pub(super) fn progress(&self, ru: bool) -> String {
+    pub(super) fn progress(&self, language: Language) -> String {
         let n = self.catalog.entries.len();
         let count = self.catalog.missing;
         let original = self.text_language(false).code().to_uppercase();
         let dest = self.text_language(true).code().to_uppercase();
         let status = if count == 0 {
-            local(ru, "Готово", "Complete").to_owned()
+            language.tr3("Готово", "Complete", "Дайын").to_owned()
         } else {
-            format!("{} {count}", local(ru, "Осталось", "Left"))
+            format!("{} {count}", language.tr3("Осталось", "Left", "Қалды"))
         };
         format!("{original} → {dest}  ·  {}/{n}  ·  {status}", n - count)
     }
@@ -264,8 +292,8 @@ impl Studio {
         }
     }
 
-    pub(super) fn pair_rows(&self, pair: &Pair, ru: bool) -> Vec<Row> {
-        let t = |r, e| local(ru, r, e);
+    pub(super) fn pair_rows(&self, pair: &Pair, language: Language) -> Vec<Row> {
+        let t = |r, e, k| language.tr3(r, e, k);
         let d = self.draft.as_ref().unwrap();
         let source = phrase(d, &pair.path);
         let review = self.catalog.review.get(source);
@@ -278,22 +306,36 @@ impl Studio {
             })
         };
         let middle = if review.is_some() {
-            Row::new(t("Принять", "Accept"), "", Icon::Verify, Job::Accept)
+            Row::new(
+                t("Принять", "Accept", "Қабылдау"),
+                "",
+                Icon::Verify,
+                Job::Accept,
+            )
         } else if self.catalog.missing > 0 {
             Row::new(
-                format!("{} · {}", t("Пропуски", "Missing"), self.catalog.missing),
+                format!(
+                    "{} · {}",
+                    t("Пропуски", "Missing", "Бос орындар"),
+                    self.catalog.missing
+                ),
                 "",
                 Icon::Search,
                 Job::Step(Step::Gap),
             )
         } else {
-            Row::new(t("Готово", "Done"), "", Icon::Verify, Job::UndoExit)
+            Row::new(
+                t("Готово", "Done", "Дайын"),
+                "",
+                Icon::Verify,
+                Job::UndoExit,
+            )
         };
         vec![
             Row::new(
                 format!(
                     "{} · {}",
-                    t("Оригинал", "Original"),
+                    t("Оригинал", "Original", "Түпнұсқа"),
                     self.text_language(false).native_name()
                 ),
                 source,
@@ -303,7 +345,7 @@ impl Studio {
             Row::new(
                 format!(
                     "{} · {}",
-                    t("Перевод", "Translation"),
+                    t("Перевод", "Translation", "Аударма"),
                     self.text_language(true).native_name()
                 ),
                 target.map_or("", String::as_str),
@@ -311,14 +353,14 @@ impl Studio {
                 field(true),
             ),
             Row::new(
-                t("Предыдущая", "Previous"),
+                t("Предыдущая", "Previous", "Алдыңғы"),
                 "",
                 Icon::Back,
                 Job::Step(Step::Previous),
             ),
             middle,
             Row::new(
-                t("Следующая", "Next"),
+                t("Следующая", "Next", "Келесі"),
                 "",
                 Icon::Back,
                 Job::Step(Step::Next),
@@ -404,13 +446,13 @@ impl Studio {
         let w = sheet.canvas.width;
         let h = sheet.canvas.pixels.len() / w;
         let buttons = buttons(w, h);
-        let ru = sheet.ru;
-        let t = |r, e| local(ru, r, e);
+        let language = sheet.language;
+        let t = |r, e, k| language.tr3(r, e, k);
         let (path, key) = pair.path.rsplit_once('/').unwrap();
         let kind = match path {
-            "/skills" => t("Навык", "Skill"),
-            "/world/living/factions" => t("Фракция", "Faction"),
-            _ => fields::title(ru, key),
+            "/skills" => t("Навык", "Skill", "Дағды"),
+            "/world/living/factions" => t("Фракция", "Faction", "Топ"),
+            _ => fields::title(language, key),
         };
         let entries = &self.catalog.entries;
         let uses = entries[pair.index].uses;
@@ -429,9 +471,15 @@ impl Studio {
         let info = if !self.notice.is_empty() {
             self.notice.clone()
         } else if uses > 1 {
-            format!("{}  ×  {uses}", t("Общий перевод", "Shared translation"))
+            format!(
+                "{}  ×  {uses}",
+                t("Общий перевод", "Shared translation", "Ортақ аударма")
+            )
         } else {
-            format!("{}   {done} / {total}", t("Переведено", "Translated"))
+            format!(
+                "{}   {done} / {total}",
+                t("Переведено", "Translated", "Аударылды")
+            )
         };
         sheet.label(&info, Area(22, 59, w - 44, 33), 17, false, false)?;
         sheet.canvas.fill(22, 97, w - 44, 1, 0);
@@ -465,14 +513,18 @@ impl Studio {
             if row.hint.is_empty() {
                 sheet.canvas.icon(Icon::Add, x + b / 2, y + bh / 2 - 20, 0);
                 sheet.label(
-                    t("Нет перевода", "No translation"),
+                    t("Нет перевода", "No translation", "Аударма жоқ"),
                     Area(x + 20, y + bh / 2 + 8, b - 40, 34),
                     21,
                     true,
                     true,
                 )?;
                 sheet.label(
-                    t("Нажмите, чтобы добавить", "Tap to add one"),
+                    t(
+                        "Нажмите, чтобы добавить",
+                        "Tap to add one",
+                        "Қосу үшін басыңыз",
+                    ),
                     Area(x + 20, y + bh / 2 + 46, b - 40, 31),
                     17,
                     false,
@@ -511,7 +563,7 @@ impl Studio {
             }
             if i == 1 && review {
                 sheet.label(
-                    t("Проверьте перевод", "Needs review"),
+                    t("Проверьте перевод", "Needs review", "Аударманы тексеріңіз"),
                     Area(x + 20, y + bh - 45, b - 145, 36),
                     16,
                     true,

@@ -15,6 +15,7 @@ nix-shell
 | Test the reader's web editor locally | [Picco workshop harness](#test-the-picco-workshop-in-a-browser) |
 | Check a change | [Validation](#validation) and [campaign checks](#campaign-checks) |
 | Build an application image | [Firmware](#firmware) |
+| Preview the public website | [GitHub Pages](#github-pages) |
 
 ## Reader and simulator
 
@@ -145,6 +146,8 @@ Keep the original archive in the card’s `femto` directory alongside the hidden
 
 ## Validation
 
+Document each change alongside the code. Keep the [changelog](../CHANGELOG.md), [English README](../README.md), [Russian README](../README.ru.md), [Kazakh README](../README.kk.md) and relevant guides current. When the [FolioWake integration](foliowake.md) changes, update the documentation, changelogs and cross-links in both Femto and [FolioWake](https://github.com/mak-alex/foliowake). Clearly label features that require development builds and state which versions have shipped.
+
 For a desktop change, run the workspace suite with the simulator and catalog features enabled. Some tests open loopback sockets. A library sweep and external interoperability tests have their own prerequisites and are skipped by default.
 
 ```sh
@@ -268,6 +271,23 @@ The harness compiles `firmware/picco/src/transfer.rs` with host Rust. It covers 
 For the hardware check, follow [Send books over local Wi-Fi](picco-firmware.md#send-books-over-local-wi-fi). Check that a duplicate is refused and the previous Wi-Fi setting returns after closing. USB framebuffer capture is unavailable during the session to keep the displayed password out of diagnostics.
 
 For USB storage changes, run `firmware/picco/tests/msc/run` with a host C compiler. It exercises TinyUSB against a simulated card. See [USB storage](picco-firmware.md#usb-storage) for the physical ejection procedure.
+
+## GitHub Pages
+
+The [Femto website](https://mak-alex.github.io/femto/) uses Node.js 24 and Python 3 in CI. Both the build and the link checks work offline with no package installation.
+
+```sh
+node site/build.mjs
+node --check _site/assets/interactions.js
+python3 scripts/check-site.py
+python3 -m http.server 8000 --bind 127.0.0.1 --directory _site
+```
+
+Preview [English](http://127.0.0.1:8000/), [Russian](http://127.0.0.1:8000/ru/) and [Kazakh](http://127.0.0.1:8000/kk/). Edit [site](../site/). The PNGs in [site/screens](../site/screens/) are grouped by language in `en/`, `ru/` and `kk/`. Capture the reader in the simulator at 480 × 800. For `workshop.png`, launch `./scripts/world-builder`, open Viy, select the interface language and use **Side by side** at 1440 × 920. Keep the authored Russian text in the source column. Use the matching 1200 × 630 card for `social.png`. The offline check requires all three versions, checks image dimensions and rejects duplicate files or links to another language’s assets.
+
+Check both directions between the Femto `#foliowake` section and [FolioWake’s Picco section](https://mak-alex.github.io/foliowake/#picco) in each language. When the firmware changes, check which features shipped and which still need a development build.
+
+The [Pages workflow](../.github/workflows/pages.yml) checks site changes on pull requests. Only `main` in `mak-alex/femto` can publish the generated `_site/` directory on push or manual dispatch. For the initial setup, choose **Settings → Pages → Build and deployment → Source → GitHub Actions**. To redeploy, open **Actions → Femto Pages → Run workflow** and select `main`. Firmware releases use a separate workflow.
 
 ## Releases
 

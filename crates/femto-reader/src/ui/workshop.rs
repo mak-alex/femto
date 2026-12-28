@@ -74,6 +74,7 @@ enum Job {
     AddEnd,
     AddNpc(String),
     Mode,
+    SwitchTranslation,
     UndoExit,
     Discard,
     Check,
@@ -99,14 +100,14 @@ impl Row {
     }
 }
 
-fn local(ru: bool, r: &'static str, e: &'static str) -> &'static str {
-    if ru { r } else { e }
-}
-
 /// A badge distinguishes identical copies without changing any authored text.
-pub(super) fn copy_badge(entries: &[Adventure], index: usize, ru: bool) -> Option<String> {
+pub(super) fn copy_badge(
+    entries: &[Adventure],
+    index: usize,
+    language: Language,
+) -> Option<String> {
     let n = femto_rpg::workshop::copy_number(entries, index)?;
-    Some(format!("{} {n}", local(ru, "Копия", "Copy")))
+    Some(format!("{} {n}", language.tr3("Копия", "Copy", "Көшірме")))
 }
 
 pub(super) fn shelf_title(title: &str, badge: Option<&str>) -> String {
@@ -119,7 +120,10 @@ impl Studio {
             .push((std::mem::replace(&mut self.page, new), selected));
     }
 
-    fn project(&mut self, draft: Draft, language: Language, new: bool) {
+    fn project(&mut self, mut draft: Draft, language: Language, new: bool) {
+        if draft.alternate() == language.code() {
+            draft.switch_translation();
+        }
         self.dirty = new;
         self.catalog = Catalog::new(&draft);
         self.draft = Some(draft);
@@ -129,6 +133,13 @@ impl Studio {
             .is_some_and(|d| d.language == language.code() && !d.words.is_empty());
         self.page = Page::Project;
         self.history.clear();
+    }
+
+    fn switch_translation(&mut self) {
+        let d = self.draft.as_mut().unwrap();
+        d.switch_translation();
+        self.catalog.switch_translation(d);
+        self.translated = true;
     }
 
     fn translated_text<'a>(&'a self, t: &'a str) -> &'a str {
@@ -157,7 +168,7 @@ impl Studio {
         self.dirty = true;
     }
 
-    fn begin(&mut self, field: Field, label: String, ru: bool, selected: usize) {
+    fn begin(&mut self, field: Field, label: String, language: Language, selected: usize) {
         let d = self.draft.as_ref().unwrap();
         let v = d.data.pointer(&field.path).unwrap_or(&Value::Null);
         self.field = label;
@@ -171,14 +182,16 @@ impl Studio {
                 .cloned()
                 .unwrap_or_default()
         } else if field.limit == 0 {
-            self.context = local(ru, "Целое число", "Whole number").into();
+            self.context = language
+                .tr3("Целое число", "Whole number", "Бүтін сан")
+                .into();
             v.to_string()
         } else {
             self.context = format!(
                 "{} · {} {}",
-                local(ru, "Оригинал", "Original"),
+                language.tr3("Оригинал", "Original", "Түпнұсқа"),
                 field.limit,
-                local(ru, "зн.", "chars")
+                language.tr3("зн.", "chars", "таңба")
             );
             v.as_str().unwrap_or_default().into()
         };
@@ -186,12 +199,16 @@ impl Studio {
         self.editing = Some(field);
     }
 
-    fn edit(&mut self, ru: bool) -> std::result::Result<(), &'static str> {
+    fn edit(&mut self, language: Language) -> std::result::Result<(), &'static str> {
         let field = self.editing.clone().unwrap();
         let value = self.text.trim();
         if field.translate {
             if value.chars().count() > 512 {
-                return Err(local(ru, "Максимум 512 знаков", "Up to 512 characters"));
+                return Err(language.tr3(
+                    "Максимум 512 знаков",
+                    "Up to 512 characters",
+                    "Ең көбі 512 таңба",
+                ));
             }
             let map = &mut self.draft.as_mut().unwrap().words;
             self.catalog.review.remove(&self.context);
@@ -203,17 +220,25 @@ impl Studio {
             self.dirty = true;
         } else {
             let new = if field.limit == 0 {
-                json!(value.parse::<i32>().map_err(|_| local(
-                    ru,
+                json!(value.parse::<i32>().map_err(|_| language.tr3(
                     "Нужно целое число",
-                    "Enter a whole number"
+                    "Enter a whole number",
+                    "Бүтін сан керек"
                 ))?)
             } else {
                 if value.is_empty() {
-                    return Err(local(ru, "Поле обязательно", "Required field"));
+                    return Err(language.tr3(
+                        "Поле обязательно",
+                        "Required field",
+                        "Міндетті өріс",
+                    ));
                 }
                 if value.chars().count() > field.limit {
-                    return Err(local(ru, "Слишком длинный текст", "Text is too long"));
+                    return Err(language.tr3(
+                        "Слишком длинный текст",
+                        "Text is too long",
+                        "Мәтін тым ұзын",
+                    ));
                 }
                 json!(value)
             };
@@ -223,7 +248,7 @@ impl Studio {
                     self.draft.as_ref().unwrap(),
                     &path,
                     value,
-                    ru,
+                    language,
                     &mut self.notice,
                 );
             }
@@ -268,12 +293,14 @@ impl ReaderUi {
                             .collect()
                     }
                     Err(_) => {
-                        s.notice = local(
-                            self.language == Language::Russian,
-                            "Не удалось открыть папку игр",
-                            "Cannot open games folder",
-                        )
-                        .into()
+                        s.notice = self
+                            .language
+                            .tr3(
+                                "Не удалось открыть папку игр",
+                                "Cannot open games folder",
+                                "Ойындар қалтасы ашылмады",
+                            )
+                            .into()
                     }
                 }
             }
@@ -291,12 +318,14 @@ impl ReaderUi {
         self.panel = Some(Panel::Workshop);
         s.trial = None;
         self.selected = s.focus;
-        s.notice = local(
-            self.language == Language::Russian,
-            "Пробная партия завершена",
-            "Playtest finished",
-        )
-        .into();
+        s.notice = self
+            .language
+            .tr3(
+                "Пробная партия завершена",
+                "Playtest finished",
+                "Сынақ ойыны аяқталды",
+            )
+            .into();
     }
 
     pub(super) fn workshop_back(&mut self) -> Result<Effect> {
@@ -327,7 +356,7 @@ impl ReaderUi {
 
     pub(super) fn submit_workshop(&mut self) -> Effect {
         let s = self.workshop.as_mut().unwrap();
-        match s.edit(self.language == Language::Russian) {
+        match s.edit(self.language) {
             Ok(()) => {
                 self.panel = Some(Panel::Workshop);
                 self.selected = s.focus;
@@ -342,7 +371,7 @@ impl ReaderUi {
         self.workshop
             .as_ref()
             .unwrap()
-            .rows(self.language == Language::Russian, self.device_available)
+            .rows(self.language, self.device_available)
             .into_iter()
             .enumerate()
             .map(|(i, row)| (row.label, Command::Workshop(i)))
@@ -350,12 +379,16 @@ impl ReaderUi {
     }
 
     pub(super) fn workshop_command(&mut self, index: usize) -> Result<Effect> {
-        let ru = self.language == Language::Russian;
-        let t = |r, e| local(ru, r, e);
+        let language = self.language;
+        let t = |r, e, k| language.tr3(r, e, k);
         let Some(s) = self.workshop.as_mut() else {
             return Ok(Effect::Unchanged);
         };
-        let Some(row) = s.rows(ru, self.device_available).into_iter().nth(index) else {
+        let Some(row) = s
+            .rows(language, self.device_available)
+            .into_iter()
+            .nth(index)
+        else {
             return Ok(Effect::Unchanged);
         };
         self.error = None;
@@ -373,7 +406,7 @@ impl ReaderUi {
                 self.device_event = Some(super::DeviceEvent::Workshop);
             }
             Job::New => {
-                s.project(Draft::new(ru), self.language, true);
+                s.project(Draft::localized(language.code()), self.language, true);
                 self.selected = 0;
             }
             Job::Copy(i) => match Draft::open(&s.sources[i]) {
@@ -381,8 +414,9 @@ impl ReaderUi {
                     s.project(d, self.language, false);
                     self.selected = 0;
                 }
-                Err(e) => s.notice = issue(ru, &*e),
+                Err(e) => s.notice = issue(language, &*e),
             },
+            Job::SwitchTranslation => s.switch_translation(),
             Job::Mode => {
                 s.translated = !s.translated;
             }
@@ -394,7 +428,7 @@ impl ReaderUi {
                 if let Some(selected) = s.open_pair(path, index) {
                     self.selected = selected;
                 } else {
-                    s.notice = t("Фраза не найдена", "Phrase not found").into();
+                    s.notice = t("Фраза не найдена", "Phrase not found", "Тіркес табылмады").into();
                 }
             }
             Job::Step(step) => self.selected = s.move_pair(step),
@@ -408,7 +442,7 @@ impl ReaderUi {
                 } else {
                     self.language
                 });
-                s.begin(field, row.label, ru, index);
+                s.begin(field, row.label, language, index);
                 self.panel = Some(Panel::WorkshopText);
                 self.selected = 0;
             }
@@ -428,12 +462,18 @@ impl ReaderUi {
                 } else if links.len() < 12 {
                     links.push(json!(id));
                 } else {
-                    s.notice = t("Уже 12 переходов", "Already 12 exits").into();
+                    s.notice = t("Уже 12 переходов", "Already 12 exits", "12 өткел бар").into();
                     return Ok(Effect::Redraw);
                 }
                 s.dirty = true;
             }
             Job::Check | Job::Play | Job::Publish => {
+                if matches!(row.job, Job::Publish)
+                    && s.catalog.review.is_empty()
+                    && s.catalog.has_other_reviews()
+                {
+                    s.switch_translation();
+                }
                 if matches!(row.job, Job::Publish)
                     && let Some(path) = s.review_path()
                 {
@@ -441,24 +481,35 @@ impl ReaderUi {
                     s.notice = t(
                         "Проверьте перевод перед публикацией",
                         "Review translation before publishing",
+                        "Жарияламас бұрын аударманы тексеріңіз",
                     )
                     .into();
                     return Ok(Effect::Redraw);
                 }
                 let Some(root) = &self.games_root else {
-                    s.notice = t("Нужна папка библиотеки", "Choose a library folder first").into();
+                    s.notice = t(
+                        "Нужна папка библиотеки",
+                        "Choose a library folder first",
+                        "Кітапхана қалтасы қажет",
+                    )
+                    .into();
                     return Ok(Effect::Redraw);
                 };
                 let trial = match s.draft.as_ref().unwrap().stage(root) {
                     Ok(x) => x,
                     Err(e) => {
-                        s.notice = issue(ru, &*e);
+                        s.notice = issue(language, &*e);
                         return Ok(Effect::Redraw);
                     }
                 };
                 match row.job {
                     Job::Check => {
-                        s.notice = t("Проверено · ошибок нет", "Verified · no errors").into()
+                        s.notice = t(
+                            "Проверено · ошибок нет",
+                            "Verified · no errors",
+                            "Тексерілді · қате жоқ",
+                        )
+                        .into()
                     }
                     Job::Play => {
                         let a = trial.adventure().clone();
@@ -468,7 +519,7 @@ impl ReaderUi {
                         return self.start_trial(a, language);
                     }
                     _ => match trial.publish() {
-                        Err(e) => s.notice = issue(ru, &*e),
+                        Err(e) => s.notice = issue(language, &*e),
                         Ok(id) => {
                             self.workshop = None;
                             self.open_games();
@@ -478,39 +529,51 @@ impl ReaderUi {
                     },
                 }
             }
-            job => match s.add(job, ru) {
+            job => match s.add(job, s.text_language(false)) {
                 Some(page) => {
                     s.catalog.refresh(s.draft.as_ref().unwrap());
                     s.visit(page, index);
                     self.selected = 0;
                 }
-                None => s.notice = t("Достигнут предел", "Limit reached").into(),
+                None => s.notice = t("Достигнут предел", "Limit reached", "Шекке жеттіңіз").into(),
             },
         }
         Ok(Effect::Redraw)
     }
 }
 
-fn issue(ru: bool, e: &(dyn std::error::Error + Send + Sync + 'static)) -> String {
-    let t = |r, en| local(ru, r, en);
+fn issue(language: Language, e: &(dyn std::error::Error + Send + Sync + 'static)) -> String {
+    let t = |r, e, k| language.tr3(r, e, k);
     let msg = e.to_string();
     if msg.contains("KiB") || msg.contains("MiB") || msg == "translations" {
         t(
             "Для этого модуля нужна Мастерская на ПК",
             "Open this large module on desktop",
+            "Бұл модульді компьютердегі шеберханада ашыңыз",
         )
         .into()
     } else if msg == "128" {
-        t("На полке уже 128 игр", "Shelf full · 128 games").into()
+        t(
+            "На полке уже 128 игр",
+            "Shelf full · 128 games",
+            "Сөреде 128 ойын бар",
+        )
+        .into()
     } else if e.is::<std::io::Error>() {
         t(
             "Проверьте карту и свободное место",
             "Check storage and free space",
+            "Карта мен бос орынды тексеріңіз",
         )
         .into()
-    } else if ru {
+    } else if language == Language::Russian {
         msg
     } else {
-        t("Ошибка проверки", "Invalid data · check values and links").into()
+        t(
+            "Ошибка проверки",
+            "Invalid data · check values and links",
+            "Тексеру қатесі",
+        )
+        .into()
     }
 }

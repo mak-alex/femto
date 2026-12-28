@@ -1,6 +1,6 @@
 use femto_catalog::{
-    BookFormat, Catalog, auth::BasicAuth, browser::Browser, deadline::Limit, search::Search,
-    worker::Worker,
+    BookFormat, Catalog, auth::BasicAuth, browser::Browser, deadline::Limit, foliowake, http,
+    search::Search, worker::Worker,
 };
 use femto_reader::ui::{CatalogEvent, CatalogIcon, Language, ReaderUi};
 use std::{
@@ -17,6 +17,9 @@ use zeroize::Zeroizing;
 
 pub enum Output {
     Feed(Box<femto_catalog::Catalog>),
+    Reading(Box<foliowake::ReaderPage>),
+    Fingerprint(Box<pairing::Manifest>),
+    Connected(Box<pairing::Profile>),
     Book {
         ready: Box<femto_reader::download::Ready>,
         budget: femto_catalog::deadline::Budget,
@@ -24,12 +27,24 @@ pub enum Output {
 }
 pub type Jobs = Worker<Output>;
 
+#[derive(Clone, Copy, PartialEq, Eq, Default)]
+enum SourceKind {
+    #[default]
+    Opds,
+    FolioWake,
+}
+
 enum Action {
     Source {
         url: String,
         configured: bool,
+        kind: SourceKind,
     },
-    AddSource,
+    AddSource(SourceKind),
+    Read(String),
+    Pair,
+    Trust,
+    Book(String),
     Manage(EditAction),
     #[cfg(target_os = "espidf")]
     Wifi,
@@ -46,21 +61,24 @@ impl Action {
     fn icon(&self) -> CatalogIcon {
         match self {
             Self::Source { .. } => CatalogIcon::Source,
-            Self::AddSource => CatalogIcon::Add,
+            Self::AddSource(_) | Self::Pair | Self::Trust => CatalogIcon::Add,
             Self::Manage(action) => match action {
                 EditAction::Name | EditAction::Address => CatalogIcon::Edit,
-                EditAction::Delete | EditAction::Confirm => CatalogIcon::Delete,
+                EditAction::Delete
+                | EditAction::Confirm
+                | EditAction::Forget
+                | EditAction::ConfirmForget => CatalogIcon::Delete,
                 EditAction::Cancel => CatalogIcon::Back,
                 EditAction::Edit(_) => CatalogIcon::Source,
                 _ => CatalogIcon::Manage,
             },
             #[cfg(target_os = "espidf")]
             Self::Wifi => CatalogIcon::Wifi,
-            Self::OpenBook(_) => CatalogIcon::Open,
+            Self::OpenBook(_) | Self::Read(_) => CatalogIcon::Open,
             Self::Download(..) => CatalogIcon::Download,
             Self::Search(_) => CatalogIcon::Search,
             Self::Follow(_) | Self::Next(_) => CatalogIcon::Follow,
-            Self::Publication(_) => CatalogIcon::Publication,
+            Self::Book(_) | Self::Publication(_) => CatalogIcon::Publication,
             Self::Back => CatalogIcon::Back,
             Self::None => CatalogIcon::Info,
         }
@@ -76,11 +94,19 @@ struct Level {
 /// Work the reader is waiting on.
 enum Request {
     Enter(Search),
+    Discover(String),
+    Connect(Box<pairing::Manifest>),
+    Read { source: String, last: bool },
     Return(String),
     Download(BookFormat, String),
 }
 enum Pending {
     Enter,
+    Discover,
+    Connect,
+    Read {
+        last: bool,
+    },
     Return,
     /// The next page of the listing on screen; nobody is waiting on it.
     More,
@@ -97,11 +123,15 @@ const SOURCES: &str = "catalog.urls";
 const MAX_SOURCE_BYTES: u64 = 16 * 1024;
 const MAX_SOURCES: usize = 32;
 
-fn tr<'a>(ui: &ReaderUi, en: &'a str, ru: &'a str) -> &'a str {
-    if ui.language() == Language::Russian {
-        ru
-    } else {
-        en
+fn tr<'a>(ui: &ReaderUi, en: &'a str, ru: &'a str, kk: &'a str) -> &'a str {
+    ui.language().tr3(ru, en, kk)
+}
+
+fn catalog_language(language: Language) -> http::Language {
+    match language {
+        Language::English => http::Language::English,
+        Language::Russian => http::Language::Russian,
+        Language::Kazakh => http::Language::Kazakh,
     }
 }
 
@@ -142,6 +172,12 @@ pub(crate) fn update_profile(
     }
 }
 
+#[path = "catalog_connect.rs"]
+mod connect;
+#[path = "catalog_pairing.rs"]
+pub(crate) mod pairing;
+#[path = "catalog_profiles.rs"]
+mod profiles;
 #[path = "catalog_sources.rs"]
 mod sources;
 use sources::{EditAction, Editor};
@@ -153,6 +189,12 @@ pub struct CatalogMenu {
     origins: Vec<String>,
     transport: Option<TransportFactory>,
     source: String,
+    profile_kind: SourceKind,
+    active_kind: SourceKind,
+    adjacent: [Option<String>; 2],
+    profiles: profiles::Profiles,
+    paired: Option<Arc<pairing::Profile>>,
+    fingerprint: Option<Box<pairing::Manifest>>,
     editor: Option<Editor>,
     #[cfg(target_os = "espidf")]
     wifi_requested: bool,
@@ -212,7 +254,7 @@ struct DownloadProgress {
     shown: (u32, bool),
 }
 impl DownloadProgress {
-    fn title(&mut self, now: Instant, ru: bool) -> Option<String> {
+    fn title(&mut self, now: Instant, language: Language) -> Option<String> {
         if now.saturating_duration_since(self.last) < Duration::from_secs(2) {
             return None;
         }
@@ -224,14 +266,13 @@ impl DownloadProgress {
         self.shown = (kib, checking);
         self.last = now;
         Some(if checking {
-            if ru {
-                "Проверка книги"
-            } else {
-                "Checking book"
-            }
-            .into()
+            language
+                .tr3("Проверка книги", "Checking book", "Кітап тексерілуде")
+                .into()
         } else {
-            if ru {
+            if language == Language::Kazakh {
+                format!("Жүктелуде · {kib} КиБ")
+            } else if language == Language::Russian {
                 format!("Загрузка · {kib} КиБ")
             } else {
                 format!("Downloading {kib} KiB")
@@ -265,8 +306,8 @@ impl CatalogMenu {
         }
         let source = std::str::from_utf8(&bytes)
             .map_err(|_| "Invalid catalog URL")?
-            .trim()
-            .to_owned();
+            .trim();
+        let (kind, source) = sources::parse_address(source)?;
         let mut origins = Vec::new();
         let mut auth = None;
         match File::open(root.join("catalog-tailnet-origins")) {
@@ -309,12 +350,48 @@ impl CatalogMenu {
                 file.take(8193)
                     .read_to_end(&mut bytes)
                     .map_err(|_| "Cannot read catalog credentials")?;
-                auth = Some(BasicAuth::from_json(&source, &bytes).map_err(|e| e.to_string())?);
+                if bytes.len() > 8192 {
+                    return Err("Catalog credentials exceed 8192 bytes".into());
+                }
+                auth = Some(
+                    match kind {
+                        SourceKind::Opds => BasicAuth::from_json(&source, &bytes),
+                        SourceKind::FolioWake => {
+                            #[derive(serde::Deserialize)]
+                            #[serde(deny_unknown_fields)]
+                            struct Secret {
+                                token: Zeroizing<String>,
+                            }
+                            let secret: Secret = serde_json::from_slice(&bytes)
+                                .map_err(|_| "Invalid FolioWake credential JSON")?;
+                            BasicAuth::foliowake(&source, &secret.token)
+                        }
+                    }
+                    .map_err(|e| e.to_string())?,
+                );
             }
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
             Err(_) => return Err("Cannot open catalog credentials".into()),
         }
-        Self::configured(source, origins, auth, root.to_owned()).map(Some)
+        let mut menu = Self::configured(source, origins, auth, root.to_owned())?;
+        menu.profile_kind = kind;
+        Ok(Some(menu))
+    }
+    #[cfg(any(target_os = "espidf", test))]
+    pub(crate) fn foliowake_profile(
+        source: &str,
+        origins: Vec<String>,
+        token: &str,
+        directory: PathBuf,
+    ) -> Result<Self, String> {
+        let source = foliowake::normalize(source).map_err(|_| "Invalid FolioWake address")?;
+        let auth = (!token.is_empty())
+            .then(|| BasicAuth::foliowake(&source, token))
+            .transpose()
+            .map_err(|_| "FolioWake token requires HTTPS")?;
+        let mut menu = Self::configured(source, origins, auth, directory)?;
+        menu.profile_kind = SourceKind::FolioWake;
+        Ok(menu)
     }
     /// A catalog from settings held by the caller: its address, the origins
     /// reached through the tailnet, optional credentials, and the directory
@@ -340,6 +417,12 @@ impl CatalogMenu {
             origins: Vec::new(),
             transport: None,
             source,
+            profile_kind: SourceKind::Opds,
+            active_kind: SourceKind::Opds,
+            adjacent: [None, None],
+            profiles: profiles::Profiles::default(),
+            paired: None,
+            fingerprint: None,
             editor: None,
             #[cfg(target_os = "espidf")]
             wifi_requested: false,
@@ -386,32 +469,63 @@ impl CatalogMenu {
                 self.actions.get(i),
                 Some(
                     Action::Source { .. }
+                        | Action::Read(_)
+                        | Action::Pair
+                        | Action::Trust
+                        | Action::Book(_)
                         | Action::Download(..)
                         | Action::Follow(_)
                         | Action::Publication(_)
                 )
             ),
-            CatalogEvent::Back | CatalogEvent::Search => self.browser.is_some(),
+            CatalogEvent::Chapter(_) | CatalogEvent::Back | CatalogEvent::Search => {
+                self.browser.is_some()
+            }
         }
     }
-    fn fetch(&self, target: Search, worker: &mut Jobs) -> io::Result<u64> {
-        let auth = if self.configured_active {
-            self.auth.clone()
-        } else {
-            None
-        };
-        let factory = self.transport.clone();
-        let origins = self.origins.clone();
+    fn fetch(&self, target: Search, worker: &mut Jobs, ui: &ReaderUi) -> io::Result<u64> {
+        let connection = self.connection();
+        let kind = self.active_kind;
+        let language = ui.language();
         worker.submit(Limit::SILENCE, move |_, cancel| {
-            let mut transport = request_transport(factory.as_ref(), &origins)?;
-            let feed = femto_catalog::http::fetch_search(
+            let (mut transport, auth) = connection.open()?;
+            let mut feed = match kind {
+                SourceKind::FolioWake => foliowake::fetch_search(
+                    &mut transport,
+                    &target,
+                    Limit::SILENCE,
+                    cancel,
+                    auth.as_ref(),
+                    catalog_language(language),
+                )?,
+                SourceKind::Opds => http::fetch_search(
+                    &mut http::Localized(transport, catalog_language(language)),
+                    &target,
+                    Limit::SILENCE,
+                    cancel,
+                    auth.as_ref(),
+                )?,
+            };
+            if kind == SourceKind::FolioWake && language != Language::English {
+                localize_genres(&mut feed, language);
+            }
+            Ok(Output::Feed(Box::new(feed)))
+        })
+    }
+    fn read_online(&self, source: String, worker: &mut Jobs, ui: &ReaderUi) -> io::Result<u64> {
+        let connection = self.connection();
+        let language = ui.language();
+        worker.submit(Limit::SILENCE, move |_, cancel| {
+            let (mut transport, auth) = connection.open()?;
+            let page = foliowake::fetch_reader(
                 &mut transport,
-                &target,
+                &source,
                 Limit::SILENCE,
                 cancel,
                 auth.as_ref(),
+                catalog_language(language),
             )?;
-            Ok(Output::Feed(Box::new(feed)))
+            Ok(Output::Reading(Box::new(page)))
         })
     }
     fn download(
@@ -419,23 +533,18 @@ impl CatalogMenu {
         format: BookFormat,
         source: String,
         worker: &mut Jobs,
+        language: http::Language,
     ) -> io::Result<u64> {
         let directory = self.directory.clone();
-        let auth = if self.configured_active {
-            self.auth.clone()
-        } else {
-            None
-        };
-        let factory = self.transport.clone();
-        let origins = self.origins.clone();
+        let connection = self.connection();
         let count = Arc::new(DownloadCount::default());
         let observed = count.clone();
         let id = worker.submit(Limit::SILENCE, move |budget, cancel| {
-            let mut transport = request_transport(factory.as_ref(), &origins)?;
+            let (transport, auth) = connection.open()?;
             let mut staged =
                 femto_reader::download::Staged::new(&directory).map_err(std::io::Error::other)?;
-            femto_catalog::http::download_book(
-                &mut transport,
+            http::download_book(
+                &mut http::Localized(transport, language),
                 &source,
                 format,
                 Limit::SILENCE,
@@ -480,7 +589,7 @@ impl CatalogMenu {
         self.next_page = None;
         self.wanted = Some(request);
         if !ui.is_catalog_open() {
-            ui.set_catalog_view(tr(ui, "Catalog", "Каталог"), &[])
+            ui.set_catalog_view(tr(ui, "Catalog", "Каталог", "Каталог"), &[])
                 .map_err(|e| e.to_string())?;
         }
         ui.set_catalog_busy(true);
@@ -492,15 +601,40 @@ impl CatalogMenu {
         if worker.is_busy() {
             return;
         }
+        let language = catalog_language(ui.language());
         let started = match self.wanted.take() {
-            Some(Request::Enter(target)) => {
-                self.fetch(target, worker).map(|id| (id, Pending::Enter))
+            Some(Request::Discover(source)) => {
+                let connection = self.connection();
+                worker
+                    .submit(Limit::SILENCE, move |_, cancel| {
+                        let (transport, _) = connection.open()?;
+                        pairing::manifest(
+                            &mut http::Localized(transport, language),
+                            &source,
+                            Limit::SILENCE,
+                            cancel,
+                        )
+                        .map(|manifest| Output::Fingerprint(Box::new(manifest)))
+                    })
+                    .map(|id| (id, Pending::Discover))
             }
+            Some(Request::Connect(manifest)) => worker
+                .submit(Limit::SILENCE, move |_, cancel| {
+                    pairing::connect(&manifest, Limit::SILENCE, cancel, language)
+                        .map(|profile| Output::Connected(Box::new(profile)))
+                })
+                .map(|id| (id, Pending::Connect)),
+            Some(Request::Enter(target)) => self
+                .fetch(target, worker, ui)
+                .map(|id| (id, Pending::Enter)),
+            Some(Request::Read { source, last }) => self
+                .read_online(source, worker, ui)
+                .map(|id| (id, Pending::Read { last })),
             Some(Request::Return(source)) => self
-                .fetch(Search::Feed(source), worker)
+                .fetch(Search::Feed(source), worker, ui)
                 .map(|id| (id, Pending::Return)),
             Some(Request::Download(format, source)) => self
-                .download(format, source, worker)
+                .download(format, source, worker, language)
                 .map(|id| (id, Pending::Download)),
             None => return,
         };
@@ -527,7 +661,7 @@ impl CatalogMenu {
             self.complete = true;
             return;
         };
-        match self.fetch(Search::Feed(source.to_owned()), worker) {
+        match self.fetch(Search::Feed(source.to_owned()), worker, ui) {
             Ok(id) => self.pending = Some((id, Pending::More)),
             Err(_) => self.complete = true,
         }
@@ -540,13 +674,34 @@ impl CatalogMenu {
             return rows;
         };
         for (index, link) in browser.searches().enumerate() {
-            rows.push(
-                link.title
-                    .clone()
-                    .unwrap_or_else(|| tr(ui, "Search catalog", "Поиск в каталоге").into()),
-            );
+            rows.push(link.title.clone().unwrap_or_else(|| {
+                tr(ui, "Search catalog", "Поиск в каталоге", "Каталогтан іздеу").into()
+            }));
             self.actions.push(Action::Search(index));
         }
+        if self.can_pair(&browser.current().source) {
+            rows.push(
+                tr(
+                    ui,
+                    "Connect device\nSave books offline",
+                    "Подключить устройство\nСохранять книги на карту",
+                    "Құрылғыны байланыстыру\nКітаптарды офлайн сақтау",
+                )
+                .into(),
+            );
+            self.actions.push(Action::Pair);
+        }
+        // A FolioWake detail response is already the book's card. Put the
+        // offline action beside Read, rather than behind a second card.
+        let folio = self.active_kind == SourceKind::FolioWake;
+        let formats = if folio {
+            browser
+                .publications()
+                .flat_map(|p| p.downloads())
+                .collect::<Vec<_>>()
+        } else {
+            Vec::new()
+        };
         for destination in browser.destinations().iter().filter(|d| !d.paging) {
             rows.push(match destination.section {
                 Some(section) if section != destination.label => {
@@ -554,10 +709,31 @@ impl CatalogMenu {
                 }
                 _ => destination.label.to_owned(),
             });
-            self.actions
-                .push(Action::Follow(destination.source.to_owned()));
+            self.actions.push(
+                if self.active_kind == SourceKind::FolioWake
+                    && foliowake::reader_request(destination.source)
+                {
+                    Action::Read(destination.source.to_owned())
+                } else if self.active_kind == SourceKind::FolioWake
+                    && destination.source.contains("/api/v1/books/")
+                {
+                    Action::Book(destination.source.to_owned())
+                } else {
+                    Action::Follow(destination.source.to_owned())
+                },
+            );
+            if folio && destination.source.ends_with("/open") {
+                for &(format, source) in &formats {
+                    rows.push(format!(
+                        "{} · {}",
+                        tr(ui, "Save offline", "Сохранить на карту", "Офлайн сақтау"),
+                        format.label()
+                    ));
+                    self.actions.push(Action::Download(format, source.into()));
+                }
+            }
         }
-        for (index, publication) in browser.publications().enumerate() {
+        for (index, publication) in browser.publications().enumerate().filter(|_| !folio) {
             rows.push(match publication.authors.first() {
                 Some(author) => format!("{}\n{author}", publication.title),
                 None => publication.title.clone(),
@@ -569,23 +745,39 @@ impl CatalogMenu {
         if (self.complete || self.actions.len() >= MAX_ENTRIES)
             && let Some(next) = browser.continuation()
         {
-            rows.push(tr(ui, "Next page", "Следующая страница").into());
+            rows.push(tr(ui, "Next page", "Следующая страница", "Келесі бет").into());
             self.actions.push(Action::Next(next.into()));
         }
         if rows.is_empty() {
-            rows.push(tr(ui, "No results", "Ничего не найдено").into());
+            rows.push(tr(ui, "No results", "Ничего не найдено", "Нәтиже жоқ").into());
             self.actions.push(Action::None);
         }
         rows
     }
     fn show(&mut self, ui: &mut ReaderUi) -> Result<(), String> {
         self.detail = false;
+        self.adjacent = [None, None];
+        self.fingerprint = None;
         self.search = None;
         if self.browser.is_none() {
             return self.sources(ui);
         }
         let rows = self.rows(ui);
-        let title = &self.browser.as_ref().unwrap().current().title;
+        let current = self.browser.as_ref().unwrap().current();
+        let title = if self
+            .paired
+            .as_ref()
+            .is_some_and(|p| p.address == current.source)
+        {
+            tr(
+                ui,
+                "FolioWake · Connected",
+                "FolioWake · Подключено",
+                "FolioWake · Қосылды",
+            )
+        } else {
+            &current.title
+        };
         ui.set_catalog_view(title, &rows)
             .map_err(|e| e.to_string())?;
         ui.set_catalog_icons(self.actions.iter().map(Action::icon));
@@ -612,7 +804,15 @@ impl CatalogMenu {
         if self.wanted.is_some()
             || matches!(
                 self.pending,
-                Some((_, Pending::Enter | Pending::Return | Pending::Download))
+                Some((
+                    _,
+                    Pending::Enter
+                        | Pending::Read { .. }
+                        | Pending::Return
+                        | Pending::Download
+                        | Pending::Discover
+                        | Pending::Connect
+                ))
             )
         {
             worker.cancel();
@@ -620,11 +820,29 @@ impl CatalogMenu {
             self.wanted = None;
             self.download_progress = None;
             ui.set_catalog_busy(false);
+            if ui.is_reading_online() {
+                return Ok(());
+            }
             return self.show(ui);
         }
         match event {
             CatalogEvent::AddSource => self.save_source(false, ui),
             CatalogEvent::SetName => self.save_source(true, ui),
+            CatalogEvent::Chapter(next) => {
+                if ui.is_reading_online()
+                    && let Some(source) = self.adjacent[usize::from(next)].clone()
+                {
+                    self.want(
+                        Request::Read {
+                            source,
+                            last: !next,
+                        },
+                        worker,
+                        ui,
+                    )?;
+                }
+                Ok(())
+            }
             CatalogEvent::Search => {
                 let index = self.search.ok_or("No catalog search selected")?;
                 let search = self
@@ -669,16 +887,52 @@ impl CatalogMenu {
                 self.show(ui)
             }
             CatalogEvent::Activate(index) => match self.actions.get(index) {
-                Some(Action::Source { url, configured }) => {
+                Some(Action::Source {
+                    url,
+                    configured,
+                    kind,
+                }) => {
+                    let source = self.start_source(url, *kind, *configured, ui)?;
+                    self.paired = source.1;
                     self.configured_active = *configured;
+                    self.active_kind = *kind;
                     self.source_position = index;
-                    self.want(Request::Enter(Search::Feed(url.clone())), worker, ui)
+                    self.want(Request::Enter(Search::Feed(source.0)), worker, ui)
                 }
-                Some(Action::AddSource) => {
+                Some(Action::Pair) => {
+                    let Some(current) = self
+                        .browser
+                        .as_ref()
+                        .map(|b| &b.current().source)
+                        .filter(|s| self.can_pair(s))
+                    else {
+                        return Ok(());
+                    };
+                    self.want(Request::Discover(current.clone()), worker, ui)
+                }
+                Some(Action::Trust) => {
+                    let Some(manifest) = self.fingerprint.take() else {
+                        return Ok(());
+                    };
+                    self.want(Request::Connect(manifest), worker, ui)
+                }
+                Some(Action::AddSource(kind)) => {
                     self.source_position = index;
-                    ui.open_catalog_url("https://");
+                    self.editor = Some(Editor::Add(*kind));
+                    match kind {
+                        SourceKind::Opds => ui.open_catalog_url("https://"),
+                        SourceKind::FolioWake => ui.open_foliowake_url("http://"),
+                    }
                     Ok(())
                 }
+                Some(Action::Read(source)) => self.want(
+                    Request::Read {
+                        source: source.clone(),
+                        last: false,
+                    },
+                    worker,
+                    ui,
+                ),
                 Some(Action::Manage(action)) => {
                     if self.editor.is_none() {
                         self.source_position = index;
@@ -695,7 +949,12 @@ impl CatalogMenu {
                 }
                 Some(Action::Download(format, source)) => {
                     self.want(Request::Download(*format, source.clone()), worker, ui)?;
-                    ui.set_catalog_title(tr(ui, "Downloading book", "Загрузка книги"));
+                    ui.set_catalog_title(tr(
+                        ui,
+                        "Downloading book",
+                        "Загрузка книги",
+                        "Кітап жүктелуде",
+                    ));
                     Ok(())
                 }
                 Some(Action::Search(index)) => {
@@ -709,7 +968,7 @@ impl CatalogMenu {
                     self.position = index;
                     self.enter_feed(*feed, false, ui)
                 }
-                Some(Action::Follow(source) | Action::Next(source)) => {
+                Some(Action::Book(source) | Action::Follow(source) | Action::Next(source)) => {
                     let source = source.clone();
                     self.want(Request::Enter(Search::Feed(source)), worker, ui)
                 }
@@ -725,7 +984,7 @@ impl CatalogMenu {
                     let mut rows = vec![
                         book.title.clone(),
                         if book.authors.is_empty() {
-                            tr(ui, "Author unknown", "Автор не указан").into()
+                            tr(ui, "Author unknown", "Автор не указан", "Авторы белгісіз").into()
                         } else {
                             book.authors.join(", ")
                         },
@@ -734,19 +993,35 @@ impl CatalogMenu {
                     for (format, source) in book.downloads() {
                         rows.push(format!(
                             "{} {}",
-                            tr(ui, "Download", "Скачать"),
+                            tr(ui, "Download", "Скачать", "Жүктеу"),
                             format.label()
                         ));
                         actions.push(Action::Download(format, source.to_owned()));
                     }
                     if actions.len() == 2 {
-                        rows.push(tr(ui, "Download unavailable", "Нет доступных форматов").into());
+                        rows.push(
+                            tr(
+                                ui,
+                                "Download unavailable",
+                                "Нет доступных форматов",
+                                "Жүктеу қолжетімсіз",
+                            )
+                            .into(),
+                        );
                         actions.push(Action::None);
                     }
-                    rows.push(tr(ui, "Back to catalog", "Вернуться в каталог").into());
+                    rows.push(
+                        tr(
+                            ui,
+                            "Back to catalog",
+                            "Вернуться в каталог",
+                            "Каталогқа оралу",
+                        )
+                        .into(),
+                    );
                     actions.push(Action::Back);
                     self.position = ui.catalog_position().unwrap_or(self.position);
-                    ui.set_catalog_view(tr(ui, "Publication", "О книге"), &rows)
+                    ui.set_catalog_view(tr(ui, "Publication", "О книге", "Басылым"), &rows)
                         .map_err(|e| e.to_string())?;
                     ui.set_catalog_icons(actions.iter().map(Action::icon));
                     // Title and author are informational. Start the keyboard
@@ -774,7 +1049,7 @@ impl CatalogMenu {
                 && let Some(title) = self
                     .download_progress
                     .as_mut()
-                    .and_then(|p| p.title(Instant::now(), ui.language() == Language::Russian))
+                    .and_then(|p| p.title(Instant::now(), ui.language()))
             {
                 ui.set_catalog_title(&title);
                 return true;
@@ -800,6 +1075,45 @@ impl CatalogMenu {
             return true;
         }
         match completion.result {
+            Ok(Output::Fingerprint(manifest)) => {
+                if let Err(e) = self.show_fingerprint(manifest, ui) {
+                    ui.show_error(e);
+                }
+            }
+            Ok(Output::Connected(profile)) => {
+                if let Err(e) = self.save_pair(*profile, worker, ui) {
+                    let _ = self.show(ui);
+                    ui.show_error(e);
+                }
+            }
+            Ok(Output::Reading(page)) => {
+                let last = matches!(pending, Pending::Read { last: true });
+                let adjacent = [page.prev, page.next];
+                if ui
+                    .set_online_chapter_with_notes(
+                        &page.title,
+                        &page.text,
+                        adjacent.each_ref().map(Option::is_some),
+                        last,
+                        page.notes.into_iter().map(|n| (n.start, n.end, n.text)),
+                    )
+                    .is_err()
+                {
+                    ui.show_error(
+                        tr(
+                            ui,
+                            "Cannot display this chapter",
+                            "Не удалось открыть главу",
+                            "Тарауды көрсету мүмкін емес",
+                        )
+                        .into(),
+                    );
+                } else {
+                    self.adjacent = adjacent;
+                    self.actions.clear();
+                    self.detail = true;
+                }
+            }
             Ok(Output::Book { ready, budget }) => {
                 let result = budget.check().map_err(|e| e.to_string()).and_then(|()| {
                     ready
@@ -819,21 +1133,33 @@ impl CatalogMenu {
                             femto_reader::Error::Io(error)
                                 if error.kind() == io::ErrorKind::AlreadyExists =>
                             {
-                                tr(ui, "Already in the library", "Книга уже в библиотеке")
-                                    .to_owned()
+                                tr(
+                                    ui,
+                                    "Already in the library",
+                                    "Книга уже в библиотеке",
+                                    "Кітапханада бар",
+                                )
+                                .to_owned()
                             }
                             error => error.to_string(),
                         })
                 });
                 match result {
                     Ok(path) => {
+                        self.detail = true;
                         self.actions = vec![Action::OpenBook(path), Action::Back];
                         let rows = [
-                            tr(ui, "Open book", "Открыть книгу").to_owned(),
-                            tr(ui, "Back to catalog", "Вернуться в каталог").to_owned(),
+                            tr(ui, "Open book", "Открыть книгу", "Кітапты ашу").to_owned(),
+                            tr(
+                                ui,
+                                "Back to catalog",
+                                "Вернуться в каталог",
+                                "Каталогқа оралу",
+                            )
+                            .to_owned(),
                         ];
                         if let Err(error) = ui
-                            .set_catalog_view(tr(ui, "Saved", "Книга сохранена"), &rows)
+                            .set_catalog_view(tr(ui, "Saved", "Книга сохранена", "Сақталды"), &rows)
                             .and_then(|_| {
                                 ui.set_catalog_icons(self.actions.iter().map(Action::icon));
                                 ui.rescan_after_download()
@@ -854,10 +1180,38 @@ impl CatalogMenu {
                 }
             }
             Err(error) => {
-                let _ = self.show(ui);
-                ui.show_error(
-                    request_error(ui, &error, matches!(pending, Pending::Download)).into(),
-                );
+                let paired = self.paired.is_some();
+                if !ui.is_reading_online() {
+                    let _ = self.show(ui);
+                }
+                let message = match (&pending, &error) {
+                    (Pending::Discover, femto_catalog::http::Error::Status(401 | 403 | 404)) => tr(
+                        ui,
+                        "Update FolioWake for pairing",
+                        "Для привязки обновите FolioWake",
+                        "Байланыстыру үшін FolioWake жаңартыңыз",
+                    ),
+                    (Pending::Connect, _) => tr(
+                        ui,
+                        "Could not pair with FolioWake",
+                        "Не удалось подключить устройство",
+                        "FolioWake байланысы орнатылмады",
+                    ),
+                    (_, femto_catalog::http::Error::Status(401 | 403)) if paired => tr(
+                        ui,
+                        "Reconnect in Manage catalogs",
+                        "Повторите привязку в управлении",
+                        "Каталогтарды басқаруда қайта қосыңыз",
+                    ),
+                    (_, femto_catalog::http::Error::Io(_)) if paired => tr(
+                        ui,
+                        "Check Wi-Fi and trusted server",
+                        "Проверьте Wi-Fi и ключ сервера",
+                        "Wi-Fi мен сенімді серверді тексеріңіз",
+                    ),
+                    _ => request_error(ui, &error, matches!(pending, Pending::Download)),
+                };
+                ui.show_error(message.into());
             }
         }
         true
@@ -942,6 +1296,25 @@ impl CatalogMenu {
     }
 }
 
+fn localize_genres(feed: &mut Catalog, language: Language) {
+    // Only touch genre filters, never book titles, author names or search text.
+    if feed.source.contains("/api/v1/books?genre=") {
+        feed.title = language.genre(&feed.title).to_owned();
+    }
+    for link in &mut feed.navigation {
+        if !link.href.contains("/api/v1/books?genre=") {
+            continue;
+        }
+        if let Some(label) = &mut link.title {
+            if let Some((kind, genre)) = label.split_once('\n') {
+                *label = format!("{kind}\n{}", language.genre(genre));
+            } else if let Some((genre, count)) = label.rsplit_once(" · ") {
+                *label = format!("{} · {count}", language.genre(genre));
+            }
+        }
+    }
+}
+
 /// Browser merges each category independently. A new navigation link
 /// preceding an already visible book would otherwise silently rebind taps.
 /// Keep the same category order as Browser::destinations and publications.
@@ -977,27 +1350,72 @@ fn request_error(
 ) -> &'static str {
     use femto_catalog::http::Error;
     match error {
-        Error::Status(401 | 403) => tr(ui, "Sign-in required", "Нужна авторизация"),
-        Error::Status(404) => tr(ui, "Catalog not found", "Каталог не найден"),
-        Error::Status(429) => tr(ui, "Too many requests", "Слишком много запросов"),
+        Error::Status(401 | 403) => tr(
+            ui,
+            "Sign-in required",
+            "Нужна авторизация",
+            "Жүйеге кіру қажет",
+        ),
+        Error::Status(404) => tr(
+            ui,
+            "Catalog not found",
+            "Каталог не найден",
+            "Каталог табылмады",
+        ),
+        Error::Status(429) => tr(
+            ui,
+            "Too many requests",
+            "Слишком много запросов",
+            "Сұрау тым көп",
+        ),
         Error::Status(503) => tr(
             ui,
             "Server busy. Retry later",
             "Сервер занят. Повторите позже",
+            "Сервер бос емес. Кейін қайталаңыз",
         ),
-        Error::Status(_) => tr(ui, "Catalog request failed", "Ошибка сервера каталога"),
-        Error::Redirect => tr(ui, "Invalid redirect", "Ошибка перенаправления"),
-        Error::ContentType | Error::Catalog(_) => {
-            tr(ui, "Unsupported format", "Неизвестный формат")
-        }
-        Error::Io(e) if e.kind() == io::ErrorKind::TimedOut => {
-            tr(ui, "Request timed out", "Сервер не ответил вовремя")
-        }
-        Error::Io(e) if e.kind() == io::ErrorKind::NotConnected => {
-            tr(ui, "Connect to Wi-Fi", "Подключитесь к Wi-Fi")
-        }
-        Error::Io(_) if download => tr(ui, "Book download failed", "Не удалось скачать книгу"),
-        Error::Io(_) => tr(ui, "Check Wi-Fi and URL", "Проверьте Wi-Fi и адрес"),
+        Error::Status(_) => tr(
+            ui,
+            "Catalog request failed",
+            "Ошибка сервера каталога",
+            "Каталог сұрауы орындалмады",
+        ),
+        Error::Redirect => tr(
+            ui,
+            "Invalid redirect",
+            "Ошибка перенаправления",
+            "Қайта бағыттау жарамсыз",
+        ),
+        Error::ContentType | Error::Catalog(_) => tr(
+            ui,
+            "Unsupported format",
+            "Неизвестный формат",
+            "Пішімге қолдау жоқ",
+        ),
+        Error::Io(e) if e.kind() == io::ErrorKind::TimedOut => tr(
+            ui,
+            "Request timed out",
+            "Сервер не ответил вовремя",
+            "Сұрау уақыты бітті",
+        ),
+        Error::Io(e) if e.kind() == io::ErrorKind::NotConnected => tr(
+            ui,
+            "Connect to Wi-Fi",
+            "Подключитесь к Wi-Fi",
+            "Wi-Fi желісіне қосылыңыз",
+        ),
+        Error::Io(_) if download => tr(
+            ui,
+            "Book download failed",
+            "Не удалось скачать книгу",
+            "Кітап жүктелмеді",
+        ),
+        Error::Io(_) => tr(
+            ui,
+            "Check Wi-Fi and URL",
+            "Проверьте Wi-Fi и адрес",
+            "Wi-Fi мен URL тексеріңіз",
+        ),
     }
 }
 
@@ -1172,7 +1590,9 @@ mod tests {
         menu.event(CatalogEvent::Open, &mut worker, &mut ui)
             .unwrap();
         assert!(!worker.is_busy());
-        assert!(matches!(&menu.actions[0],Action::Source{url,configured:false} if url==FLIBUSTA));
+        assert!(
+            matches!(&menu.actions[0],Action::Source{url,configured:false, ..} if url==FLIBUSTA)
+        );
         menu.event(CatalogEvent::Activate(1), &mut worker, &mut ui)
             .unwrap();
         assert!(ui.is_editing());
@@ -1181,7 +1601,7 @@ mod tests {
         assert!(ui.is_catalog_open() && !ui.is_editing());
         for _ in 0..2 {
             menu.event(
-                CatalogEvent::Activate(menu.actions.len() - 2),
+                CatalogEvent::Activate(menu.actions.len() - 3),
                 &mut worker,
                 &mut ui,
             )
@@ -1194,7 +1614,7 @@ mod tests {
             assert_eq!(event, CatalogEvent::AddSource);
             menu.event(event, &mut worker, &mut ui).unwrap();
             assert_eq!(ui.catalog_position(), Some(1));
-            assert_eq!(menu.actions.len(), 4);
+            assert_eq!(menu.actions.len(), 5);
         }
         assert_eq!(
             std::fs::read_to_string(root.path().join(SOURCES)).unwrap(),
@@ -1204,7 +1624,7 @@ mod tests {
         next.event(CatalogEvent::Open, &mut worker, &mut ui)
             .unwrap();
         assert!(
-            matches!(&next.actions[1],Action::Source{url,configured:false} if url=="https://books.test/opds")
+            matches!(&next.actions[1],Action::Source{url,configured:false, ..} if url=="https://books.test/opds")
         );
         next.event(CatalogEvent::Activate(2), &mut worker, &mut ui)
             .unwrap();
@@ -1557,42 +1977,42 @@ mod download_progress_tests {
         count.bytes.store(4095, Ordering::Relaxed);
         assert!(
             progress
-                .title(start + Duration::from_secs(1), false)
+                .title(start + Duration::from_secs(1), Language::English)
                 .is_none()
         );
         assert_eq!(
             progress
-                .title(start + Duration::from_secs(2), false)
+                .title(start + Duration::from_secs(2), Language::English)
                 .as_deref(),
             Some("Downloading 3 KiB")
         );
         count.bytes.store(4096, Ordering::Relaxed);
         assert!(
             progress
-                .title(start + Duration::from_secs(3), false)
+                .title(start + Duration::from_secs(3), Language::English)
                 .is_none()
         );
         assert_eq!(
             progress
-                .title(start + Duration::from_secs(4), false)
+                .title(start + Duration::from_secs(4), Language::English)
                 .as_deref(),
             Some("Downloading 4 KiB")
         );
         assert!(
             progress
-                .title(start + Duration::from_secs(6), false)
+                .title(start + Duration::from_secs(6), Language::English)
                 .is_none()
         );
         count.checking.store(true, Ordering::Release);
         assert_eq!(
             progress
-                .title(start + Duration::from_secs(6), false)
+                .title(start + Duration::from_secs(6), Language::English)
                 .as_deref(),
             Some("Checking book")
         );
         assert!(
             progress
-                .title(start + Duration::from_secs(8), false)
+                .title(start + Duration::from_secs(8), Language::English)
                 .is_none()
         );
     }

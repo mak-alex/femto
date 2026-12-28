@@ -23,6 +23,10 @@ fn fixture(lines: usize) -> Vec<u8> {
 }
 
 fn metadata_fixture(lines: usize, title: &str, creator: &str) -> Vec<u8> {
+    build_fixture(lines, title, creator, None)
+}
+
+fn build_fixture(lines: usize, title: &str, creator: &str, reference: Option<&str>) -> Vec<u8> {
     let mut b = vec![0; 256];
     word(&mut b, 0, 36);
     word(&mut b, 36, 28);
@@ -34,6 +38,19 @@ fn metadata_fixture(lines: usize, title: &str, creator: &str) -> Vec<u8> {
         word(&mut b, pos, 12);
         b[pos + 19] = 1;
         word(&mut b, pos + 20, 12);
+        if i == 0
+            && let Some(id) = reference
+        {
+            b.resize(pos + 68, 0);
+            b[pos + 19] = 4;
+            b[pos + 40] = 1; // target paragraph
+            word(&mut b, pos + 48, 8);
+            string(&mut b, pos + 52, id);
+            string(&mut b, pos + 60, "[1]");
+            records.push((pos - 256, b.len() - pos));
+            b.resize(b.len().next_multiple_of(8), 0);
+            continue;
+        }
         word(&mut b, pos + 40, if i == 0 { 6 } else { 10 });
         string(
             &mut b,
@@ -49,7 +66,8 @@ fn metadata_fixture(lines: usize, title: &str, creator: &str) -> Vec<u8> {
     }
     let info = b.len() - 256;
     for i in 0..lines {
-        for x in [1, if i == 0 { 5 } else { 9 }, 0, i, 1] {
+        let heading = i == 0 || (reference.is_some() && matches!(i, 1 | 4));
+        for x in [1, if heading { 5 } else { 9 }, 0, i, 1] {
             b.extend_from_slice(&(x as u32).to_le_bytes());
         }
     }
@@ -121,6 +139,26 @@ fn metadata_fixture(lines: usize, title: &str, creator: &str) -> Vec<u8> {
     word(&mut b, dir + 4, 92);
     word(&mut b, 96, dir + 8);
     b
+}
+
+#[test]
+fn opub_markers_resolve_to_one_numbered_note() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("notes.opub");
+    for id in ["#n_1", "ch0.xhtml#footnote1", "ch0.xhtml#b1"] {
+        fs::write(&path, build_fixture(6, "Север", "Автор", Some(id))).unwrap();
+        let mut doc = Document::open(&path).unwrap();
+        let src = doc.chapter(0).unwrap();
+        let link = &src.links[0];
+        assert_eq!(link.noteref, !id.ends_with("#b1"));
+        assert_eq!(link.label, "[1]");
+        if link.noteref {
+            let (chapter, pos) = doc.resolve_note(&src.href, &link.href).unwrap();
+            let note = &chapter.notes[0];
+            assert_eq!(pos, note.start);
+            assert_eq!((pos.block, note.end.block), (1, 4));
+        }
+    }
 }
 
 #[test]
@@ -285,7 +323,12 @@ fn local_opub_books_and_internal_links() {
             for i in 0..doc.document_count() {
                 let ch = doc.chapter(i)?;
                 for link in ch.links {
-                    doc.resolve_link(&ch.href, &link.href)?;
+                    let pos = doc.resolve_link(&ch.href, &link.href)?;
+                    if link.noteref {
+                        let (chapter, target) = doc.resolve_note(&ch.href, &link.href)?;
+                        assert_eq!(target, pos);
+                        assert!(chapter.notes.iter().any(|range| range.contains(&pos)));
+                    }
                     links += 1;
                 }
                 warnings += ch.warnings.len();

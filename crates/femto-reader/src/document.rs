@@ -1,4 +1,5 @@
 mod fb2;
+mod notes;
 #[cfg(target_os = "espidf")]
 pub(crate) use fb2::discard_archive;
 #[cfg(not(target_os = "espidf"))]
@@ -688,6 +689,40 @@ pub struct Chapter {
     pub links: Vec<DocumentLink>,
 }
 
+impl Chapter {
+    /// A transient chapter. It has no document identity, file or persistent index.
+    pub(crate) fn online(text: &str) -> Result<Self> {
+        if text.len() > 1024 * 1024 || text.lines().count() > 4096 {
+            return Err(Error::Limit("online chapter"));
+        }
+        let mut blocks = Vec::new();
+        for line in text.lines().map(str::trim).filter(|line| !line.is_empty()) {
+            blocks.push(Block::Text(Paragraph {
+                list: None,
+                text: line.to_owned(),
+                spans: vec![Span {
+                    language: None,
+                    range: 0..line.len(),
+                    style: TextStyle::default(),
+                }],
+            }));
+        }
+        if blocks.is_empty() {
+            return Err(Error::Layout("empty chapter"));
+        }
+        Ok(Self {
+            language: plain::detect_language(text).into(),
+            index: 0,
+            href: String::new(),
+            blocks,
+            warnings: Vec::new(),
+            anchors: BTreeMap::new(),
+            notes: Vec::new(),
+            links: Vec::new(),
+        })
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct DocumentLink {
     pub noteref: bool,
@@ -1024,6 +1059,15 @@ impl Document {
     }
 
     fn chapter_with_mapping(&mut self, index: usize, track_source: bool) -> Result<ChapterMapping> {
+        self.read_chapter(index, track_source, true)
+    }
+
+    fn read_chapter(
+        &mut self,
+        index: usize,
+        track_source: bool,
+        measure_images: bool,
+    ) -> Result<ChapterMapping> {
         let mut images = Vec::new();
         let mut elements = Vec::new();
         let mut sources = Vec::new();
@@ -1378,6 +1422,12 @@ impl Document {
                         byte: 0,
                     });
                 }
+                // Older EPUB 2 exports often have no epub:type or ARIA role.
+                for link in &mut links {
+                    if !link.noteref {
+                        link.noteref = notes::legacy_reference(&link.href, &link.label);
+                    }
+                }
             }
         }
         if blocks.len() > MAX_CHAPTER_ITEMS {
@@ -1400,7 +1450,7 @@ impl Document {
         }
         let mut sizes = std::collections::BTreeMap::new();
         for block in &mut blocks {
-            if let Block::Image(image) = block {
+            if measure_images && let Block::Image(image) = block {
                 let size = sizes.entry(image.source.clone()).or_insert_with(|| {
                     self.resource(&image.source)
                         .and_then(|bytes| image::dimensions(&bytes))
@@ -1585,25 +1635,33 @@ impl Document {
         Ok(xml)
     }
 
-    pub fn resolve_link(&mut self, base: &str, reference: &str) -> Result<Locator> {
+    fn link_address(&self, base: &str, reference: &str) -> Result<(usize, Option<String>)> {
         let (path, fragment) = crate::navigation::resolve(base, reference)?;
-        let index = self
-            .metadata
-            .chapters
-            .iter()
-            .chain(&self.supplemental)
-            .position(|href| {
-                crate::navigation::resolve("", href).is_ok_and(|(candidate, _)| candidate == path)
-            })
-            .ok_or_else(|| {
-                Error::Document("link target is not a declared XHTML document".into())
-            })?;
-        if let Some(fragment) = fragment.filter(|fragment| !fragment.is_empty()) {
-            self.chapter(index)?
-                .anchors
-                .get(&fragment)
-                .copied()
-                .ok_or_else(|| Error::Document(format!("missing anchor: {fragment}")))
+        // Synthetic document names encode the index. Never walk every
+        // section in a long FB2 omnibus just to resolve one reference.
+        let index = match &self.source {
+            Source::Fb2(_) | Source::Opub(_) => path
+                .split_once('-')
+                .and_then(|(_, number)| number.parse::<usize>().ok())
+                .filter(|&i| self.document_href(i) == Some(&path)),
+            _ => self
+                .metadata
+                .chapters
+                .iter()
+                .chain(&self.supplemental)
+                .position(|href| {
+                    crate::navigation::resolve("", href)
+                        .is_ok_and(|(candidate, _)| candidate == path)
+                }),
+        }
+        .ok_or_else(|| Error::Document("link target is not a declared XHTML document".into()))?;
+        Ok((index, fragment.filter(|fragment| !fragment.is_empty())))
+    }
+
+    pub fn resolve_link(&mut self, base: &str, reference: &str) -> Result<Locator> {
+        let (index, fragment) = self.link_address(base, reference)?;
+        if let Some(fragment) = fragment {
+            self.read_chapter(index, false, false)?.0.anchor(&fragment)
         } else {
             Ok(Locator {
                 chapter: index,

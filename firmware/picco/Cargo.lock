@@ -932,6 +932,7 @@ dependencies = [
 name = "femto-picco"
 version = "0.2.0"
 dependencies = [
+ "base64",
  "embuild",
  "esp-idf-svc",
  "femto-catalog",

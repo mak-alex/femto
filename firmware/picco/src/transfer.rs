@@ -22,7 +22,7 @@ pub type Editor = Box<dyn Fn(TcpStream, &str, &Path, &AtomicBool) -> io::Result<
 
 #[derive(Default)]
 struct Progress {
-    english: bool,
+    language: &'static str,
     stop: AtomicBool,
     books: AtomicUsize,
 }
@@ -40,7 +40,7 @@ impl Session {
         address: Ipv4Addr,
         ssid: String,
         password: String,
-        english: bool,
+        language: &'static str,
         editor: Option<Editor>,
     ) -> io::Result<Self> {
         if !address.is_private() {
@@ -49,7 +49,7 @@ impl Session {
         let listener = TcpListener::bind((address, 80))?;
         listener.set_nonblocking(true)?;
         let progress = Arc::new(Progress {
-            english,
+            language,
             ..Progress::default()
         });
         let state = progress.clone();
@@ -308,12 +308,12 @@ fn respond(
         "HTTP/1.1 {status}\r\nConnection: close\r\nCache-Control: no-store\r\nX-Frame-Options: DENY\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\n\r\n",
         body.len()
     )?;
-    // Both tags occupy the same number of bytes. Leave the page in flash.
-    if progress.english
+    // All tags occupy the same number of bytes. Leave the page in flash.
+    if matches!(progress.language, "en" | "kk")
         && let Some((start, end)) = body.split_once("lang=\"ru\"")
     {
         stream.write_all(start.as_bytes())?;
-        stream.write_all(b"lang=\"en\"")?;
+        write!(stream, "lang=\"{}\"", progress.language)?;
         return stream.write_all(end.as_bytes());
     }
     stream.write_all(body.as_bytes())
@@ -349,28 +349,30 @@ mod tests {
     }
 
     #[test]
-    fn english_transfer_page_has_the_same_declared_length() {
-        let mut browser = Browser {
-            input: Cursor::new(format!("GET / HTTP/1.1\r\nHost: {HOST}\r\n\r\n").into_bytes()),
-            out: Vec::new(),
-            step: 17,
-        };
-        let progress = Progress {
-            english: true,
-            ..Progress::default()
-        };
-        respond(
-            &mut browser,
-            Path::new("."),
-            HOST,
-            &progress,
-            Instant::now() + WINDOW,
-        )
-        .unwrap();
-        let out = std::str::from_utf8(&browser.out).unwrap();
-        let (header, html) = out.split_once("\r\n\r\n").unwrap();
-        assert!(html.contains("<html lang=\"en\">"));
-        assert!(header.contains(&format!("Content-Length: {}", html.len())));
+    fn localized_transfer_page_has_the_same_declared_length() {
+        for language in ["en", "ru", "kk"] {
+            let mut browser = Browser {
+                input: Cursor::new(format!("GET / HTTP/1.1\r\nHost: {HOST}\r\n\r\n").into_bytes()),
+                out: Vec::new(),
+                step: 17,
+            };
+            let progress = Progress {
+                language,
+                ..Progress::default()
+            };
+            respond(
+                &mut browser,
+                Path::new("."),
+                HOST,
+                &progress,
+                Instant::now() + WINDOW,
+            )
+            .unwrap();
+            let out = std::str::from_utf8(&browser.out).unwrap();
+            let (header, html) = out.split_once("\r\n\r\n").unwrap();
+            assert!(html.contains(&format!("<html lang=\"{language}\">")));
+            assert!(header.contains(&format!("Content-Length: {}", html.len())));
+        }
     }
 
     fn exchange(root: &Path, request: Vec<u8>, step: usize, expected: u16) {

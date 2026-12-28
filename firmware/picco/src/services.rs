@@ -204,6 +204,8 @@ fn device_id() -> String {
 #[serde(deny_unknown_fields, default)]
 pub struct Catalog {
     url: String,
+    foliowake: bool,
+    token: Secret,
     username: Secret,
     password: Secret,
     allow_http: bool,
@@ -227,6 +229,15 @@ impl Catalog {
     pub fn menu(&self) -> Result<Option<crate::catalog::CatalogMenu>, String> {
         if self.url.is_empty() {
             return Ok(None);
+        }
+        if self.foliowake {
+            return crate::catalog::CatalogMenu::foliowake_profile(
+                &self.url,
+                self.tailnet_origins.clone(),
+                &self.token,
+                "/sdcard/femto".into(),
+            )
+            .map(Some);
         }
         let auth = if self.username.is_empty() && self.password.is_empty() {
             None
@@ -255,17 +266,29 @@ impl Form for Catalog {
         "Catalog"
     }
     fn fields(&self) -> Vec<Field> {
-        vec![
+        let mut fields = vec![
+            toggle("FolioWake API", self.foliowake),
             text("Address", &self.url, 200),
-            text("Username", &self.username, 64),
-            secret("Password", !self.password.is_empty(), 64),
-            toggle("Allow plain HTTP", self.allow_http),
-            toggle("Reach through tailnet", !self.tailnet_origins.is_empty()),
-        ]
+        ];
+        if self.foliowake {
+            fields.push(secret("HTTPS token", !self.token.is_empty(), 256));
+        } else {
+            fields.extend([
+                text("Username", &self.username, 64),
+                secret("Password", !self.password.is_empty(), 64),
+                toggle("Allow plain HTTP", self.allow_http),
+            ]);
+        }
+        fields.push(toggle(
+            "Reach through tailnet",
+            !self.tailnet_origins.is_empty(),
+        ));
+        fields
     }
     fn set_text(&mut self, field: usize, value: String) {
         match field {
-            0 => {
+            1 => {
+                let previous_origin = self.origin();
                 crate::catalog::update_profile(
                     &self.url,
                     &value,
@@ -274,20 +297,25 @@ impl Form for Catalog {
                     &mut self.allow_http,
                 );
                 self.url = value;
+                if previous_origin.is_none() || self.origin() != previous_origin {
+                    self.token = Secret::default();
+                }
                 // Routing follows the address.
                 if !self.tailnet_origins.is_empty() {
                     self.tailnet_origins = self.origin().into_iter().collect();
                 }
             }
-            1 => self.username = Secret::new(value),
-            2 => self.password = Secret::new(value),
+            2 if self.foliowake => self.token = Secret::new(value),
+            2 => self.username = Secret::new(value),
+            3 if !self.foliowake => self.password = Secret::new(value),
             _ => {}
         }
     }
     fn toggle(&mut self, field: usize) {
         match field {
-            3 => self.allow_http = !self.allow_http,
-            4 => {
+            0 => self.foliowake = !self.foliowake,
+            4 if !self.foliowake => self.allow_http = !self.allow_http,
+            i if i == if self.foliowake { 3 } else { 5 } => {
                 self.tailnet_origins = if self.tailnet_origins.is_empty() {
                     self.origin().into_iter().collect()
                 } else {

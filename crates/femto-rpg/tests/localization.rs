@@ -22,19 +22,20 @@ fn pick(g: &mut Game, label: &str) {
     g.choose(index).unwrap();
 }
 
-fn old_package() -> Vec<u8> {
+fn without_last_dictionaries(remove: usize) -> Vec<u8> {
     let n = |i| u32::from_le_bytes(MODULE[i..i + 4].try_into().unwrap()) as usize;
     let table = 24 + n(12);
-    let count = n(20) - 1;
+    let count = n(20) - remove;
     let last = table + count * 48;
     assert_eq!(MODULE[last], 6);
     let mut old = MODULE[..last].to_vec();
-    old.extend_from_slice(&MODULE[last + 48..n(last + 36)]);
+    old.extend_from_slice(&MODULE[last + 48 * remove..n(last + 36)]);
     let len = old.len() as u32;
     old[8..12].copy_from_slice(&len.to_le_bytes());
     old[20..24].copy_from_slice(&(count as u32).to_le_bytes());
     for row in (table..last).step_by(48) {
-        old[row + 36..row + 40].copy_from_slice(&((n(row + 36) - 48) as u32).to_le_bytes());
+        old[row + 36..row + 40]
+            .copy_from_slice(&((n(row + 36) - 48 * remove) as u32).to_le_bytes());
     }
     old
 }
@@ -42,7 +43,7 @@ fn old_package() -> Vec<u8> {
 #[test]
 fn original_save_and_pending_roll_survive_upgrade_language_and_downgrade() {
     let dir = tempfile::tempdir().unwrap();
-    let original = old_package();
+    let original = without_last_dictionaries(2);
     let story = install(dir.path(), &original);
     assert_eq!(story.translation(), None);
     let mut game = story.start(1, 2).unwrap();
@@ -54,7 +55,19 @@ fn original_save_and_pending_roll_survive_upgrade_language_and_downgrade() {
     }
     let roll = game.view.roll.as_ref().unwrap().clone();
     let russian = game.view.mud.clone();
+    let bilingual = without_last_dictionaries(1);
+    let mut legacy = install(dir.path(), &bilingual);
+    assert_eq!(legacy.translations(), &["en"]);
+    legacy.set_language("kk").unwrap();
+    assert_eq!(legacy.title, "Вий. Чёрная книга");
+    assert_eq!(legacy.resume().unwrap().view.roll.unwrap().dice, roll.dice);
     let mut en = install(dir.path(), MODULE);
+    assert_eq!(en.translations(), &["en", "kk"]);
+    en.set_language("kk").unwrap();
+    assert_eq!(en.title, "Вий. Қара кітап");
+    assert_eq!(en.roles().unwrap()[1].label, "Сечь казағы");
+    en.prefer_language(Some("kk")).unwrap();
+    assert_eq!(install(dir.path(), MODULE).preferred_language(), Some("kk"));
     assert_eq!(en.translation(), Some("en"));
     assert_eq!(en.status, game.status());
     en.set_language("en").unwrap();
@@ -63,6 +76,9 @@ fn original_save_and_pending_roll_survive_upgrade_language_and_downgrade() {
     let mut resumed = en.resume().unwrap();
     check_english(&resumed);
     assert_eq!(resumed.view.roll.as_ref().unwrap().dice, roll.dice);
+    resumed.set_language("kk").unwrap();
+    assert_eq!(resumed.view.roll.as_ref().unwrap().dice, roll.dice);
+    assert_eq!(resumed.view.turn, game.view.turn);
     resumed.set_language("ru").unwrap();
     assert_eq!(resumed.view.roll.as_ref().unwrap(), &roll);
     assert_eq!(resumed.view.mud, russian);
@@ -71,6 +87,10 @@ fn original_save_and_pending_roll_survive_upgrade_language_and_downgrade() {
     check_english(&resumed);
     pick(&mut resumed, "Select target");
     check_english(&resumed);
+    assert_eq!(
+        install(dir.path(), &bilingual).resume().unwrap().view.turn,
+        game.view.turn
+    );
     let saved = install(dir.path(), &original).resume().unwrap();
     assert!(saved.view.roll.is_none());
     assert_eq!(saved.view.turn, game.view.turn);
@@ -133,7 +153,9 @@ fn damaged_translation_leaves_original_content_and_save_playable() {
     let mut bytes = MODULE.to_vec();
     *bytes.last_mut().unwrap() ^= 1;
     let mut story = install(dir.path(), &bytes);
-    assert!(story.set_language("en").is_err());
+    assert!(story.set_language("kk").is_err());
+    story.set_language("en").unwrap();
+    assert_eq!(story.title, "Viy. The Black Book");
     story.set_language("ru").unwrap();
     assert_eq!(story.resume().unwrap().view.title, "Двор сотника");
 }

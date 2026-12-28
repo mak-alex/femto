@@ -11,7 +11,7 @@ use std::{
 
 pub struct Workshop {
     prefix: String,
-    english: bool,
+    language: &'static str,
 }
 
 enum Route<'a> {
@@ -30,10 +30,10 @@ macro_rules! asset {
 }
 
 impl Workshop {
-    pub fn new(random: [u8; 16], english: bool) -> Self {
+    pub fn new(random: [u8; 16], language: &'static str) -> Self {
         Self {
             prefix: format!("/{:032x}/", u128::from_le_bytes(random)),
-            english,
+            language,
         }
     }
 
@@ -161,7 +161,9 @@ impl Workshop {
                         return Ok(false);
                     }
                     if op == "language" {
-                        let value = if self.english {
+                        let value = if self.language == "kk" {
+                            br#"{"language":"kk","device":true}"#
+                        } else if self.language == "en" {
                             br#"{"language":"en","device":true}"#
                         } else {
                             br#"{"language":"ru","device":true}"#
@@ -247,42 +249,42 @@ mod tests {
     #[test]
     fn partial_requests_use_the_ui_locale_and_can_be_stopped_mid_upload() {
         let host = "192.168.4.1";
-        let editor = Workshop::new([4; 16], true);
-        let temp = tempfile::tempdir().unwrap();
-        for (op, cancel_at) in [("language", 0), ("publish", 7)] {
-            let body = r#"{"language":"ru"}"#;
-            let request = format!(
-                "POST {}{op} HTTP/1.1\r\nHost: {host}\r\nOrigin: http://{host}\r\nContent-Length: {}\r\nX-Femto-Workshop: 1\r\n\r\n{body}",
-                editor.prefix,
-                body.len()
-            );
-            let stop = AtomicBool::new(false);
-            let mut client = SlowClient {
-                request: request.as_bytes(),
-                response: vec![],
-                cancel_at,
-                stop: &stop,
-            };
-            let sent = editor
-                .exchange(&mut client, host, temp.path(), &stop)
-                .unwrap();
-            assert_eq!(sent, cancel_at == 0);
-            if sent {
-                assert!(
-                    client
-                        .response
-                        .ends_with(br#"{"language":"en","device":true}"#)
+        for language in ["kk", "en"] {
+            let editor = Workshop::new([4; 16], language);
+            let temp = tempfile::tempdir().unwrap();
+            for (op, cancel_at) in [("language", 0), ("publish", 7)] {
+                let body = r#"{"language":"ru"}"#;
+                let request = format!(
+                    "POST {}{op} HTTP/1.1\r\nHost: {host}\r\nOrigin: http://{host}\r\nContent-Length: {}\r\nX-Femto-Workshop: 1\r\n\r\n{body}",
+                    editor.prefix,
+                    body.len()
                 );
-            } else {
-                assert!(client.response.is_empty() && !client.request.is_empty());
-                assert!(temp.path().read_dir().unwrap().next().is_none());
+                let stop = AtomicBool::new(false);
+                let mut client = SlowClient {
+                    request: request.as_bytes(),
+                    response: vec![],
+                    cancel_at,
+                    stop: &stop,
+                };
+                let sent = editor
+                    .exchange(&mut client, host, temp.path(), &stop)
+                    .unwrap();
+                assert_eq!(sent, cancel_at == 0);
+                if sent {
+                    assert!(client.response.ends_with(
+                        format!(r#"{{"language":"{language}","device":true}}"#).as_bytes()
+                    ));
+                } else {
+                    assert!(client.response.is_empty() && !client.request.is_empty());
+                    assert!(temp.path().read_dir().unwrap().next().is_none());
+                }
             }
         }
     }
 
     #[test]
     fn card_files_books_and_cross_origin_requests_are_never_routed() {
-        let editor = Workshop::new([85; 16], false);
+        let editor = Workshop::new([85; 16], "ru");
         let host = "192.168.4.1";
         let url = &editor.prefix;
         let valid = format!(

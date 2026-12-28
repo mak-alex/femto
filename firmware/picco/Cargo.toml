@@ -13,6 +13,7 @@ bluetooth = []
 russian = []
 
 [dependencies]
+base64 = "=0.22.1"
 esp-idf-svc = "=0.53.0"
 log = "=0.4.29"
 zeroize = { version = "=1.9.1", default-features = false, features = ["alloc", "serde"] }

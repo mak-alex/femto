@@ -703,11 +703,11 @@ impl LibraryEntry {
                 .series
                 .iter()
                 .any(|series| contains(&series.name))
-            || metadata
-                .tags
-                .genres
-                .iter()
-                .any(|genre| contains(genre) || contains(crate::genres::russian(genre)))
+            || metadata.tags.genres.iter().any(|genre| {
+                contains(genre)
+                    || contains(crate::genres::russian(genre))
+                    || contains(crate::genres::kazakh(genre))
+            })
             || contains(&self.path.to_string_lossy())
     }
 }

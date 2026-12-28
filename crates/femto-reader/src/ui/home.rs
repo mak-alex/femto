@@ -65,7 +65,7 @@ impl ReaderUi {
             },
             reader,
             levels,
-            ru: self.language == Language::Russian,
+            language: self.language,
         };
         let gap = (height - 388) / 6;
         let x = width / 2;
@@ -88,7 +88,7 @@ impl ReaderUi {
         let line = |top, h| Area(12, top, width - 24, h);
         let mut top = y + 102 + gap;
         view.label(
-            view.local("USB-накопитель", "USB storage"),
+            view.local("USB-накопитель", "USB storage", "USB жинақтауышы"),
             line(top, 54),
             32,
             true,
@@ -96,7 +96,11 @@ impl ReaderUi {
         )?;
         top += 54 + gap;
         view.label(
-            view.local("Скопируйте книги в папку", "Copy books to this folder"),
+            view.local(
+                "Скопируйте книги в папку",
+                "Copy books to this folder",
+                "Кітаптарды мына қалтаға көшіріңіз",
+            ),
             line(top, 36),
             22,
             false,
@@ -108,6 +112,7 @@ impl ReaderUi {
             view.local(
                 "Закончив, выберите «Извлечь»",
                 "When finished, choose Eject",
+                "Содан кейін компьютерден",
             ),
             line(top, 38),
             22,
@@ -115,7 +120,11 @@ impl ReaderUi {
             true,
         )?;
         view.label(
-            view.local("на компьютере.", "on your computer."),
+            view.local(
+                "на компьютере.",
+                "on your computer.",
+                "«Шығару» пәрменін таңдаңыз.",
+            ),
             line(top + 38, 34),
             22,
             false,
@@ -127,6 +136,7 @@ impl ReaderUi {
             view.local(
                 "Если диск извлечён, а экран остался,",
                 "If the drive is ejected but this screen stays,",
+                "Диск шығарылып, экран өзгермесе,",
             ),
             line(top + 13, 34),
             18,
@@ -137,6 +147,7 @@ impl ReaderUi {
             view.local(
                 "удерживайте кнопку питания 3 с.",
                 "hold the power button for 3 seconds.",
+                "қуат түймесін 3 сек басыңыз.",
             ),
             line(top + 47, 33),
             18,
@@ -261,11 +272,7 @@ impl ReaderUi {
         }
         rows.extend([
             (
-                if self.language == Language::Russian {
-                    "Главная"
-                } else {
-                    "Home"
-                },
+                self.language.tr3("Главная", "Home", "Басты бет"),
                 Command::Home,
                 Area(0, 0, 80, 80),
             ),
@@ -316,7 +323,7 @@ impl ReaderUi {
             reader,
             canvas,
             levels,
-            ru: self.language == Language::Russian,
+            language: self.language,
         };
         let mark = reader
             .state
@@ -333,7 +340,10 @@ impl ReaderUi {
                 let value = (u64::from(bytes) * 100 / total.max(1)).min(99);
                 (
                     value as usize,
-                    format!("{} {value}%", view.local("Индексация", "Indexing")),
+                    format!(
+                        "{} {value}%",
+                        view.local("Индексация", "Indexing", "Индекстеу")
+                    ),
                 )
             } else {
                 let pages = if reader.is_indexed() {
@@ -347,8 +357,8 @@ impl ReaderUi {
                     percent.unwrap_or(0) as usize,
                     format!(
                         "{} {chapter}    ·    {} {page}{pages}",
-                        view.local("Глава", "Chapter"),
-                        view.local("Стр.", "Page")
+                        view.local("Глава", "Chapter", "Тарау"),
+                        view.local("Стр.", "Page", "Бет")
                     ),
                 )
             };
@@ -413,11 +423,11 @@ impl ReaderUi {
                 }
                 Command::Open(panel) => {
                     let title = match panel {
-                        Panel::Typography => view.local("Шрифт", "Font"),
-                        Panel::Light => view.local("Свет", "Light"),
-                        Panel::Contents => view.local("Оглавление", "Contents"),
-                        Panel::Bookmarks => view.local("Закладки", "Bookmarks"),
-                        _ => view.local("Ещё", "More"),
+                        Panel::Typography => view.local("Шрифт", "Font", "Қаріп"),
+                        Panel::Light => view.local("Свет", "Light", "Жарық"),
+                        Panel::Contents => view.local("Оглавление", "Contents", "Мазмұн"),
+                        Panel::Bookmarks => view.local("Закладки", "Bookmarks", "Бетбелгі"),
+                        _ => view.local("Ещё", "More", "Тағы"),
                     };
                     view.canvas.action(command, cx, y + 34);
                     view.label(title, Area(x + 4, y + 55, w - 8, 30), 14, selected, true)?;
@@ -553,7 +563,7 @@ impl ReaderUi {
             canvas,
             reader,
             levels,
-            ru: self.language == Language::Russian,
+            language: self.language,
         };
         view.canvas.icon(Icon::Read, 38, 36, 0);
         view.label("Femto", Area(68, 11, 146, 49), 30, true, false)?;
@@ -587,8 +597,10 @@ impl ReaderUi {
                 }
                 _ => {
                     let title = match command {
-                        Command::Open(Panel::Recent) => view.local("Недавние", "Recent"),
-                        Command::Rescan => view.local("Обновить", "Refresh"),
+                        Command::Open(Panel::Recent) => {
+                            view.local("Недавние", "Recent", "Соңғылар")
+                        }
+                        Command::Rescan => view.local("Обновить", "Refresh", "Жаңарту"),
                         _ => name,
                     };
                     view.canvas.action(command, x + 39, cy);
@@ -623,11 +635,16 @@ pub(super) struct Sheet<'a> {
     pub(super) canvas: Canvas,
     pub(super) reader: &'a Reader,
     pub(super) levels: u16,
-    pub(super) ru: bool,
+    pub(super) language: Language,
 }
 impl Sheet<'_> {
-    pub(super) fn local(&self, ru: &'static str, en: &'static str) -> &'static str {
-        if self.ru { ru } else { en }
+    pub(super) fn local(
+        &self,
+        ru: &'static str,
+        en: &'static str,
+        kk: &'static str,
+    ) -> &'static str {
+        self.language.tr3(ru, en, kk)
     }
     pub(super) fn label(
         &mut self,
@@ -678,7 +695,7 @@ impl Sheet<'_> {
             .border(Area(16, 84, 448, 262), 15, if selected { 3 } else { 1 });
         let meta = &self.reader.document.metadata;
         self.label(
-            self.local("СЕЙЧАС ЧИТАЮ", "NOW READING"),
+            self.local("СЕЙЧАС ЧИТАЮ", "NOW READING", "ҚАЗІР ОҚЫП ЖАТЫРМЫН"),
             Area(201, 101, 240, 23),
             14,
             true,
@@ -704,15 +721,18 @@ impl Sheet<'_> {
                 let value = (u64::from(bytes) * 100 / total.max(1)).min(99);
                 (
                     value as usize,
-                    format!("{}  {value}%", self.local("Индексация", "Indexing")),
+                    format!(
+                        "{}  {value}%",
+                        self.local("Индексация", "Indexing", "Индекстеу")
+                    ),
                 )
             } else {
                 let page = self.reader.page_index() + 1;
                 let text = format!(
                     "{} {}   ·   {} {page}",
-                    self.local("Глава", "Ch."),
+                    self.local("Глава", "Ch.", "Тарау"),
                     self.reader.position().chapter + 1,
-                    self.local("стр.", "p.")
+                    self.local("стр.", "p.", "бет")
                 );
                 (pct.unwrap_or(0) as usize, text)
             };
@@ -730,7 +750,7 @@ impl Sheet<'_> {
         }
         self.canvas.border(Area(201, 280, 241, 45), 11, 2);
         self.label(
-            self.local("Продолжить", "Continue"),
+            self.local("Продолжить", "Continue", "Жалғастыру"),
             Area(210, 282, 182, 40),
             19,
             true,
@@ -752,14 +772,16 @@ impl Sheet<'_> {
                 self.local(
                     plural(count, ["Книга", "Книги", "Книг"]),
                     if count == 1 { "Book" } else { "Books" },
+                    "Кітап",
                 ),
             ),
-            (opened, self.local("Открыто", "Opened")),
+            (opened, self.local("Открыто", "Opened", "Ашылды")),
             (
                 marks,
                 self.local(
                     plural(marks, ["Закладка", "Закладки", "Закладок"]),
                     if marks == 1 { "Bookmark" } else { "Bookmarks" },
+                    "Бетбелгі",
                 ),
             ),
             (
@@ -767,6 +789,7 @@ impl Sheet<'_> {
                 self.local(
                     plural(clips, ["Цитата", "Цитаты", "Цитат"]),
                     if clips == 1 { "Clipping" } else { "Clippings" },
+                    "Үзінді",
                 ),
             ),
         ]

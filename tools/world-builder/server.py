@@ -38,7 +38,7 @@ def reader_language(profiles):
                 continue
             with path.open("rb") as stream:
                 state = json.loads(stream.read(4 * 1024 * 1024))
-            if isinstance(state, dict) and state.get("ui_language") in ("en", "ru"):
+            if isinstance(state, dict) and state.get("ui_language") in ("en", "ru", "kk"):
                 return state["ui_language"]
         except (OSError, ValueError, RecursionError):
             continue
@@ -194,8 +194,8 @@ class Workbench:
         if walks not in (0, 100, 1000):
             raise ValueError("Выберите 100 или 1000 партий")
         language = payload.get("language", "ru")
-        if language not in ("en", "ru"):
-            raise ValueError("Language must be en or ru")
+        if language not in ("en", "ru", "kk"):
+            raise ValueError("Language must be en, ru or kk")
         trial = Session(self.engine)
         try:
             packed = trial.start(payload)

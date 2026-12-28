@@ -117,19 +117,36 @@ pub fn prepare(
 ) -> Result<(), String> {
     let lang = ui.language();
     if screen.storage.is_none() {
-        return Err(lang.tr("Вставьте карту памяти", "Insert an SD card").into());
+        return Err(lang
+            .tr3(
+                "Вставьте карту памяти",
+                "Insert an SD card",
+                "SD картасын салыңыз",
+            )
+            .into());
     }
     if busy || ui.is_busy() || ui.is_scanning() || screen.catalog.is_busy() {
         return Err(lang
-            .tr("Дождитесь конца операции", "Finish the current task first")
+            .tr3(
+                "Дождитесь конца операции",
+                "Finish the current task first",
+                "Алдымен ағымдағы істі аяқтаңыз",
+            )
             .into());
     }
     power::wait_for_release()?;
-    let store = journal.ok_or(lang.tr("Карта только для чтения", "Cannot save to SD card"))?;
+    let store = journal.ok_or(lang.tr3(
+        "Карта только для чтения",
+        "Cannot save to SD card",
+        "SD картасына жазылмады",
+    ))?;
     crate::record_book_position(reader);
-    store
-        .save(&reader.state)
-        .map_err(|e| format!("{}: {e}", lang.tr("Ошибка записи", "Save failed")))?;
+    store.save(&reader.state).map_err(|e| {
+        format!(
+            "{}: {e}",
+            lang.tr3("Ошибка записи", "Save failed", "Сақталмады")
+        )
+    })?;
     let levels = if cfg!(feature = "grayscale") { 4 } else { 2 };
     let pixels = ui
         .render_usb_storage(reader, levels)
@@ -150,14 +167,26 @@ pub fn enter() -> ! {
 
 pub fn warning(outcome: Outcome, lang: femto_reader::ui::Language) -> Option<&'static str> {
     match outcome {
-        Outcome::StartFailed => {
-            Some(lang.tr("Ошибка подключения USB", "USB storage failed to start"))
-        }
-        Outcome::Timeout => Some(lang.tr("Компьютер не найден", "No USB host detected")),
-        Outcome::IoError => {
-            Some(lang.tr("Ошибка USB. Проверьте карту", "USB error. Check SD card"))
-        }
-        Outcome::Detached => Some(lang.tr("Связь по USB прервана", "USB connection lost")),
+        Outcome::StartFailed => Some(lang.tr3(
+            "Ошибка подключения USB",
+            "USB storage failed to start",
+            "USB жинақтауышы іске қосылмады",
+        )),
+        Outcome::Timeout => Some(lang.tr3(
+            "Компьютер не найден",
+            "No USB host detected",
+            "USB хосты табылмады",
+        )),
+        Outcome::IoError => Some(lang.tr3(
+            "Ошибка USB. Проверьте карту",
+            "USB error. Check SD card",
+            "USB қатесі. Картаны тексеріңіз",
+        )),
+        Outcome::Detached => Some(lang.tr3(
+            "Связь по USB прервана",
+            "USB connection lost",
+            "USB байланысы үзілді",
+        )),
         Outcome::Ejected | Outcome::Manual => None,
     }
 }

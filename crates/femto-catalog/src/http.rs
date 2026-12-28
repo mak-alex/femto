@@ -10,11 +10,31 @@ use std::{
 };
 pub use url::Url;
 
+/// Reader interface preference. Only known BCP 47 tags go on the wire.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Language {
+    English,
+    Russian,
+    Kazakh,
+}
+impl Language {
+    pub const fn code(self) -> &'static str {
+        match self {
+            Self::English => "en",
+            Self::Russian => "ru",
+            Self::Kazakh => "kk",
+        }
+    }
+}
+
 pub trait Stream: Read + Write {}
 impl<T: Read + Write> Stream for T {}
 /// Implementations enforce the limit on each wait and cancellation, and must document
 /// any uncancellable platform operations such as the host DNS resolver.
 pub trait Transport {
+    fn language(&self) -> Option<Language> {
+        None
+    }
     fn connect(
         &mut self,
         url: &Url,
@@ -22,7 +42,26 @@ pub trait Transport {
         cancelled: Arc<AtomicBool>,
     ) -> io::Result<Box<dyn Stream>>;
 }
+/// Per-request preference shared by discovery, redirects, OpenSearch and downloads.
+pub struct Localized<T>(pub T, pub Language);
+impl<T: Transport> Transport for Localized<T> {
+    fn language(&self) -> Option<Language> {
+        Some(self.1)
+    }
+    fn connect(
+        &mut self,
+        url: &Url,
+        wait: Limit,
+        cancelled: Arc<AtomicBool>,
+    ) -> io::Result<Box<dyn Stream>> {
+        self.0.connect(url, wait, cancelled)
+    }
+}
+
 impl<T: Transport + ?Sized> Transport for Box<T> {
+    fn language(&self) -> Option<Language> {
+        (**self).language()
+    }
     fn connect(
         &mut self,
         url: &Url,
@@ -51,7 +90,7 @@ fn invalid() -> io::Error {
         "invalid or oversized catalog HTTP response",
     )
 }
-fn check(wait: Limit, cancelled: &AtomicBool) -> io::Result<()> {
+pub(crate) fn check(wait: Limit, cancelled: &AtomicBool) -> io::Result<()> {
     if cancelled.load(Ordering::Acquire) {
         return Err(io::Error::new(
             io::ErrorKind::ConnectionAborted,
@@ -456,7 +495,10 @@ pub fn fetch_authenticated(
         Kind::Feed,
         &mut bytes,
     )?;
-    Ok(Catalog::parse(&bytes, &result.source)?)
+    Ok(match transport.language() {
+        Some(language) => Catalog::parse_for(&bytes, &result.source, language)?,
+        None => Catalog::parse(&bytes, &result.source)?,
+    })
 }
 
 fn receive(
@@ -471,6 +513,16 @@ fn receive(
     let offset = kind.offset();
     let mut url = crate::web_url(None, source)?;
     url.set_fragment(None);
+    // The native Foliowake API supplies its own paths. Never send its
+    // profile token to OPDS endpoints or follow an acquisition redirect.
+    let profile = auth.filter(|a| a.is_foliowake());
+    if let Some(profile) = profile
+        && (!matches!(kind, Kind::Book(_))
+            || profile.header_for(&url).is_none()
+            || !crate::foliowake::is_download(&url))
+    {
+        return Err(crate::Error::Url.into());
+    }
     let mut visited = BTreeSet::new();
     for redirect in 0..=5 {
         check(wait, &cancelled)?;
@@ -486,6 +538,9 @@ fn receive(
             stream,
             "GET {target} HTTP/1.1\r\nHost: {authority}\r\nUser-Agent: femto\r\nAccept: {accept}\r\nAccept-Encoding: identity\r\nConnection: close\r\n"
         )?;
+        if let Some(language) = transport.language() {
+            write!(stream, "Accept-Language: {}\r\n", language.code())?;
+        }
         if let Some(header) = auth.and_then(|auth| auth.header_for(&url)) {
             write!(stream, "Authorization: {header}\r\n")?;
         }
@@ -499,7 +554,10 @@ fn receive(
         if matches!(head.status, 301 | 302 | 303 | 307 | 308) {
             let location = head.location.as_deref().ok_or(Error::Redirect)?;
             let next = crate::web_url(Some(&url), location)?;
-            if redirect == 5 || (url.scheme() == "https" && next.scheme() == "http") {
+            if profile.is_some()
+                || redirect == 5
+                || (url.scheme() == "https" && next.scheme() == "http")
+            {
                 return Err(Error::Redirect);
             }
             url = next;

@@ -21,23 +21,30 @@ button:disabled{background:#59635c}small{color:#4a594f}progress{width:100%;accen
 <div id="results"></div>
 <script>
 const $=id=>document.getElementById(id),send=$('send'),files=$('files'),bar=$('bar');
-const en=document.documentElement.lang==='en';
+const lang=document.documentElement.lang,en=lang==='en',kk=lang==='kk';
 if(en){
  document.title=document.querySelector('h1').textContent='Send books to Picco';
  document.querySelector('p').textContent='Choose books on your phone or computer to save them to the reader’s SD card.';
  send.textContent='Choose books';
  document.querySelector('small').textContent='FB2, FB2.ZIP, FBZ, EPUB, OPUB and TXT up to 128 MiB each';
  $('status').textContent='Keep Wi-Fi on until the transfer finishes.';
+}else if(kk){
+ document.title=document.querySelector('h1').textContent='Picco-ға кітап жіберу';
+ document.querySelector('p').textContent='Телефоннан немесе компьютерден кітаптарды таңдаңыз. Олар құрылғының SD картасына сақталады.';
+ send.textContent='Кітаптарды таңдау';
+ document.querySelector('small').textContent='FB2, FB2.ZIP, FBZ, EPUB, OPUB және TXT. Әр файл 128 МиБ-тан аспауы керек.';
+ $('status').textContent='Жіберу аяқталғанша Wi-Fi желісін өшірмеңіз.';
 }
 send.onclick=()=>files.click();
 function upload(file){
- if(!file.size||file.size>134217728||!/[.](fb2([.]zip)?|fbz|epub|opub|txt)$/i.test(file.name))return en?'Check file format and size':'Проверьте формат и размер';
+ if(!file.size||file.size>134217728||!/[.](fb2([.]zip)?|fbz|epub|opub|txt)$/i.test(file.name))return kk?'Файл пішімі мен өлшемін тексеріңіз':en?'Check file format and size':'Проверьте формат и размер';
  return new Promise(resolve=>{
    const x=new XMLHttpRequest();
    x.open('PUT','/book');
    x.setRequestHeader('X-Book-Name',encodeURIComponent(file.name));
    x.upload.onprogress=e=>bar.value=e.loaded/file.size;
-   x.onloadend=()=>resolve(en?
+   x.onloadend=()=>resolve(kk?
+     ({201:'Сақталды',400:'Файл атауын тексеріңіз',409:'Файл бұрыннан бар',500:'SD картасына жазылмады'})[x.status]||'Байланысты тексеріңіз':en?
      ({201:'Saved',400:'Check filename',409:'File already exists',500:'Could not write to SD card'})[x.status]||'Check your connection':
      ({201:'Сохранено',400:'Проверьте имя файла',409:'Файл уже есть',500:'Ошибка записи на карту'})[x.status]||'Проверьте подключение');
    x.send(file);
@@ -47,14 +54,14 @@ files.onchange=async()=>{
  send.disabled=true; bar.hidden=false;
  let i=0;
  for(const file of files.files){
-   $('status').textContent=(en?'Sending ':'Передача ')+(++i)+(en?' of ':' из ')+files.files.length;
+   $('status').textContent=(kk?'Жіберілуде ':en?'Sending ':'Передача ')+(++i)+(kk?' / ':en?' of ':' из ')+files.files.length;
    bar.value=0;
    const row=document.createElement('p');
    row.textContent=file.name+' · '+await upload(file);
    $('results').prepend(row);
  }
  bar.hidden=true;files.value='';send.disabled=false;
- $('status').textContent=en?'Check the results below. Tap Finish on the reader to refresh your library.':'Проверьте результат ниже. Нажмите «Завершить» на читалке, чтобы обновить библиотеку.';
+ $('status').textContent=kk?'Нәтижені төменнен қараңыз. Кітапхананы жаңарту үшін құрылғыда «Аяқтау» түймесін басыңыз.':en?'Check the results below. Tap Finish on the reader to refresh your library.':'Проверьте результат ниже. Нажмите «Завершить» на читалке, чтобы обновить библиотеку.';
 };
 </script>
 </html>
