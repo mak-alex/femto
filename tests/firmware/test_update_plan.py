@@ -56,7 +56,7 @@ def backup(rows=ROWS):
 
 
 def manifest(candidate):
-    return {"image": "femto-picco.bin", "chip": "esp32s3", "bytes": len(candidate),
+    return {"image": "folioink-picco.bin", "chip": "esp32s3", "bytes": len(candidate),
             "sha256": planner.sha(candidate), "reference_app_offset": "0xE0000", "reference_app_size": "0xE70000"}
 
 
@@ -154,7 +154,7 @@ class UpdatePlanTests(unittest.TestCase):
 
     def test_packaging_checks_full_image_before_replacing_manifest(self):
         with tempfile.TemporaryDirectory() as folder:
-            path = Path(folder) / "femto-picco.bin"
+            path = Path(folder) / "folioink-picco.bin"
             path.write_bytes(image())
             command = [sys.executable, str(ROOT / "scripts/picco-image-manifest.py"), str(path), "2"]
             subprocess.run(command, check=True, capture_output=True)
@@ -170,12 +170,12 @@ class UpdatePlanTests(unittest.TestCase):
     def test_cli_emits_plan_without_mutating_inputs(self):
         with tempfile.TemporaryDirectory() as folder:
             folder = Path(folder)
-            files = {"backup.bin": bytes(backup()), "femto-picco.bin": image(),
+            files = {"backup.bin": bytes(backup()), "folioink-picco.bin": image(),
                      "manifest.json": json.dumps(manifest(image())).encode()}
             for name, data in files.items():
                 (folder / name).write_bytes(data)
             command = [sys.executable, str(ROOT / "scripts/picco-update-plan.py"),
-                       "--backup", str(folder / "backup.bin"), "--image", str(folder / "femto-picco.bin"),
+                       "--backup", str(folder / "backup.bin"), "--image", str(folder / "folioink-picco.bin"),
                        "--manifest", str(folder / "manifest.json")]
             result = subprocess.run(command, capture_output=True, check=True)
             self.assertEqual(json.loads(result.stdout)["kind"], "offline-picco-update-plan")

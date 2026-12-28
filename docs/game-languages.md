@@ -2,11 +2,11 @@
 
 [English](#english) · [Қазақша](#қазақша) · [Мастерская](world-builder.md)
 
-В [выпуске v0.2.0](https://github.com/mak-alex/femto/releases/tag/v0.2.0) доступны русский и английский. Для казахского нужны сборка Femto для разработки и трёхъязычный модуль [«Вий. Чёрная книга»](../crates/femto-rpg/tests/fixtures/Вий%20—%20Чёрная%20книга.fquest) из той же ветки. Старые модули работают и в новой сборке. Оставь на карте один файл каждого приключения с данным кодом и номером версии.
+В FolioInk 0.3.0 доступны русский, английский и казахский языки. Скачай трёхъязычную игру [«Вий. Чёрная книга»](https://github.com/mak-alex/folioink/releases/download/v0.3.0/viy-black-book.fquest) отдельно. Замени старый файл под прежним именем в `/folioink/games/`. Сохрани `/folioink/.saves/`.
 
 Открой **Игры**, выбери приключение и нажми **Язык игры** внизу экрана выбора героя или продолжения. Во время игры открой **Герой → Язык игры**. В «Чёрной книге» эта кнопка находится справа от **Подробнее**.
 
-- **Как на устройстве** следует настройке Femto.
+- **Как на устройстве** следует настройке FolioInk.
 - **Русский**, **English** и **Қазақша** действуют только для выбранного приключения. Можно сравнить перевод в той же сцене и вернуться обратно.
 - Если перевода нет, авторский текст остаётся в оригинале. Меню игры переключаются независимо.
 
@@ -32,7 +32,7 @@
 }
 ```
 
-Ключом служит исходная фраза целиком, включая регистр и пунктуацию. Одинаковый текст в нескольких местах получит один перевод в каждом языке. При изменении оригинала обнови ключи. Не переводи коды локаций, имена полей JSON, правила и флаги. Примеры полных словарей «Вия» доступны [на английском](../crates/femto-rpg/examples/viy-v3/en.json) и [на казахском](../crates/femto-rpg/examples/viy-v3/kk.json).
+Ключом служит исходная фраза целиком, включая регистр и пунктуацию. Одинаковый текст в нескольких местах получит один перевод в каждом языке. При изменении оригинала обнови ключи. Не переводи коды локаций, имена полей JSON, правила и флаги. Примеры полных словарей «Вия» доступны [на английском](../crates/folioink-rpg/examples/viy-v3/en.json) и [на казахском](../crates/folioink-rpg/examples/viy-v3/kk.json).
 
 Упаковщик пишет словари в конце таблицы FQST отдельными записями типа 6, отсортированными по коду языка. Одна и та же кампания использует общие сохранения с любым набором переводов. Добавление, правка или удаление только словарей совместимо с прежней партией. Изменение метаданных или мира может повлиять на совместимость.
 
@@ -40,7 +40,7 @@
 
 ## English
 
-The [v0.2.0 release](https://github.com/mak-alex/femto/releases/tag/v0.2.0) includes Russian and English. Use the development build and the [three-language Viy module](../crates/femto-rpg/tests/fixtures/Вий%20—%20Чёрная%20книга.fquest) for Kazakh. Keep only one copy of the same adventure revision on the card.
+FolioInk 0.3.0 supports English, Russian and Kazakh. Download [three-language Viy](https://github.com/mak-alex/folioink/releases/download/v0.3.0/viy-black-book.fquest) separately. Replace an earlier copy under its existing filename in `/folioink/games/`. Keep `/folioink/.saves/`.
 
 Open **Games**, select a story and choose **Language**. During play, choose **Hero → Game language**. Select **Use device language** or choose **English**, **Русский** or **Қазақша** for this story alone. A language switch preserves your turn, dice and progress. Missing translations display the original prose. Preferences are in `.saves/<id>.lang`.
 
@@ -48,7 +48,7 @@ The [workshop](world-builder.md#english) supports a source and two translations.
 
 ## Қазақша
 
-[v0.2.0 шығарылымында](https://github.com/mak-alex/femto/releases/tag/v0.2.0) орыс және ағылшын тілдері бар. Қазақша ойнау үшін әзірлеу нұсқасын және [«Вий. Қара кітап» ойынының үш тілдегі модулін](../crates/femto-rpg/tests/fixtures/Вий%20—%20Чёрная%20книга.fquest) қолданыңыз. Картада бір ойынның бір нұсқасынан бір ғана файл қалдырыңыз.
+FolioInk 0.3.0 қазақ, орыс және ағылшын тілдерін қолдайды. [«Вий. Қара кітап» ойынының үш тілдегі модулін](https://github.com/mak-alex/folioink/releases/download/v0.3.0/viy-black-book.fquest) бөлек жүктеңіз. `/folioink/games/` қалтасындағы бұрынғы файлды сол атаумен ауыстырыңыз. `/folioink/.saves/` қалтасын сақтаңыз.
 
 **Ойындар** бөлімінде ойынды таңдап, **Ойын тілі** түймесін басыңыз. Ойын барысында **Кейіпкер → Ойын тілі** мәзірін ашыңыз. **Құрылғыдағыдай** тармағын немесе осы ойынға ғана **Қазақша**, **Русский**, **English** тілдерінің бірін таңдаңыз. Тілді өзгерткенде жүріс, сүйек нәтижесі және ойын барысы сақталады. Аудармасы жоқ мәтін түпнұсқа тілінде көрінеді. Әр ойынның тіл таңдауы `.saves/<id>.lang` файлына жазылады.
 

@@ -13,7 +13,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-const LIBRARY: &str = "/sdcard/femto";
+const LIBRARY: &str = "/sdcard/folioink";
 const WINDOW: Duration = Duration::from_secs(600);
 const MAX_BOOK: usize = 128 * 1024 * 1024;
 const PAGE: &str = include_str!("transfer.html");

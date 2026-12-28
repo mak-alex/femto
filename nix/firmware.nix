@@ -19,5 +19,5 @@ in pkgs.mkShell {
   RUSTDOC = "${rust}/bin/rustdoc";
   IDF_COMPONENT_MANAGER = "0";
   ESP_IDF_TOOLS_INSTALL_DIR = "fromenv";
-  FEMTO_IDF_SHELL = "1";
+  FOLIOINK_IDF_SHELL = "1";
 }

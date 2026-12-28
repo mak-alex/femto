@@ -1,6 +1,6 @@
 use super::probe::Probe;
 use esp_idf_svc::{hal::modem::BluetoothModem, sys};
-use femto_remote::{discovery::Peer, reconnect::Retry};
+use folioink_remote::{discovery::Peer, reconnect::Retry};
 use std::time::Instant;
 
 pub struct Reconnecting {
@@ -102,9 +102,9 @@ impl Reconnecting {
 
     pub fn poll_input(
         &mut self,
-        reader: &femto_reader::state::ReaderState,
+        reader: &folioink_reader::state::ReaderState,
         allow_turn: bool,
-    ) -> Result<Option<femto_reader::remote::PageTurn>, String> {
+    ) -> Result<Option<folioink_reader::remote::PageTurn>, String> {
         match &mut self.attempt {
             Some(attempt) => attempt.poll_input(reader, allow_turn),
             None => Ok(None),

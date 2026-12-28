@@ -1,5 +1,5 @@
 //! Rows shown while choosing a network. No driver calls or credentials here.
-use femto_reader::ui::Language;
+use folioink_reader::ui::Language;
 
 #[derive(Clone, Copy)]
 pub(super) enum Connection<'a> {

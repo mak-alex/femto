@@ -876,7 +876,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "femto-catalog"
+name = "folioink-catalog"
 version = "0.1.0"
 dependencies = [
  "base64",
@@ -891,11 +891,11 @@ dependencies = [
 ]
 
 [[package]]
-name = "femto-kosync"
+name = "folioink-kosync"
 version = "0.1.0"
 dependencies = [
- "femto-catalog",
- "femto-reader",
+ "folioink-catalog",
+ "folioink-reader",
  "libc",
  "md-5",
  "serde",
@@ -906,7 +906,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "femto-microlink"
+name = "folioink-microlink"
 version = "0.1.0"
 dependencies = [
  "crc32fast",
@@ -929,19 +929,19 @@ dependencies = [
 ]
 
 [[package]]
-name = "femto-picco"
-version = "0.2.0"
+name = "folioink-picco"
+version = "0.3.0"
 dependencies = [
  "base64",
  "embuild",
  "esp-idf-svc",
- "femto-catalog",
- "femto-kosync",
- "femto-microlink",
- "femto-picco-board",
- "femto-reader",
- "femto-remote",
- "femto-rpg",
+ "folioink-catalog",
+ "folioink-kosync",
+ "folioink-microlink",
+ "folioink-picco-board",
+ "folioink-reader",
+ "folioink-remote",
+ "folioink-rpg",
  "log",
  "serde",
  "serde_json",
@@ -949,7 +949,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "femto-picco-board"
+name = "folioink-picco-board"
 version = "0.1.0"
 dependencies = [
  "serde",
@@ -958,7 +958,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "femto-reader"
+name = "folioink-reader"
 version = "0.1.0"
 dependencies = [
  "base64",
@@ -966,8 +966,8 @@ dependencies = [
  "encoding_rs",
  "epub-stream",
  "esp-idf-sys",
- "femto-remote",
- "femto-rpg",
+ "folioink-remote",
+ "folioink-rpg",
  "hypher",
  "png",
  "quick-xml",
@@ -990,14 +990,14 @@ dependencies = [
 ]
 
 [[package]]
-name = "femto-remote"
+name = "folioink-remote"
 version = "0.1.0"
 dependencies = [
  "hidreport",
 ]
 
 [[package]]
-name = "femto-rpg"
+name = "folioink-rpg"
 version = "0.1.0"
 dependencies = [
  "crc32fast",

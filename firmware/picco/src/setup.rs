@@ -1,7 +1,7 @@
 //! USB and network settings edited on the device.
 use crate::panel::Screen;
 use crate::services::{Form, Kind};
-use femto_reader::ui::{DeviceEvent, DeviceRow, DeviceRowKind, Language, ReaderUi};
+use folioink_reader::ui::{DeviceEvent, DeviceRow, DeviceRowKind, Language, ReaderUi};
 
 #[path = "wifi_menu.rs"]
 mod wifi_menu;

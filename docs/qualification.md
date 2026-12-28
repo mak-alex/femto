@@ -1,6 +1,6 @@
 # Prototype qualification
 
-Femto implements the portable reader, host simulator, Picco adapters, services, and reusable Rust tailnet client. Initial physical Picco testing establishes boot and embedded-specimen operation on one SE0400NQW47 device. The implementation is not yet qualified as a usable device firmware release.
+FolioInk implements the portable reader, host simulator, Picco adapters, services, and reusable Rust tailnet client. Initial physical Picco testing establishes boot and embedded-specimen operation on one SE0400NQW47 device. The implementation is not yet qualified as a usable device firmware release.
 
 The implementation status and the validation scope are separate. Host tests can establish parser behavior, source-position preservation, protocol transitions, and selected resource limits. Firmware compilation establishes that the pinned ESP-IDF APIs link. Neither establishes panel behavior, available heap, physical storage reliability, or recovery after an interrupted installation.
 
@@ -8,7 +8,7 @@ The implementation status and the validation scope are separate. Host tests can 
 
 | Requirement | Implementation and evidence | Remaining qualification |
 | --- | --- | --- |
-| EPUB/TXT and supported CSS | `femto-reader` document and layout modules, vendored `epub-stream`, reading/CSS/list/whitespace fixtures | Wider book corpus; parser allocation paths and device memory peaks |
+| EPUB/TXT and supported CSS | `folioink-reader` document and layout modules, vendored `epub-stream`, reading/CSS/list/whitespace fixtures | Wider book corpus; parser allocation paths and device memory peaks |
 | Images | PNG/JPEG decoding, CSS dimension constraints, page and allocation bounds, placeholder handling; image integration fixtures | Decoder peak memory and physical grayscale appearance |
 | Fonts, shaping, bidi and hyphenation | Custom/style/fallback fonts, Rustybuzz, Swash, Unicode direction/script handling and language-aware hyphenation; source and raster regression fixtures | Font/script coverage beyond the fixtures; physical readability and latency |
 | E-paper raster behavior | Grayscale hinting, pixel-aligned or fractional origins, bounded stroke adjustment, coverage adjustment, 2/4-level text quantization without RGB subpixels | Measured panel density, transfer function, waveform levels, and preferred settings |
@@ -23,7 +23,7 @@ OPDS 1.x, OAuth, full browser CSS, tables, and embedded EPUB font discovery are 
 
 ## Tailnet client
 
-`femto-microlink` is a reusable Rust crate with platform adapters. It reuses pinned Rust protocol and cryptographic implementations rather than wrapping C microlink. [Dependency assessment](dependencies.md) records the selected `tailscale-esp32` revision and the documentation-only tsnode assessment; unavailable tsnode source has not been API-, license-, or build-qualified.
+`folioink-microlink` is a reusable Rust crate with platform adapters. It reuses pinned Rust protocol and cryptographic implementations rather than wrapping C microlink. [Dependency assessment](dependencies.md) records the selected `tailscale-esp32` revision and the documentation-only tsnode assessment; unavailable tsnode source has not been API-, license-, or build-qualified.
 
 | Requirement | Implementation and evidence | Remaining qualification |
 | --- | --- | --- |
@@ -38,7 +38,7 @@ OPDS 1.x, OAuth, full browser CSS, tables, and embedded EPUB font discovery are 
 | Cancellation, reconnect and sleep | Joined owners, revoked authority on control loss, bounded reconnect scheduling and independent host restart tests | Device SDK cancellation deadlines, physical wake/reconnect and identity continuity |
 | Resource lifetime | Explicit session/queue/map limits, expiry rejection, idle transport-key retirement and paced discovery retries after failed sends | Physical heap/stack peaks, timing, energy use and erased-memory measurements |
 
-The migration fixture injects a local UDP outage in its own transport pump. It uses the production network owner, discovery selector and relay pool. It does not establish a real NAT traversal result or a relay-server failover result. Run it with `FEMTO_HEADSCALE_MIGRATION_ONLY=1 ./scripts/check-headscale`; the ordinary `./scripts/check-headscale` retains the broader control and service fixture. [Independent qualification](headscale-qualification.md) describes the fault models and checks.
+The migration fixture injects a local UDP outage in its own transport pump. It uses the production network owner, discovery selector and relay pool. It does not establish a real NAT traversal result or a relay-server failover result. Run it with `FOLIOINK_HEADSCALE_MIGRATION_ONLY=1 ./scripts/check-headscale`; the ordinary `./scripts/check-headscale` retains the broader control and service fixture. [Independent qualification](headscale-qualification.md) describes the fault models and checks.
 
 Expired transport sessions are removed by `Network::tick` through `DataPlane::maintain`. Low-level data-plane users must poll maintenance while retaining the owner. Dropping a session invokes the pinned protocol's key-zeroizing destructor. Owner-lifetime tests and source inspection do not inspect freed device memory. Failed discovery probes are discarded after definitive send errors; backpressure retains them and the existing discovery scheduler supplies fresh attempts.
 

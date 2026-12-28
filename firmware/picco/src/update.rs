@@ -4,7 +4,7 @@
 //! `/sdcard/update/firmware.bin` into the single application slot when it
 //! finds the pending marker beside it. It validates the image, keeps the
 //! marker until installation succeeds and then boots the application, so an
-//! interrupted installation resumes at the next start. Femto only stages the
+//! interrupted installation resumes at the next start. FolioInk only stages the
 //! package and restarts into recovery.
 //!
 //! Packages also come from the project's GitHub releases. A release carries
@@ -12,8 +12,8 @@
 //! fetches the manifest of the latest release, and downloads the image to
 //! the card when its version is newer. Installing is a separate step.
 use esp_idf_svc::sys;
-use femto_catalog::http;
-use femto_reader::ui::{UpdateStep, UpdateView};
+use folioink_catalog::http;
+use folioink_reader::ui::{UpdateStep, UpdateView};
 use release::{Manifest, VERSION_PREFIX};
 use std::{
     fs,
@@ -32,7 +32,7 @@ mod release;
 const PARTIAL: &str = "/sdcard/update/firmware.bin.part";
 
 /// Where a USB push leaves a package; the console writes below the data directory.
-const PUSHED: &str = "/sdcard/femto/firmware.bin";
+const PUSHED: &str = "/sdcard/folioink/firmware.bin";
 const PACKAGE: &str = "/sdcard/update/firmware.bin";
 const MARKER: &str = "/sdcard/update/.ota_pending";
 /// Image and segment headers precede the application description.
@@ -43,7 +43,7 @@ fn text(field: &[u8]) -> &str {
     core::str::from_utf8(&field[..end]).unwrap_or("")
 }
 
-/// The version of a femto application image, read from its description.
+/// The version of a folioink application image, read from its description.
 fn version(path: &Path) -> Option<String> {
     let mut head = [0u8; DESCRIPTION + 48];
     fs::File::open(path).ok()?.read_exact(&mut head).ok()?;
@@ -79,7 +79,7 @@ pub fn install() -> String {
             let _ = fs::remove_file(package);
             fs::rename(PUSHED, package).map_err(|e| e.to_string())?;
         }
-        version(package).ok_or("No femto update on the card")?;
+        version(package).ok_or("No FolioInk update on the card")?;
         fs::File::create(MARKER)
             .and_then(|marker| marker.sync_all())
             .map_err(|e| e.to_string())?;
@@ -165,7 +165,7 @@ fn download(manifest: &Manifest, received: &AtomicUsize) -> Result<(), String> {
     received.store(manifest.bytes as usize, Ordering::Relaxed);
     let verified = (|| -> Result<(), String> {
         let digest =
-            femto_reader::hashing::digest(fs::File::open(partial).map_err(|e| e.to_string())?)
+            folioink_reader::hashing::digest(fs::File::open(partial).map_err(|e| e.to_string())?)
                 .map_err(|e| e.to_string())?;
         let digest: String = digest.iter().map(|byte| format!("{byte:02x}")).collect();
         if held() != manifest.bytes
@@ -249,9 +249,9 @@ impl Updater {
     }
 
     /// The firmware update panel.
-    pub fn view(&self, lang: femto_reader::ui::Language) -> UpdateView {
-        let kk = lang == femto_reader::ui::Language::Kazakh;
-        let ru = lang == femto_reader::ui::Language::Russian;
+    pub fn view(&self, lang: folioink_reader::ui::Language) -> UpdateView {
+        let kk = lang == folioink_reader::ui::Language::Kazakh;
+        let ru = lang == folioink_reader::ui::Language::Russian;
         let megabytes = |bytes: u64| format!("{:.1}", bytes as f64 / 1e6);
         let installed = || {
             if kk {
@@ -380,7 +380,7 @@ impl Updater {
     }
 
     /// A short note for the status row when an update can be had.
-    pub fn notice(&self, lang: femto_reader::ui::Language) -> Option<String> {
+    pub fn notice(&self, lang: folioink_reader::ui::Language) -> Option<String> {
         match (&self.waiting, &self.step) {
             (Some(version), _) => Some(format!(
                 "{} {} {}",
@@ -409,7 +409,7 @@ impl Updater {
         operation: impl FnOnce() -> Result<T, String> + Send + 'static,
     ) -> Result<JoinHandle<Result<T, String>>, String> {
         std::thread::Builder::new()
-            .name("femto-update".into())
+            .name("folioink-update".into())
             .stack_size(64 * 1024)
             .spawn(operation)
             .map_err(|e| e.to_string())

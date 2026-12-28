@@ -5,5 +5,5 @@ let
 in
 pkgs.mkShell {
   packages = with pkgs; [ cmake pkg-config git xxhash zlib freetype ];
-  FEMTO_ORACLE_SHELL = "1";
+  FOLIOINK_ORACLE_SHELL = "1";
 }

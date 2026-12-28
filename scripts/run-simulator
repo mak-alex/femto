@@ -44,7 +44,7 @@ fi
 if [[ -n ${DISPLAY:-} ]]; then
     unset WAYLAND_DISPLAY
 fi
-exec cargo run --locked --features desktop --bin femto-simulator -- \
+exec cargo run --locked --features desktop --bin folioink-simulator -- \
     ${book:+"$book"} --library "$library" --default-language ru "${language[@]}" --separate-state-if-busy \
     --font tests/fixtures/DejaVuSerif.ttf --fallback-font tests/fixtures/DejaVuSans.ttf \
     "${args[@]}"

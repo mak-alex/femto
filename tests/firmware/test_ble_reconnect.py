@@ -8,8 +8,8 @@ ROOT = Path(__file__).resolve().parents[2]
 HARNESS = r'''
 #![allow(dead_code, non_snake_case, non_upper_case_globals)]
 extern crate self as esp_idf_svc;
-extern crate self as femto_remote;
-extern crate self as femto_reader;
+extern crate self as folioink_remote;
+extern crate self as folioink_reader;
 extern crate self as log;
 #[macro_export] macro_rules! info { ($($args:tt)*) => {}; }
 #[path="__POLICY__"] pub mod reconnect;
@@ -150,7 +150,7 @@ __OWNER__
 class BleReconnectTests(unittest.TestCase):
     def test_production_owner_orders_driver_lifetimes_and_stops_on_failure(self):
         owner = (ROOT / 'firmware/picco/src/bluetooth/reconnect.rs').read_text()
-        policy = ROOT / 'crates/femto-remote/src/reconnect.rs'
+        policy = ROOT / 'crates/folioink-remote/src/reconnect.rs'
         with tempfile.TemporaryDirectory() as directory:
             source = Path(directory) / 'reconnect.rs'
             binary = Path(directory) / 'reconnect'

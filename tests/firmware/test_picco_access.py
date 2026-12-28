@@ -39,7 +39,7 @@ class PiccoAccess(unittest.TestCase):
         self.enterContext(patch.object(access, "device_number", return_value="166:12"))
         self.uid = self.enterContext(patch.object(access.os, "geteuid", return_value=0))
         self.udev = self.enterContext(patch.object(access.subprocess, "run"))
-        self.rule = rules / "70-femto-picco-02abcdef1234.rules"
+        self.rule = rules / "70-folioink-picco-02abcdef1234.rules"
         self.output = self.enterContext(redirect_stdout(StringIO()))
 
     def test_install_twice_show_and_remove_touch_only_this_serial(self):

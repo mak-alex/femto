@@ -1,5 +1,5 @@
 use esp_idf_svc::sys;
-use femto_picco_board::console::{CHUNK_BYTES, Command, Parser, crc32};
+use folioink_picco_board::console::{CHUNK_BYTES, Command, Parser, crc32};
 use std::{
     fs,
     io::Write,
@@ -8,7 +8,7 @@ use std::{
 };
 
 /// File commands are confined to the device data directory.
-const ROOT: &str = "/sdcard/femto";
+const ROOT: &str = "/sdcard/folioink";
 const CHUNK_TIMEOUT_MS: u32 = 5000;
 /// How often an unanswered acknowledgement is repeated.
 const ACK_REPEAT_MS: u32 = 1000;
@@ -83,7 +83,7 @@ impl Console {
     pub fn timing(&self, message: std::fmt::Arguments<'_>) {
         if self.enabled && unsafe { sys::usb_serial_jtag_is_connected() } {
             let ms = unsafe { sys::esp_timer_get_time() } / 1000;
-            let line = format!("I ({ms}) femto_picco: {message}\r\n");
+            let line = format!("I ({ms}) folioink_picco: {message}\r\n");
             // The reader never waits for a host to drain timing reports.
             unsafe { sys::usb_serial_jtag_write_bytes(line.as_ptr().cast(), line.len(), 0) };
         }
@@ -273,7 +273,7 @@ fn put(len: u32, crc: u32, path: &Path) -> Result<(), String> {
 
 /// A fixed read-only query. File commands remain confined to ROOT.
 pub fn dump_card() {
-    let report = femto_reader::state::card::inventory(Path::new("/sdcard"));
+    let report = folioink_reader::state::card::inventory(Path::new("/sdcard"));
     let mut out = std::io::stdout().lock();
     let Ok(bytes) = serde_json::to_vec(&report) else {
         let _ = writeln!(out, "USB card: end");

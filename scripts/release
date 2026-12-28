@@ -8,11 +8,11 @@ version="${1:?usage: scripts/release X.Y.Z}"
 [[ "$(git branch --show-current)" == main ]] || { echo 'release from main' >&2; exit 1; }
 [[ -z "$(git status --porcelain)" ]] || { echo 'working tree is not clean' >&2; exit 1; }
 # The reader compares this version with a release's; see firmware/picco/src/update.rs.
-sed -i -E "s/^CONFIG_APP_PROJECT_VER=.*/CONFIG_APP_PROJECT_VER=\"femto-$version\"/" firmware/picco/sdkconfig.defaults
+sed -i -E "s/^CONFIG_APP_PROJECT_VER=.*/CONFIG_APP_PROJECT_VER=\"folioink-$version\"/" firmware/picco/sdkconfig.defaults
 sed -i -E "0,/^version = .*/s//version = \"$version\"/" firmware/picco/Cargo.toml
-sed -i -E "/^name = \"femto-picco\"$/{n;s/^version = .*/version = \"$version\"/}" firmware/picco/Cargo.lock
+sed -i -E "/^name = \"folioink-picco\"$/{n;s/^version = .*/version = \"$version\"/}" firmware/picco/Cargo.lock
 ./scripts/check
 git commit -q --allow-empty -am "Release $version"
-git tag -a "v$version" -m "Femto $version"
+git tag -a "v$version" -m "FolioInk $version"
 git push origin main "v$version"
 echo "Tagged v$version; the Release workflow publishes it."

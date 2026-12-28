@@ -16,7 +16,7 @@ use esp_idf_svc::{
     },
     hal::modem::BluetoothModem,
 };
-use femto_remote::scan::Inventory;
+use folioink_remote::scan::Inventory;
 use std::{
     sync::{Arc, Mutex},
     time::{Duration, Instant},
@@ -69,9 +69,9 @@ impl Service {
 
     pub fn poll_input(
         &mut self,
-        reader: &femto_reader::state::ReaderState,
+        reader: &folioink_reader::state::ReaderState,
         allow_turn: bool,
-    ) -> Result<Option<femto_reader::remote::PageTurn>, String> {
+    ) -> Result<Option<folioink_reader::remote::PageTurn>, String> {
         match self {
             Self::Scan(_) => Ok(None),
             Self::Probe(probe) => probe.poll_input(reader, allow_turn),
@@ -97,7 +97,7 @@ pub struct Scanner {
 
 impl Scanner {
     pub fn open(modem: BluetoothModem<'static>) -> Result<Option<Self>, String> {
-        let marker = match std::fs::symlink_metadata("/sdcard/femto/bluetooth-scan") {
+        let marker = match std::fs::symlink_metadata("/sdcard/folioink/bluetooth-scan") {
             Ok(metadata) => metadata,
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
             Err(error) => return Err(format!("scan marker: {error}")),

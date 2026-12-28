@@ -13,18 +13,18 @@ spec.loader.exec_module(repro)
 
 class ReproTests(unittest.TestCase):
     def test_explicit_variant_overrides_ambient_sdk_configuration(self):
-        inherited = {"FEMTO_PICCO_BLUETOOTH": "1", "FEMTO_PICCO_GRAYSCALE": "1",
+        inherited = {"FOLIOINK_PICCO_BLUETOOTH": "1", "FOLIOINK_PICCO_GRAYSCALE": "1",
                      "ESP_IDF_SDKCONFIG": "foreign", "ESP_IDF_SDKCONFIG_DEFAULTS": "foreign",
-                     "FEMTO_IDF_SHELL": "1", "FEMTO_PICCO_BUILD_NAMESPACE": "1"}
+                     "FOLIOINK_IDF_SHELL": "1", "FOLIOINK_PICCO_BUILD_NAMESPACE": "1"}
         with patch.dict(os.environ, inherited):
             for bluetooth in (False, True):
                 for levels in (2, 4):
                     env = repro.build_environment(Path("fresh"), Path("artifacts"), levels, bluetooth)
-                    self.assertEqual(env["FEMTO_PICCO_BLUETOOTH"], str(int(bluetooth)))
-                    self.assertEqual(env["FEMTO_PICCO_GRAYSCALE"], str(int(levels == 4)))
+                    self.assertEqual(env["FOLIOINK_PICCO_BLUETOOTH"], str(int(bluetooth)))
+                    self.assertEqual(env["FOLIOINK_PICCO_GRAYSCALE"], str(int(levels == 4)))
                     self.assertEqual(env["CARGO_TARGET_DIR"], "fresh")
                     self.assertEqual(env["CARGO_BUILD_JOBS"], "1")
-                    for key in inherited.keys() - {"FEMTO_PICCO_BLUETOOTH", "FEMTO_PICCO_GRAYSCALE"}:
+                    for key in inherited.keys() - {"FOLIOINK_PICCO_BLUETOOTH", "FOLIOINK_PICCO_GRAYSCALE"}:
                         self.assertNotIn(key, env)
 
     def test_input_inventory_catches_add_remove_change_and_ignores_build_outputs(self):

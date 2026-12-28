@@ -1,8 +1,8 @@
 //! Exit policy for the dedicated USB storage boot. No filesystem access.
-use femto_picco_board::battery::Power;
+use folioink_picco_board::battery::Power;
 use std::time::Duration;
 
-/// Codes 2 through 5 are also returned by femto_msc_poll.
+/// Codes 2 through 5 are also returned by folioink_msc_poll.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(i32)]
 pub enum Outcome {

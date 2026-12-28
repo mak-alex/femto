@@ -51,7 +51,7 @@ static int sdmmc_read_sectors(sdmmc_card_t *c, void *dst, size_t lba, size_t n) 
     return ESP_OK;
 }
 
-#include "../../components/femto_msc/femto_msc.c"
+#include "../../components/folioink_msc/folioink_msc.c"
 
 static uint8_t *data[256];
 static uint16_t bytes[256];
@@ -76,24 +76,24 @@ bool dcd_edpt_xfer(uint8_t p, uint8_t ep, uint8_t *buf, uint16_t n) {
 
 static int complete(uint8_t ep) {
     dcd_event_xfer_complete(0, ep, bytes[ep], XFER_RESULT_SUCCESS, false);
-    return femto_msc_poll();
+    return folioink_msc_poll();
 }
 
 static void configure_host(void) {
     tusb_control_request_t cfg = {.bRequest = TUSB_REQ_SET_CONFIGURATION, .wValue = 1};
     dcd_event_setup_received(0, (uint8_t *)&cfg, false);
-    assert(femto_msc_poll() == CONNECTED);
+    assert(folioink_msc_poll() == CONNECTED);
     assert(complete(0x80) == CONNECTED);
 }
 
 static void connect_host(void) {
-    assert(femto_msc_start(&card) == ESP_OK && !serial_enabled);
-    assert(femto_msc_start(&card) == ESP_ERR_INVALID_STATE);
+    assert(folioink_msc_start(&card) == ESP_OK && !serial_enabled);
+    assert(folioink_msc_start(&card) == ESP_ERR_INVALID_STATE);
     dcd_event_bus_reset(0, TUSB_SPEED_FULL, false);
-    assert(femto_msc_poll() == WAITING);
+    assert(folioink_msc_poll() == WAITING);
     configure_host();
     now += 2 * ATTACH_US;
-    assert(femto_msc_poll() == CONNECTED);
+    assert(folioink_msc_poll() == CONNECTED);
 }
 
 static void command(uint8_t code, uint8_t flags, uint8_t sectors) {
@@ -120,27 +120,27 @@ static void status(uint8_t expected, int after_ack) {
     msc_csw_t csw;
     memcpy(&csw, data[0x81], sizeof(csw));
     assert(csw.signature == MSC_CSW_SIGNATURE && csw.tag == 7 && csw.status == expected);
-    assert(femto_msc_poll() == CONNECTED);
+    assert(folioink_msc_poll() == CONNECTED);
     assert(complete(0x81) == after_ack);
 }
 
 int main(void) {
-    femto_storage_prepare();
-    assert(!femto_storage_take()); // power-on
+    folioink_storage_prepare();
+    assert(!folioink_storage_take()); // power-on
     reason = ESP_RST_SW;
-    assert(!femto_storage_take());
-    femto_storage_prepare();
-    assert(femto_storage_take() && !femto_storage_take());
-    femto_storage_finish(EJECTED);
-    assert(femto_storage_result() == EJECTED && !femto_storage_result());
+    assert(!folioink_storage_take());
+    folioink_storage_prepare();
+    assert(folioink_storage_take() && !folioink_storage_take());
+    folioink_storage_finish(EJECTED);
+    assert(folioink_storage_result() == EJECTED && !folioink_storage_result());
 
-    assert(femto_msc_start(NULL) == ESP_ERR_INVALID_ARG);
+    assert(folioink_msc_start(NULL) == ESP_ERR_INVALID_ARG);
     sdmmc_card_t invalid = {true, {16, 4096}};
-    assert(femto_msc_start(&invalid) == ESP_ERR_INVALID_ARG && serial_enabled);
-    assert(femto_msc_start(&card) == ESP_OK);
+    assert(folioink_msc_start(&invalid) == ESP_ERR_INVALID_ARG && serial_enabled);
+    assert(folioink_msc_start(&card) == ESP_OK);
     now += ATTACH_US;
-    assert(femto_msc_poll() == TIMEOUT);
-    femto_msc_stop();
+    assert(folioink_msc_poll() == TIMEOUT);
+    folioink_msc_stop();
     assert(serial_enabled);
 
     connect_host();
@@ -165,15 +165,15 @@ int main(void) {
     assert(bytes[0x81] == 512 && !memcmp(data[0x81], sd + 9 * 512, 512));
     assert(complete(0x81) == CONNECTED);
     status(MSC_CSW_STATUS_PASSED, CONNECTED);
-    assert(femto_msc_busy());
+    assert(folioink_msc_busy());
     now += QUIET_US;
-    assert(!femto_msc_busy());
+    assert(!folioink_msc_busy());
     assert(tud_msc_write10_cb(0, UINT32_MAX, 0, sd, 512) < 0);
     assert(tud_msc_write10_cb(0, 15, 0, sd, 1024) < 0);
     assert(tud_msc_write10_cb(0, 0, 0, sd, 511) < 0);
     command(SCSI_CMD_PREVENT_ALLOW_MEDIUM_REMOVAL, 1, 0);
     status(MSC_CSW_STATUS_PASSED, CONNECTED);
-    assert(femto_msc_busy());
+    assert(folioink_msc_busy());
     command(SCSI_CMD_START_STOP_UNIT, 2, 0);
     status(MSC_CSW_STATUS_FAILED, CONNECTED);
     command(SCSI_CMD_REQUEST_SENSE, 18, 0);
@@ -187,7 +187,7 @@ int main(void) {
     command(SCSI_CMD_START_STOP_UNIT, 2, 0);
     assert(!tud_msc_test_unit_ready_cb(0));
     status(MSC_CSW_STATUS_PASSED, EJECTED);
-    femto_msc_stop();
+    folioink_msc_stop();
 
     // Losing the status packet must neither reopen the card after a USB
     // reset nor leave the transfer boot waiting indefinitely for the host.
@@ -196,15 +196,15 @@ int main(void) {
     assert(bytes[0x81] == sizeof(msc_csw_t));
     now += QUIET_US - 1;
     dcd_event_bus_reset(0, TUSB_SPEED_FULL, false);
-    assert(femto_msc_poll() == CONNECTED);
+    assert(folioink_msc_poll() == CONNECTED);
     configure_host();
-    assert(femto_msc_busy() && !tud_msc_test_unit_ready_cb(0));
+    assert(folioink_msc_busy() && !tud_msc_test_unit_ready_cb(0));
     uint8_t buf[512] = {0};
     assert(tud_msc_write10_cb(0, 1, 0, buf, sizeof(buf)) < 0 && sd[512] == 0x42);
     assert(tud_msc_read10_cb(0, 1, 0, buf, sizeof(buf)) < 0 && buf[0] == 0);
     now++;
-    assert(femto_msc_poll() == DISCONNECTED);
-    femto_msc_stop();
+    assert(folioink_msc_poll() == DISCONNECTED);
+    folioink_msc_stop();
 
     // A retry after the reset receives a failed CSW. Its ACK must not be
     // confused with the original command's successful CSW.
@@ -215,15 +215,15 @@ int main(void) {
     command(SCSI_CMD_START_STOP_UNIT, 2, 0);
     status(MSC_CSW_STATUS_FAILED, CONNECTED);
     now += QUIET_US;
-    assert(femto_msc_poll() == DISCONNECTED);
-    femto_msc_stop();
+    assert(folioink_msc_poll() == DISCONNECTED);
+    folioink_msc_stop();
 
     // The host can also vanish without sending a reset.
     connect_host();
     command(SCSI_CMD_START_STOP_UNIT, 2, 0);
     now += QUIET_US;
-    assert(femto_msc_poll() == DISCONNECTED);
-    femto_msc_stop();
+    assert(folioink_msc_poll() == DISCONNECTED);
+    folioink_msc_stop();
 
     // A new USB configuration supersedes the old removal lock. Without
     // a replacement configuration, end the abandoned session after a minute.
@@ -232,29 +232,29 @@ int main(void) {
     status(MSC_CSW_STATUS_PASSED, CONNECTED);
     dcd_event_bus_reset(0, TUSB_SPEED_FULL, false);
     configure_host();
-    assert(!femto_msc_busy() && tud_msc_test_unit_ready_cb(0));
+    assert(!folioink_msc_busy() && tud_msc_test_unit_ready_cb(0));
     command(SCSI_CMD_PREVENT_ALLOW_MEDIUM_REMOVAL, 1, 0);
     status(MSC_CSW_STATUS_PASSED, CONNECTED);
     dcd_event_bus_reset(0, TUSB_SPEED_FULL, false);
-    assert(femto_msc_poll() == CONNECTED);
+    assert(folioink_msc_poll() == CONNECTED);
     now += ATTACH_US;
-    assert(femto_msc_poll() == DISCONNECTED);
-    femto_msc_stop();
+    assert(folioink_msc_poll() == DISCONNECTED);
+    folioink_msc_stop();
 
     connect_host();
     dcd_event_bus_signal(0, DCD_EVENT_SUSPEND, false);
-    assert(femto_msc_poll() == CONNECTED);
+    assert(folioink_msc_poll() == CONNECTED);
     dcd_event_bus_signal(0, DCD_EVENT_UNPLUGGED, false);
-    assert(femto_msc_poll() == DISCONNECTED);
-    femto_msc_stop();
+    assert(folioink_msc_poll() == DISCONNECTED);
+    folioink_msc_stop();
 
     connect_host();
     io_fault = true;
     command(SCSI_CMD_START_STOP_UNIT, 2, 0);
     status(MSC_CSW_STATUS_FAILED, CONNECTED);
     now += QUIET_US;
-    assert(femto_msc_poll() == IO_ERROR);
-    femto_msc_stop();
+    assert(folioink_msc_poll() == IO_ERROR);
+    folioink_msc_stop();
 
     connect_host();
     command(SCSI_CMD_WRITE_10, 0, 1);
@@ -262,8 +262,8 @@ int main(void) {
     status(MSC_CSW_STATUS_FAILED, CONNECTED);
     assert(!tud_msc_test_unit_ready_cb(0));
     now += QUIET_US;
-    assert(femto_msc_poll() == IO_ERROR);
-    femto_msc_stop();
+    assert(folioink_msc_poll() == IO_ERROR);
+    folioink_msc_stop();
     assert(serial_enabled);
     puts("Picco MSC host tests passed");
 }

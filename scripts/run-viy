@@ -6,9 +6,9 @@ if [[ ${1:-} == --v2 ]]; then
     shift
     library=output/viy
     name='Вий — Три ночи'
-    python3 -B crates/femto-rpg/pack.py "crates/femto-rpg/examples/viy-mud/$name.json" "$library/games/$name.fquest"
+    python3 -B crates/folioink-rpg/pack.py "crates/folioink-rpg/examples/viy-mud/$name.json" "$library/games/$name.fquest"
 else
     library=output/viy-v3
-    python3 -B crates/femto-rpg/examples/viy-v3/build.py "$library/games/Вий — Чёрная книга.fquest"
+    python3 -B crates/folioink-rpg/examples/viy-v3/build.py "$library/games/Вий — Чёрная книга.fquest"
 fi
 exec ./scripts/run-simulator --library "$library" --games --state "$library/reader.json" "$@"

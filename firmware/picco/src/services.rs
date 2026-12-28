@@ -106,13 +106,13 @@ pub struct Kosync {
     device_id: String,
 }
 fn default_sync_server() -> String {
-    femto_kosync::DEFAULT_SERVER.into()
+    folioink_kosync::DEFAULT_SERVER.into()
 }
 fn default_route() -> String {
     "lan".into()
 }
 fn default_device() -> String {
-    "Femto".into()
+    "FolioInk".into()
 }
 impl Default for Kosync {
     fn default() -> Self {
@@ -137,8 +137,8 @@ impl Kosync {
     pub fn uses_tailnet(&self) -> bool {
         self.route == "tailnet"
     }
-    pub fn settings(&self) -> Result<femto_kosync::config::Settings, String> {
-        femto_kosync::config::Settings::from_json(&bytes(self)).map_err(|e| e.to_string())
+    pub fn settings(&self) -> Result<folioink_kosync::config::Settings, String> {
+        folioink_kosync::config::Settings::from_json(&bytes(self)).map_err(|e| e.to_string())
     }
 }
 impl Form for Kosync {
@@ -218,7 +218,7 @@ impl Catalog {
         load(Self::KEY)
     }
     fn origin(&self) -> Option<String> {
-        femto_catalog::http::Url::parse(&self.url)
+        folioink_catalog::http::Url::parse(&self.url)
             .ok()
             .map(|url| url.origin().ascii_serialization())
     }
@@ -235,7 +235,7 @@ impl Catalog {
                 &self.url,
                 self.tailnet_origins.clone(),
                 &self.token,
-                "/sdcard/femto".into(),
+                "/sdcard/folioink".into(),
             )
             .map(Some);
         }
@@ -243,7 +243,7 @@ impl Catalog {
             None
         } else {
             Some(
-                femto_catalog::auth::BasicAuth::new(
+                folioink_catalog::auth::BasicAuth::new(
                     &self.url,
                     &self.username,
                     &self.password,
@@ -256,7 +256,7 @@ impl Catalog {
             self.url.clone(),
             self.tailnet_origins.clone(),
             auth,
-            "/sdcard/femto".into(),
+            "/sdcard/folioink".into(),
         )
         .map(Some)
     }
@@ -354,7 +354,7 @@ impl Default for Tailnet {
             version: 1,
             host: "controlplane.tailscale.com".into(),
             port: 443,
-            hostname: "femto-picco".into(),
+            hostname: "folioink-picco".into(),
             auth_key: None,
         }
     }
@@ -364,8 +364,8 @@ impl Tailnet {
     pub fn load() -> Self {
         load(Self::KEY)
     }
-    pub fn config(&self) -> Result<femto_microlink::device_config::Config, String> {
-        femto_microlink::device_config::Config::parse(&bytes(self)).map_err(Into::into)
+    pub fn config(&self) -> Result<folioink_microlink::device_config::Config, String> {
+        folioink_microlink::device_config::Config::parse(&bytes(self)).map_err(Into::into)
     }
 }
 impl Form for Tailnet {
@@ -415,12 +415,12 @@ pub fn forms() -> [Box<dyn Form>; 3] {
 /// and deletes the files so that credentials stop living on removable media.
 pub fn import_from_card() {
     let read = |name: &str| {
-        std::fs::read(format!("/sdcard/femto/{name}"))
+        std::fs::read(format!("/sdcard/folioink/{name}"))
             .ok()
             .map(Zeroizing::new)
     };
     let remove = |name: &str| {
-        if let Err(error) = std::fs::remove_file(format!("/sdcard/femto/{name}")) {
+        if let Err(error) = std::fs::remove_file(format!("/sdcard/folioink/{name}")) {
             log::warn!("Cannot remove {name} from the card: {error}");
         }
     };

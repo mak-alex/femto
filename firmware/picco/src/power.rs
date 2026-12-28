@@ -119,7 +119,7 @@ impl Awake {
             sys::esp_pm_lock_create(
                 sys::esp_pm_lock_type_t_ESP_PM_NO_LIGHT_SLEEP,
                 0,
-                c"femto".as_ptr(),
+                c"folioink".as_ptr(),
                 &mut lock,
             )
         })?;

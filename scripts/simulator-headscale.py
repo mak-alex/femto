@@ -14,8 +14,8 @@ root = Path(__file__).resolve().parent.parent
 os.chdir(root)
 folder = Path(sys.argv[1])
 port = int(sys.argv[2])
-relay_only = os.environ.get("FEMTO_SIMULATOR_RELAY_ONLY") == "1"
-https = os.environ.get("FEMTO_SIMULATOR_HTTPS") == "1"
+relay_only = os.environ.get("FOLIOINK_SIMULATOR_RELAY_ONLY") == "1"
+https = os.environ.get("FOLIOINK_SIMULATOR_HTTPS") == "1"
 output = root / "output/simulator-headscale"
 output.mkdir(parents=True, exist_ok=True)
 report = root / "output/headscale-simulator.json"
@@ -64,7 +64,7 @@ try:
         directory = folder / name
         directory.mkdir(mode=0o700)
         config = directory / "tailnet.json"
-        config.write_text(json.dumps({"version": 1, "host": "localhost", "port": port, "hostname": "femto-native-test", "auth_key": (folder / "auth.key").read_text().strip()}))
+        config.write_text(json.dumps({"version": 1, "host": "localhost", "port": port, "hostname": "folioink-native-test", "auth_key": (folder / "auth.key").read_text().strip()}))
         config.chmod(0o600)
         return directory
 
@@ -74,8 +74,8 @@ try:
             extra = (*extra, "--tailnet-relay-only", "--tailnet-relay-ca", str(folder / "root.der"))
         if https:
             extra = (*extra, "--tailnet-service-ca", str(folder / "root.der"))
-        app = subprocess.Popen(["target/debug/femto-simulator", "tests/fixtures/sample.epub", "--font", "tests/fixtures/DejaVuSerif.ttf", "--state", str(directory / "reader.json"), "--tailnet-directory", str(directory), "--tailnet-endpoint", f"127.0.0.1:{port}", "--tailnet-ca", str(ca), *extra], env=env, stderr=subprocess.PIPE)
-        window = wait_for(lambda: subprocess.run(["xdotool", "search", "--name", "^Femto"], env=env, capture_output=True, text=True, timeout=5).stdout.strip(), "window")
+        app = subprocess.Popen(["target/debug/folioink-simulator", "tests/fixtures/sample.epub", "--font", "tests/fixtures/DejaVuSerif.ttf", "--state", str(directory / "reader.json"), "--tailnet-directory", str(directory), "--tailnet-endpoint", f"127.0.0.1:{port}", "--tailnet-ca", str(ca), *extra], env=env, stderr=subprocess.PIPE)
+        window = wait_for(lambda: subprocess.run(["xdotool", "search", "--name", "^FolioInk"], env=env, capture_output=True, text=True, timeout=5).stdout.strip(), "window")
         xdo("windowfocus", window)
         wait_for(lambda: " - page " in xdo("getwindowname", window).stdout, "reader startup")
         index = 8 if "--catalog-directory" in extra else 7  # Settings; Tailnet is its first row.
@@ -163,7 +163,7 @@ try:
         xdo("key", "--delay", "150", "Down", "Down", "Return")
         wait_for(services.acquired.exists, "tailnet EPUB publication")
         assert services.acquired.read_bytes() == services.epub
-        assert not list(services.books.glob(".femto-download-*.part"))
+        assert not list(services.books.glob(".folioink-download-*.part"))
         quit()
         assert unlocked(directory)
 

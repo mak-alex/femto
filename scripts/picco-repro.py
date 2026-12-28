@@ -40,9 +40,9 @@ def verify_inputs(root, expected):
 
 def build_environment(target, destination, levels, bluetooth):
     env = dict(os.environ, CARGO_TARGET_DIR=str(target), CARGO_BUILD_JOBS="1",
-               FEMTO_PICCO_OUTPUT=str(destination), FEMTO_PICCO_GRAYSCALE=str(int(levels == 4)),
-               FEMTO_PICCO_BLUETOOTH=str(int(bluetooth)))
-    for key in ("FEMTO_IDF_SHELL", "FEMTO_PICCO_BUILD_NAMESPACE",
+               FOLIOINK_PICCO_OUTPUT=str(destination), FOLIOINK_PICCO_GRAYSCALE=str(int(levels == 4)),
+               FOLIOINK_PICCO_BLUETOOTH=str(int(bluetooth)))
+    for key in ("FOLIOINK_IDF_SHELL", "FOLIOINK_PICCO_BUILD_NAMESPACE",
                 "ESP_IDF_SDKCONFIG", "ESP_IDF_SDKCONFIG_DEFAULTS"):
         env.pop(key, None)
     return env
@@ -82,7 +82,7 @@ def main():
                 if digest(target) != inputs[path]:
                     raise RuntimeError(f"Input changed during copy: {path}")
             sources.append(source)
-        artifacts = ("femto-picco.elf", "femto-picco.bin", "femto-picco.json", "femto-picco.debug.elf")
+        artifacts = ("folioink-picco.elf", "folioink-picco.bin", "folioink-picco.json", "folioink-picco.debug.elf")
         for levels in (2, 4):
             results = []
             for name, source in zip(("a", "b"), sources):

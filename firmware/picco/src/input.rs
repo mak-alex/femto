@@ -5,7 +5,7 @@ use esp_idf_svc::hal::{
     i2c::I2cDriver,
     task,
 };
-use femto_picco_board::{
+use folioink_picco_board::{
     input::{Buttons, Press, Switch, Turn, ViewGate},
     orientation::Orientation,
     touch::{Gesture, MAX_REPORT, Touch, classify_swipe},
@@ -39,7 +39,7 @@ pub enum Event {
     Button(Turn),
     Swipe(Turn),
     /// A reading gesture that is not a page turn.
-    Gesture(femto_reader::ui::Gesture),
+    Gesture(folioink_reader::ui::Gesture),
     /// A turn that is already in reading direction.
     Turn(Turn),
     /// A menu entry named over the diagnostic console.
@@ -52,7 +52,7 @@ pub enum Event {
 
 impl From<Gesture> for Event {
     fn from(gesture: Gesture) -> Self {
-        use femto_reader::ui::Gesture as ReadingGesture;
+        use folioink_reader::ui::Gesture as ReadingGesture;
         match gesture {
             Gesture::Tap { x, y } => Self::Tap { x, y },
             Gesture::Home => Self::Home,
@@ -79,8 +79,8 @@ pub struct TouchDevice {
     reset: PinDriver<'static, Output>,
     gestures: Touch,
     enabled: bool,
-    frontlight: femto_picco_board::frontlight::Frontlight,
-    charger: Option<femto_picco_board::battery::Charger>,
+    frontlight: folioink_picco_board::frontlight::Frontlight,
+    charger: Option<folioink_picco_board::battery::Charger>,
 }
 
 impl TouchDevice {
@@ -103,7 +103,7 @@ impl TouchDevice {
             device.enabled = false;
         }
         device.charger =
-            femto_picco_board::battery::Charger::detect(&mut ChargerRegisters(&mut device.bus));
+            folioink_picco_board::battery::Charger::detect(&mut ChargerRegisters(&mut device.bus));
         log::info!(
             "Touch ready={}; charger={:?}",
             device.enabled,
@@ -231,7 +231,7 @@ impl TouchDevice {
 struct LightRegisters<'a>(&'a mut I2cDriver<'static>);
 pub(crate) struct ChargerRegisters<'a>(pub(crate) &'a mut I2cDriver<'static>);
 
-impl femto_picco_board::battery::Registers for ChargerRegisters<'_> {
+impl folioink_picco_board::battery::Registers for ChargerRegisters<'_> {
     type Error = String;
     fn read(&mut self, address: u8, register: u8) -> Result<u8, String> {
         read_register(self.0, address, register)
@@ -246,7 +246,7 @@ fn read_register(bus: &mut I2cDriver<'static>, address: u8, register: u8) -> Res
     Ok(value[0])
 }
 
-impl femto_picco_board::frontlight::Registers for LightRegisters<'_> {
+impl folioink_picco_board::frontlight::Registers for LightRegisters<'_> {
     type Error = String;
     fn read(&mut self, register: u8) -> Result<u8, String> {
         read_register(self.0, 0x38, register)
@@ -360,7 +360,7 @@ fn wake_on_low(pin: &mut PinDriver<'static, Input>, handle: usize) -> Result<(),
 pub struct InputTask {
     events: Receiver<(u64, Instant, Event)>,
     pub startup_home: Arc<StartupHome>,
-    battery: Arc<Mutex<Option<(Instant, femto_picco_board::battery::Sample)>>>,
+    battery: Arc<Mutex<Option<(Instant, folioink_picco_board::battery::Sample)>>>,
     commands: SyncSender<Command>,
     waker: Waker,
     stop: Arc<AtomicBool>,
@@ -407,7 +407,7 @@ impl InputTask {
         let waker = Waker::default();
         let running = waker.clone();
         let worker = thread::Builder::new()
-            .name("femto-input".into())
+            .name("folioink-input".into())
             .stack_size(8192)
             .spawn(move || {
                 let started = Instant::now();
@@ -457,7 +457,7 @@ impl InputTask {
                         if let Ok(mut slot) = battery_sample.lock() {
                             *slot = Some((
                                 now,
-                                femto_picco_board::battery::Sample::from_readings(adc_mv, charger),
+                                folioink_picco_board::battery::Sample::from_readings(adc_mv, charger),
                             ));
                         }
                         battery_at = Some(now);
@@ -534,7 +534,7 @@ impl InputTask {
                         let _ = sender.try_send((
                             generation,
                             Instant::now(),
-                            Event::Gesture(femto_reader::ui::Gesture::Switch),
+                            Event::Gesture(folioink_reader::ui::Gesture::Switch),
                         ));
                     }
                     if let Some(device) = &mut touch {
@@ -616,7 +616,7 @@ impl InputTask {
     pub fn set_long_presses(&self, enabled: bool) {
         self.long_presses.store(enabled, Ordering::Relaxed);
     }
-    pub fn battery(&self) -> Option<femto_picco_board::battery::Sample> {
+    pub fn battery(&self) -> Option<folioink_picco_board::battery::Sample> {
         self.battery
             .lock()
             .ok()?

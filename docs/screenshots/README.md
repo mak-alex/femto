@@ -1,16 +1,18 @@
-# Femto · Screenshots / Экраны / Экрандар
+# FolioInk · Screenshots / Экраны / Экрандар
 
-[English](../../README.md) · [Русский](../../README.ru.md) · [Қазақша](../../README.kk.md) · [GitHub Pages](https://mak-alex.github.io/femto/)
+[English](../../README.md) · [Русский](../../README.ru.md) · [Қазақша](../../README.kk.md) · [GitHub Pages](https://mak-alex.github.io/folioink/)
 
-**Development build.** Choose an image to see its full size. Reader screens come from the desktop simulator at 480 × 800. [Release 0.2.0](https://github.com/mak-alex/femto/releases/tag/v0.2.0) supports English and Russian. Kazakh, FolioWake pairing and footnotes require a development build.
+**FolioInk 0.3.0** · [FolioWake 0.3.9](https://github.com/mak-alex/foliowake/releases/tag/v0.3.9) · [Download the reader](https://github.com/mak-alex/folioink/releases/tag/v0.3.0)
 
-**Сборка для разработки.** Нажмите на снимок, чтобы открыть его в полном размере. Экраны читалки сняты в симуляторе при разрешении 480 × 800. В выпуске 0.2.0 доступны русский и английский. Для казахского языка, привязки к FolioWake и сносок нужна сборка для разработки.
+Choose an image to see its full size. Reader screens come from the desktop simulator at 480 × 800. See [pairing and online footnotes](../foliowake.md#english).
 
-**Әзірлеу нұсқасы.** Суретті толық өлшемде көру үшін басыңыз. Құрылғы экрандары симуляторда 480 × 800 өлшемімен түсірілді. 0.2.0 шығарылымында ағылшын және орыс тілдері бар. Қазақша интерфейс, FolioWake серверімен байланыстыру және түсіндірмелер үшін әзірлеу нұсқасы қажет.
+Нажмите на снимок, чтобы открыть его в полном размере. Экраны читалки сняты в симуляторе при разрешении 480 × 800. [Привязка и сноски онлайн](../foliowake.md#русский).
+
+Суретті толық өлшемде көру үшін басыңыз. Құрылғы экрандары симуляторда 480 × 800 өлшемімен түсірілді. [Құрылғыны байланыстыру және онлайн түсіндірмелер](../foliowake.md#қазақша).
 
 ## Reader / Читалка
 
-[Home](../navigation.md#home-screen) · [Библиотека и фильтры](../navigation.md#book-cards-sorting-and-filters) · [Қазақша нұсқаулық](https://github.com/mak-alex/femto/wiki/KK-Home)
+[Home](../navigation.md#home-screen) · [Библиотека и фильтры](../navigation.md#book-cards-sorting-and-filters) · [Қазақша нұсқаулық](https://github.com/mak-alex/folioink/wiki/KK-Home)
 
 | Resume a book | Продолжить чтение | Оқуды жалғастыру |
 | :---: | :---: | :---: |
@@ -20,7 +22,7 @@
 | :---: | :---: | :---: |
 | [<img src="../../site/screens/en/library.png" width="228" alt="Browse by author">](../../site/screens/en/library.png) | [<img src="../../site/screens/ru/library.png" width="228" alt="Книги по авторам">](../../site/screens/ru/library.png) | [<img src="../../site/screens/kk/library.png" width="228" alt="Автор бойынша іздеу">](../../site/screens/kk/library.png) |
 
-## Femto + FolioWake
+## FolioInk + FolioWake
 
 [Pair and read](../foliowake.md#english) · [Подключение и чтение](../foliowake.md#русский) · [Серверді қосу және оқу](../foliowake.md#қазақша)
 

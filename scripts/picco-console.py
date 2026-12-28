@@ -13,7 +13,7 @@ import zlib
 
 CHUNK_BYTES = 2048
 # Offsets whose first acknowledgement is ignored, to test its repetition.
-DROP_ACKS = {int(offset) for offset in os.environ.get("FEMTO_DROP_ACKS", "").split()}
+DROP_ACKS = {int(offset) for offset in os.environ.get("FOLIOINK_DROP_ACKS", "").split()}
 EVENTS = ["next", "prev", "select", "back", "power", "hold", "switch"]
 
 
@@ -63,7 +63,7 @@ class Port:
                 raise ValueError("USB line exceeds 4096 bytes")
             remaining = self.deadline - time.monotonic()
             if remaining <= 0 or not select.select([self.fd], [], [], remaining)[0]:
-                raise TimeoutError("No Femto reply received")
+                raise TimeoutError("No FolioInk reply received")
             data = os.read(self.fd, 4096)
             if not data:
                 raise OSError("USB disconnected")
@@ -93,7 +93,7 @@ def status_lines(port):
                     raise
                 port.deadline = deadline
                 port.reopen()
-                port.write(b"femto status\n")
+                port.write(b"folioink status\n")
     finally:
         port.deadline = deadline
 
@@ -126,7 +126,7 @@ def status(port, expect_page):
 def put(port, source, destination):
     with open(source, "rb") as file:
         data = file.read()
-    port.write(f"femto put {len(data)} {zlib.crc32(data):08x} {destination}\n".encode())
+    port.write(f"folioink put {len(data)} {zlib.crc32(data):08x} {destination}\n".encode())
 
     sent = -1
 
@@ -160,7 +160,7 @@ def listing(port, directory):
                                 bytes=int(entry[2]),
                                 name=entry[3].decode("utf-8", "replace").rstrip("\r")))
 
-    port.write(f"femto ls {directory}".rstrip().encode() + b"\n")
+    port.write(f"folioink ls {directory}".rstrip().encode() + b"\n")
     port.file_result(collect, echo=False)
     print(json.dumps(entries, indent=1, ensure_ascii=False))
 
@@ -169,7 +169,7 @@ def card_inventory(port):
     """Only display a complete inventory, even if other USB log lines interleave."""
     data = bytearray()
     size = crc = None
-    port.write(b"femto card\n")
+    port.write(b"folioink card\n")
     for line in port.lines(echo=False):
         begin = re.search(rb"USB card: begin (\d+) ([0-9a-f]{8})", line)
         if begin:
@@ -192,7 +192,7 @@ def frame(port, output, rotate):
     # Log lines from other device threads can interleave with the dump, so
     # only complete rows count and a damaged dump is requested again.
     for _ in range(4):
-        port.write(b"femto frame\n")
+        port.write(b"folioink frame\n")
         data, size = bytearray(), None
         for line in port.lines(echo=False):
             begin = re.search(rb"USB frame: begin (\d+)", line)
@@ -270,14 +270,14 @@ def main():
     drag = commands.add_parser("drag", help="swipe between two reader-view coordinates")
     for coordinate in ("x1", "y1", "x2", "y2"):
         drag.add_argument(coordinate, type=int)
-    upload = commands.add_parser("put", help="copy a file below /sdcard/femto")
+    upload = commands.add_parser("put", help="copy a file below /sdcard/folioink")
     upload.add_argument("source")
     upload.add_argument("destination")
     commands.add_parser(
         "update", help="copy a firmware image to the card and install it through recovery"
     ).add_argument("image")
     commands.add_parser("ls").add_argument("directory", nargs="?", default="")
-    commands.add_parser("card", help="count supported books and sample OPUB headers outside /sdcard/femto")
+    commands.add_parser("card", help="count supported books and sample OPUB headers outside /sdcard/folioink")
     commands.add_parser("storage", help="save and expose the whole SD card as a USB drive until ejected")
     commands.add_parser("rm").add_argument("path")
     capture = commands.add_parser("frame", help="save the framebuffer as an upright PNG")
@@ -301,7 +301,7 @@ def main():
             put(port, args.source, args.destination)
         elif args.command == "update":
             put(port, args.image, "firmware.bin")
-            port.write(b"femto update\n")
+            port.write(b"folioink update\n")
             follow_recovery(path)
             print(json.dumps(dict(installed=args.image)))
         elif args.command == "ls":
@@ -311,7 +311,7 @@ def main():
         elif args.command == "storage":
             # The serial port disappears on reboot. This acknowledgement is
             # for the handoff only. Never retry it or append a status query.
-            port.write(b"femto storage\n")
+            port.write(b"folioink storage\n")
             for line in port.lines():
                 if b"USB storage: ready" in line:
                     print(json.dumps(dict(storage="restarting")))
@@ -319,24 +319,24 @@ def main():
                 if b"USB storage: error " in line:
                     raise RuntimeError(line.split(b"USB storage: error ", 1)[1].decode("utf-8", "replace").strip())
         elif args.command == "rm":
-            port.write(f"femto rm {args.path}\n".encode())
+            port.write(f"folioink rm {args.path}\n".encode())
             port.file_result(echo=False)
         elif args.command == "frame":
             frame(port, args.output, args.rotate)
         elif args.command in ("reboot", "awake", "relay"):
-            port.write(f"femto {args.command}\n".encode())
+            port.write(f"folioink {args.command}\n".encode())
         else:
-            commands = f"femto {args.command}\n"
+            commands = f"folioink {args.command}\n"
             if args.command == "tap":
-                commands = f"femto tap {args.x} {args.y}\n"
+                commands = f"folioink tap {args.x} {args.y}\n"
             if args.command == "drag":
-                commands = f"femto drag {args.x1} {args.y1} {args.x2} {args.y2}\n"
+                commands = f"folioink drag {args.x1} {args.y1} {args.x2} {args.y2}\n"
             if args.command == "swipe":
-                commands = f"femto swipe {args.direction}\n"
+                commands = f"folioink swipe {args.direction}\n"
             if args.command in ("type", "choose"):
-                commands = f"femto {args.command} {args.text}\n"
+                commands = f"folioink {args.command} {args.text}\n"
             if args.command != "status":
-                commands += "femto status\n"
+                commands += "folioink status\n"
             port.write(commands.encode("utf-8"))
             return status(port, args.expect_page)
         return 0

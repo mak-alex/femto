@@ -5,7 +5,7 @@ use super::{
     Action, CatalogMenu, FLIBUSTA, MAX_SOURCE_BYTES, MAX_SOURCES, SOURCES, SourceKind, foliowake,
     tr, valid_url,
 };
-use femto_reader::ui::ReaderUi;
+use folioink_reader::ui::ReaderUi;
 use std::{
     fs::File,
     io::{self, Read},
@@ -136,7 +136,7 @@ impl Sources {
             )
             .into());
         }
-        femto_reader::state::atomic_write(&root.join(SOURCES), text.as_bytes()).map_err(|_| {
+        folioink_reader::state::atomic_write(&root.join(SOURCES), text.as_bytes()).map_err(|_| {
             tr(
                 ui,
                 "Cannot save catalogs",
@@ -566,7 +566,7 @@ impl CatalogMenu {
 mod tests {
     use super::super::Jobs;
     use super::*;
-    use femto_reader::ui::CatalogEvent;
+    use folioink_reader::ui::CatalogEvent;
 
     #[test]
     fn edit_public_source_then_cancel_and_confirm_deletion() {

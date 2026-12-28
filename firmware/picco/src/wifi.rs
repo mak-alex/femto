@@ -7,7 +7,7 @@ use esp_idf_svc::{
         AuthMethod, ClientConfiguration, Configuration, EspWifi, ScanMethod, config::ScanConfig,
     },
 };
-use femto_picco_board::wifi::{
+use folioink_picco_board::wifi::{
     Action, Credentials, Demand, PowerAction, Retry, Saved, Search, StationPower,
 };
 use std::{
@@ -25,7 +25,7 @@ const SETTING: &str = "wifi";
 /// Internal settings key of the access point last joined: its channel, its
 /// address, then the name of its network. None is secret.
 const LAST: &str = "wifi_last";
-const LEGACY_FILE: &str = "/sdcard/femto/wifi.json";
+const LEGACY_FILE: &str = "/sdcard/folioink/wifi.json";
 const MAX_VISIBLE: usize = 16;
 
 // Only the main loop owns the radio. Network workers may run before the
@@ -39,7 +39,7 @@ static LINK: AtomicU8 = AtomicU8::new(OFF);
 
 /// Wait for DHCP on either HTTP or HTTPS, observing cancellation and the
 /// same deadline used by the transport. Never override a manual shutdown.
-pub fn wait_for_link(budget: &femto_catalog::deadline::Budget) -> io::Result<()> {
+pub fn wait_for_link(budget: &folioink_catalog::deadline::Budget) -> io::Result<()> {
     budget.retry(|| {
         let reason = match LINK.load(Ordering::Acquire) {
             ONLINE => return Ok(()),
@@ -755,7 +755,7 @@ fn start_access_point(
     let mut random = [0u8; 30];
     unsafe { sys::esp_fill_random(random.as_mut_ptr().cast(), random.len()) };
     driver.stop().map_err(|e| e.to_string())?;
-    let ssid = format!("Picco-{:02X}{:02X}", random[0], random[1]);
+    let ssid = format!("FolioInk-{:02X}{:02X}", random[0], random[1]);
     let password: String = random[2..14]
         .iter()
         .map(|n| b"ABCDEFGHJKLMNPQRSTUVWXYZ23456789"[usize::from(n & 31)] as char)

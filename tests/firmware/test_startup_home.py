@@ -78,7 +78,7 @@ fn a_release_racing_the_first_page_is_delivered_exactly_once() {
 
 class StartupHomeTests(unittest.TestCase):
     def test_loading_input_dispatch(self):
-        harness = (HARNESS.replace("__GATE__", str(ROOT / "crates/femto-picco/src/input.rs"))
+        harness = (HARNESS.replace("__GATE__", str(ROOT / "crates/folioink-picco/src/input.rs"))
                    .replace("__HOME__", str(SRC / "startup_home.rs")))
         with tempfile.TemporaryDirectory() as tmp:
             test = Path(tmp) / "startup.rs"

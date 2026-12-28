@@ -4,8 +4,8 @@ use super::{
     Action, BasicAuth, CatalogMenu, Jobs, Request, Search, SourceKind, TransportFactory, pairing,
     request_transport, tr, valid_url,
 };
-use femto_catalog::http;
-use femto_reader::ui::ReaderUi;
+use folioink_catalog::http;
+use folioink_reader::ui::ReaderUi;
 use std::{net::Ipv4Addr, sync::Arc};
 
 pub(super) struct Connection {
@@ -232,8 +232,8 @@ impl CatalogMenu {
 mod tests {
     use super::super::{EditAction, Editor, SOURCES};
     use super::*;
-    use femto_catalog::{Catalog, browser::Browser};
-    use femto_reader::ui::{
+    use folioink_catalog::{Catalog, browser::Browser};
+    use folioink_reader::ui::{
         CatalogEvent::{self, Activate, Back, Open},
         Language,
     };

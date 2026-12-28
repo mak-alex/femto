@@ -1,9 +1,9 @@
 //! Verified TLS and authenticated DERP setup for a selected relay descriptor.
-use femto_catalog::{
+use folioink_catalog::{
     deadline::{Budget, Limit},
     http::Url,
 };
-use femto_microlink::{
+use folioink_microlink::{
     derp::RelaySession,
     protocol::key::{Node, PrivateKey},
     relay::{Certificate, RelayNode},
@@ -35,7 +35,7 @@ pub fn connect(
             "device DERP certificate pins are not implemented",
         ));
     };
-    let authority = femto_microlink::bootstrap::authority(&node.host_name, node.tls_port)?;
+    let authority = folioink_microlink::bootstrap::authority(&node.host_name, node.tls_port)?;
     let url = Url::parse(&format!("https://{authority}/")).map_err(io::Error::other)?;
     let limit = Limit::Until(Instant::now() + timeout);
     let budget = Budget::new(limit, cancelled.clone());

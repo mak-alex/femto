@@ -11,9 +11,9 @@ from xml.etree import ElementTree
 
 
 ROOT = Path(__file__).resolve().parents[1] / "_site"
-SITE = "https://mak-alex.github.io/femto/"
+SITE = "https://mak-alex.github.io/folioink/"
 FOLIOWAKE = "https://mak-alex.github.io/foliowake/"
-REPOSITORY = "https://github.com/mak-alex/femto/blob/main/"
+REPOSITORY = "https://github.com/mak-alex/folioink/blob/main/"
 LOCALES = {"en": "", "ru": "ru/", "kk": "kk/"}
 SCREENS = ("home", "library", "viy", "translations")
 IMAGES = {name: (480, 800) for name in (*SCREENS, "foliowake", "footnote")}
@@ -123,7 +123,7 @@ def main():
                 target = unquote(urlsplit(link[len(REPOSITORY):]).path)
                 require((ROOT.parent / target).is_file(), f"{page.url} missing guide {target}")
             elif link.startswith("https://mak-alex.github.io/"):
-                require(link.startswith(FOLIOWAKE), f"{page.url} link escapes /femto/: {link}")
+                require(link.startswith(FOLIOWAKE), f"{page.url} link escapes /folioink/: {link}")
         for url in page.resources:
             check_resource(url)
     for css in ROOT.rglob("*.css"):

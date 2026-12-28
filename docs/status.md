@@ -1,17 +1,18 @@
 # Implementation status
 
-## Fork status
+## FolioInk status
 
-This fork starts at [eikopf/femto revision `0abd775`](https://github.com/eikopf/femto/commit/0abd775b998f77c45ace6011b973cb72dee8e83a). The [changelog](../CHANGELOG.md) tracks the changes since that revision. See [screenshots](screenshots/README.md) for the current interfaces and [Build and run](development.md) to reproduce the checks.
+FolioInk builds on [eikopf/femto revision `0abd775`](https://github.com/eikopf/femto/commit/0abd775b998f77c45ace6011b973cb72dee8e83a). The [changelog](../CHANGELOG.md) tracks the changes since that revision. See [screenshots](screenshots/README.md) for the current interfaces and [Build and run](development.md) to reproduce the checks.
 
 | Area | What works in this tree | What to check on Picco |
 | --- | --- | --- |
 | [Reading](development.md#book-formats-and-limits) | Reflowable EPUB, FB2, single-book FB2 archives, TXT and BFPE v3 OPUB. Large FB2 files can start from an indexed prefix. | Compare cold and cached opens on the same card. Turn pages during indexing, follow a note and reopen at the saved position. |
 | [Library](navigation.md#browsing-the-library) | Cached metadata, volume order, combined series and genre filters, genre overrides and INPX export. The firmware limits the library to 512 books. | Verify the scan after USB eject and after replacing a file with the same size and timestamp. Check the full-library warning. |
-| [Reader interface](navigation.md#language) | English, Russian and Kazakh settings on `main` (English and Russian in v0.2.0), independent hyphenation, portrait Home and reading controls, edge gestures, focus mode and named bookmarks. | Inspect contrast, touch targets and the first gesture after waking. Check light and language restoration with USB disconnected. |
+| [Reader interface](navigation.md#language) | English, Russian and Kazakh settings in 0.3.0, independent hyphenation, portrait Home and reading controls, edge gestures, focus mode and named bookmarks. | Inspect contrast, touch targets and the first gesture after waking. Check light and language restoration with USB disconnected. |
 | [Catalogs](catalogs.md#on-the-reader) and [transfers](picco-firmware.md#usb-storage) | OPDS 1.x and 2.0 source management, multiple acquisition formats, a browser upload page and USB mass storage. | Check a real access point, interrupted writes, ejection and the return to the previous Wi-Fi mode. |
-| [Games](adventures.md) | Rust engine, FQST 1–3 modules, per-game language, saves, turn-based encounters and the three-language Viy campaign on `main` (bilingual in v0.2.0). | Measure memory and page latency in a long campaign. Resume from the card during combat and after sleep. |
-| [World Builder](world-builder.md) | FQST 3 editing, independent review of two translations on `main` and publication of separate copies. The desktop web editor also supports ZIP projects, artwork import and simulated playthroughs. | Test the hotspot from a phone, including the ten-minute idle timeout, then check the new and original games after closing it. |
+| [FolioWake 0.3.9](foliowake.md#english) | Guest chapter reading, inline notes, HTTPS pairing and offline EPUB, FB2 and TXT downloads. | Check fingerprint confirmation, pairing persistence, interrupted downloads and offline opening on real hardware. |
+| [Games](adventures.md) | Rust engine, FQST 1–3 modules, per-game language, saves, turn-based encounters and the three-language Viy campaign in 0.3.0. | Measure memory and page latency in a long campaign. Resume from the card during combat and after sleep. |
+| [World Builder](world-builder.md) | FQST 3 editing, independent review of two translations and publication of separate copies. The desktop web editor also supports ZIP projects, artwork import and simulated playthroughs. | Test the hotspot from a phone, including the ten-minute idle timeout, then check the new and original games after closing it. |
 
 ### Verification scope
 
@@ -19,11 +20,11 @@ The desktop checks for this snapshot included the Rust workspace tests, game pac
 
 The [hotspot test server](development.md#test-the-picco-workshop-in-a-browser) runs the firmware's HTTP handler on loopback with a temporary library. Browser checks covered opening a campaign, editing a translation, saving JSON with the connection offline and reloading it after reconnecting. This exercises the HTTP handler and card file layout. The radio, SD hardware and available memory still need a device test.
 
-The four-level grayscale firmware with Russian defaults was cross-compiled for ESP32-S3. Its manifest was checked against the application image. Starting with [v0.2.0](https://github.com/mak-alex/femto/releases/tag/v0.2.0), the updater follows `mak-alex/femto`. The combined firmware, this OTA channel and the workshop hotspot still need physical qualification. Review the [installation and backup guide](install.md) before writing to a reader. Earlier builds need [one manual update](install.md#updating) to switch channels.
+FolioInk 0.3.0 uses the [mak-alex/folioink release channel](https://github.com/mak-alex/folioink/releases/latest). The host [update tests](../crates/folioink/tests/device_update.rs) check the manifest, repository and asset redirects, and download resumption. Physical checks are still needed for the new firmware, temporary installer, OTA and workshop hotspot. Read the [backup guide](install.md) or [migration procedure for 0.2.0 and earlier](install.md#updating) before writing to Picco.
 
 ## Upstream history
 
-The remaining sections are the original project's engineering record. Their test totals, feature tables, open items, build hashes and hardware observations describe the revisions named there. For example, the historical OPDS table lists Atom support as pending, while the [current catalog guide](catalogs.md) describes both feed formats. Use the [fork status](#fork-status) above for this tree.
+The remaining sections are the original project's engineering record. Their test totals, feature tables, open items, build hashes and hardware observations describe the revisions named there. For example, the historical OPDS table lists Atom support as pending, while the [current catalog guide](catalogs.md) describes both feed formats. Use the [FolioInk status](#folioink-status) above for this tree.
 
 The custom progress-sync system has been removed. Its replacement uses KOReader authentication, document hashes and EPUB XPointers across the CLI, simulator and Picco menus. [KOReader sync](koreader-sync.md) records the current interoperability checks and position-mapping limits. Historical checkpoint descriptions below refer to their original source revisions; their custom-sync results do not describe current functionality.
 

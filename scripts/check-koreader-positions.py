@@ -26,8 +26,8 @@ for name in ["sample.epub", "whitespace.epub", "navigation.epub", "lists.epub", 
     books.append({"file": name, "sha256": hashlib.sha256((root / "tests/fixtures" / name).read_bytes()).hexdigest(), "nodes": nodes, "non_body_nodes": non_body_nodes})
 report = root / "output/koreader-position-vectors.json"
 report.write_text(json.dumps({"engine_revision": "fb4d562a2765c52bff052759112a94a0b05239db", "books": books}, ensure_ascii=False, indent=2) + "\n")
-subprocess.run(["cargo", "test", "--locked", "-p", "femto-reader", "--test", "koreader_engine"], check=True,
-               env=dict(os.environ, FEMTO_KOREADER_POSITION_FIXTURE=str(report)))
+subprocess.run(["cargo", "test", "--locked", "-p", "folioink-reader", "--test", "koreader_engine"], check=True,
+               env=dict(os.environ, FOLIOINK_KOREADER_POSITION_FIXTURE=str(report)))
 
-subprocess.run(["cargo", "test", "--locked", "-p", "femto-reader", "--test", "koreader_engine", "--", "--ignored"], check=True)
+subprocess.run(["cargo", "test", "--locked", "-p", "folioink-reader", "--test", "koreader_engine", "--", "--ignored"], check=True)
 subprocess.run(["python", "scripts/check-koreader-images.py"], check=True)

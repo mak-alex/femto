@@ -66,7 +66,7 @@ def sample(values, count):
 
 queries = sample(entries, 4096) + sample(synonyms, 512)
 queries += [e[0] for e in sorted(entries, key=lambda e: e[2])[-8:]]
-queries += [q.upper() for q in queries[:64]] + ["femto_nonexistent_corpus_probe_742"]
+queries += [q.upper() for q in queries[:64]] + ["folioink_nonexistent_corpus_probe_742"]
 queries = list(dict.fromkeys(queries))
 cases = root / "cases.jsonl"
 with cases.open("w") as out:

@@ -1,4 +1,4 @@
-Femto reader specimen
+FolioInk reader specimen
 
 The upper page button opens the previous page. The lower page button opens the next page. This text is included in the firmware so page navigation can run before a storage card is mounted. Reading positions are not saved in this diagnostic.
 

@@ -14,16 +14,16 @@ use esp_idf_svc::{
     },
     hal::modem::BluetoothModem,
 };
-use femto_reader::{
+use folioink_reader::{
     remote::{PageTurn, RemoteControl, SessionToken, Submit},
     state::ReaderState,
 };
-use femto_remote::discovery::{
+use folioink_remote::discovery::{
     AddressType, Characteristic, CharacteristicKind, Command, Connection, Discovery,
     HidCharacteristics, MAX_CHARACTERISTICS, MAX_MAP_BYTES, MAX_PEER_BYTES, Peer, ReadKind,
     ReadRequest, ReadResponse, ServiceRange,
 };
-use femto_remote::{
+use folioink_remote::{
     RemoteInput,
     gatt::{
         Descriptor, DescriptorKind, InputReport, MAX_DESCRIPTORS, ReportDescriptors, ReportRoutes,
@@ -45,7 +45,7 @@ const _: () = assert!(esp_idf_svc::sys::ESP_GATT_MAX_ATTR_LEN as usize > MAX_MAP
 type Client = EspGattc<'static, Ble, Arc<BtDriver<'static, Ble>>>;
 
 pub(super) fn load_peer() -> Result<Option<Peer>, String> {
-    let path = "/sdcard/femto/bluetooth-peer";
+    let path = "/sdcard/folioink/bluetooth-peer";
     let metadata = match std::fs::symlink_metadata(path) {
         Ok(metadata) => metadata,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),

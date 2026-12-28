@@ -6,7 +6,7 @@ let
 in
 pkgs.mkShell {
   inputsFrom = [ base ];
-  inherit (base) LD_LIBRARY_PATH FEMTO_TEST_FONT;
+  inherit (base) LD_LIBRARY_PATH FOLIOINK_TEST_FONT;
   packages = [ pkgs.headscale pkgs.openssl pkgs.tailscale ];
-  FEMTO_HEADSCALE_SHELL = "1";
+  FOLIOINK_HEADSCALE_SHELL = "1";
 }

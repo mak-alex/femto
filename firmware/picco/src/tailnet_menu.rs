@@ -1,8 +1,8 @@
 //! Explicit reader controls for device tailnet ownership.
-use femto_microlink::{
+use folioink_microlink::{
     device_config::Config, enrollment::Outcome, protocol::identity::DeviceIdentity,
 };
-use femto_reader::ui::{ReaderUi, TailnetEvent};
+use folioink_reader::ui::{ReaderUi, TailnetEvent};
 use std::{
     fs::File,
     io::Read,
@@ -19,7 +19,7 @@ use zeroize::Zeroizing;
 /// 50 ms between discovery probes. A poll costs about 5 ms of processor time.
 const IDLE_POLL: Duration = Duration::from_millis(100);
 
-pub type Driver = femto_microlink::application_tcp::ThreadShared<crate::tailnet::Runtime>;
+pub type Driver = folioink_microlink::application_tcp::ThreadShared<crate::tailnet::Runtime>;
 
 /// What a request finds when it looks for the session.
 pub enum Session {
@@ -36,15 +36,15 @@ enum Slot {
     #[default]
     Absent,
     Awaited,
-    Open(femto_microlink::application_tcp::ThreadWeak<crate::tailnet::Runtime>),
+    Open(folioink_microlink::application_tcp::ThreadWeak<crate::tailnet::Runtime>),
 }
 
 pub struct Manager {
-    local_address: femto_microlink::endpoints::LocalAddress,
+    local_address: folioink_microlink::endpoints::LocalAddress,
     runtime: Option<Driver>,
     rotation: Option<crate::tailnet_rotation::Job>,
-    rotation_followup: Option<femto_microlink::device_enrollment::Followup>,
-    followup: Option<femto_microlink::device_enrollment::Followup>,
+    rotation_followup: Option<folioink_microlink::device_enrollment::Followup>,
+    followup: Option<folioink_microlink::device_enrollment::Followup>,
     /// Reads the current configuration each time a session starts, so
     /// edited settings apply to the next connection.
     source: Box<dyn Fn() -> Result<Config, String>>,
@@ -61,7 +61,7 @@ pub struct Manager {
 }
 impl Default for Manager {
     fn default() -> Self {
-        Self::new("/sdcard/femto/tailnet.json")
+        Self::new("/sdcard/folioink/tailnet.json")
     }
 }
 impl Manager {
@@ -405,7 +405,7 @@ impl Drop for Manager {
 }
 
 fn load(path: &Path) -> Result<Config, String> {
-    let file = File::open(path).map_err(|_| "Cannot open /femto/tailnet.json on SD")?;
+    let file = File::open(path).map_err(|_| "Cannot open /folioink/tailnet.json on SD")?;
     if !file
         .metadata()
         .map_err(|_| "Cannot inspect tailnet configuration")?

@@ -71,9 +71,9 @@ static void roundtrip(BYTE format) {
     MKFS_PARM parameters = { .fmt = format | FM_SFD, .n_fat = 1, .n_root = 512 };
     assert(f_mkfs("0:", &parameters, work, sizeof(work)) == FR_OK);
     assert(f_mount(&fs, "0:", 1) == FR_OK);
-    assert(f_mkdir("0:/femto") == FR_OK);
-    const char *first = "0:/femto/reader-éléphant-كتاب.txt";
-    const char *renamed = "0:/femto/renamed-éléphant-كتاب.txt";
+    assert(f_mkdir("0:/folioink") == FR_OK);
+    const char *first = "0:/folioink/reader-éléphant-كتاب.txt";
+    const char *renamed = "0:/folioink/renamed-éléphant-كتاب.txt";
     assert(f_open(&file, first, FA_WRITE | FA_CREATE_NEW) == FR_OK);
     for (unsigned offset = 0; offset < PAYLOAD;) {
         BYTE buf[701];
@@ -98,12 +98,12 @@ static void roundtrip(BYTE format) {
     assert(f_close(&file) == FR_OK);
     assert(f_stat(renamed, &info) == FR_OK && info.fsize == 4097);
     FF_DIR directory;
-    assert(f_opendir(&directory, "0:/femto") == FR_OK);
+    assert(f_opendir(&directory, "0:/folioink") == FR_OK);
     assert(f_readdir(&directory, &info) == FR_OK);
-    assert(strcmp(info.fname, renamed + strlen("0:/femto/")) == 0);
+    assert(strcmp(info.fname, renamed + strlen("0:/folioink/")) == 0);
     assert(f_closedir(&directory) == FR_OK);
     assert(f_unlink(renamed) == FR_OK);
-    assert(f_unlink("0:/femto") == FR_OK);
+    assert(f_unlink("0:/folioink") == FR_OK);
     assert(f_mount(NULL, "0:", 0) == FR_OK);
 }
 

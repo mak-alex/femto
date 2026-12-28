@@ -20,7 +20,7 @@ cases = [
 for entity in ["&amp;", "&#38;", "&#x26;"]:
     for cut in range(1, len(entity)):
         cases.append({"name": f"split-{entity}-{cut}", "raw": "a" * (8192 - cut) + entity + "Z", "preserve": False})
-with tempfile.TemporaryDirectory(prefix="femto-koreader-text-") as temporary:
+with tempfile.TemporaryDirectory(prefix="folioink-koreader-text-") as temporary:
     book = Path(temporary) / "positions.epub"
     body = []
     counts = {}
@@ -48,5 +48,5 @@ with tempfile.TemporaryDirectory(prefix="femto-koreader-text-") as temporary:
         assert case["expected"], case["name"]
     report = root / "output/koreader-text-nodes.json"
     report.write_text(json.dumps({"engine_revision": "fb4d562a2765c52bff052759112a94a0b05239db", "cases": cases}, ensure_ascii=False, indent=2) + "\n")
-    env = dict(os.environ, FEMTO_KOREADER_TEXT_FIXTURE=str(report))
-    subprocess.run(["cargo", "test", "--locked", "-p", "femto-reader", "--test", "koreader_text"], check=True, env=env)
+    env = dict(os.environ, FOLIOINK_KOREADER_TEXT_FIXTURE=str(report))
+    subprocess.run(["cargo", "test", "--locked", "-p", "folioink-reader", "--test", "koreader_text"], check=True, env=env)

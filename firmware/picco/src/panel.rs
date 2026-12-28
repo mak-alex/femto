@@ -15,7 +15,7 @@ use esp_idf_svc::{
     },
     sys,
 };
-use femto_picco_board::{Bus, Display, Panel, Refresh, identify};
+use folioink_picco_board::{Bus, Display, Panel, Refresh, identify};
 use std::time::{Duration, Instant};
 
 fn delay(ms: u32) {
@@ -287,7 +287,7 @@ impl Screen {
     pub fn wifi_label(&self) -> &'static str {
         self.wifi.as_ref().map_or("Wi-Fi off", |wifi| wifi.label())
     }
-    pub fn battery(&self) -> Option<femto_picco_board::battery::Sample> {
+    pub fn battery(&self) -> Option<folioink_picco_board::battery::Sample> {
         self.input.battery()
     }
     pub fn set_light(&self, brightness: u8, warmth: u8) -> Result<(), String> {
@@ -301,7 +301,7 @@ impl Screen {
     /// Other controls stay paused until a frame is ready to receive them.
     pub fn capture_startup_home(
         &mut self,
-        orientation: femto_picco_board::orientation::Orientation,
+        orientation: folioink_picco_board::orientation::Orientation,
     ) -> Result<std::sync::Arc<crate::input::StartupHome>, String> {
         self.input.set_view(orientation, true)?;
         self.input.startup_home.arm();
@@ -321,18 +321,18 @@ impl Screen {
 
     pub fn remote_turn(
         &mut self,
-        state: &femto_reader::state::ReaderState,
+        state: &folioink_reader::state::ReaderState,
         allow_turn: bool,
-    ) -> Option<femto_picco_board::input::Turn> {
+    ) -> Option<folioink_picco_board::input::Turn> {
         #[cfg(feature = "bluetooth")]
         {
             let bluetooth = self.bluetooth.as_mut()?;
             match bluetooth.poll_input(state, allow_turn) {
                 Ok(action) => action.map(|action| match action {
-                    femto_reader::remote::PageTurn::Previous => {
-                        femto_picco_board::input::Turn::Previous
+                    folioink_reader::remote::PageTurn::Previous => {
+                        folioink_picco_board::input::Turn::Previous
                     }
-                    femto_reader::remote::PageTurn::Next => femto_picco_board::input::Turn::Next,
+                    folioink_reader::remote::PageTurn::Next => folioink_picco_board::input::Turn::Next,
                 }),
                 Err(error) => {
                     log::warn!("Bluetooth input: {error}");
@@ -351,7 +351,7 @@ impl Screen {
     pub fn present_oriented(
         &mut self,
         plane: &[u8],
-        orientation: femto_picco_board::orientation::Orientation,
+        orientation: folioink_picco_board::orientation::Orientation,
     ) -> Result<(), String> {
         self.input.set_view(orientation, true)?;
         self.fast_count = u8::MAX;
@@ -378,10 +378,10 @@ impl Screen {
         if !cfg!(feature = "grayscale") {
             return Ok(None);
         }
-        if plane.len() != 2 * femto_picco_board::PLANE_BYTES {
+        if plane.len() != 2 * folioink_picco_board::PLANE_BYTES {
             return Err("Invalid grayscale framebuffer".into());
         }
-        Ok(Some(plane.split_at(femto_picco_board::PLANE_BYTES)))
+        Ok(Some(plane.split_at(folioink_picco_board::PLANE_BYTES)))
     }
 
     /// Shows a frame with a fast update. A four-level frame appears with
@@ -570,7 +570,7 @@ pub fn open() -> Result<Screen, String> {
         tailnet: crate::tailnet_menu::Manager::with_source(|| {
             crate::services::Tailnet::load().config()
         }),
-        catalog: femto_catalog::worker::Worker::default(),
+        catalog: folioink_catalog::worker::Worker::default(),
         wifi,
         #[cfg(feature = "bluetooth")]
         bluetooth,

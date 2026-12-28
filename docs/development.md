@@ -48,7 +48,7 @@ cargo run --locked -- render tests/fixtures/sample.epub \
 Open the native simulator in a graphical session:
 
 ```sh
-cargo run --locked --features desktop --bin femto-simulator -- \
+cargo run --locked --features desktop --bin folioink-simulator -- \
   tests/fixtures/sample.epub --font tests/fixtures/DejaVuSerif.ttf \
   --fallback-font tests/fixtures/DejaVuSans.ttf
 ```
@@ -70,13 +70,13 @@ Run `./scripts/run-viy` to build **Viy · The Black Book** and open [Games](navi
 | `./scripts/run-viy` | Rebuild the sample under `output/viy-v3/games/` and use `output/viy-v3/reader.json`. |
 | `./scripts/run-viy --v2` | Run the earlier **Three Nights** campaign with its own library in `output/viy/`. |
 | `./scripts/run-simulator --games --library DIRECTORY` | Open an existing library. Use the directory containing `games/` as the root. |
-| `games/*.fquest` | Playable modules in a library. Picco uses `/femto/games/` on the card. |
+| `games/*.fquest` | Playable modules in a library. Picco uses `/folioink/games/` on the card. |
 | `.saves/` | Game saves and language preferences relative to that library. Windows sharing a library also share these files, even with separate reader state files. |
 
 To open the full browser editor, first populate Cargo's cache. The Python server runs `cargo +stable build --offline` for the Rust game engine at startup.
 
 ```sh
-cargo +stable build --locked -p femto-rpg --example builder
+cargo +stable build --locked -p folioink-rpg --example builder
 ./scripts/world-builder --state output/viy-v3/reader.json
 ```
 
@@ -85,14 +85,14 @@ The server listens on loopback and opens the sample project in a new tab. Keep t
 To start from editable files, generate a **fresh** working copy once. Running the generator again at the same path replaces the JSON and bundled artwork.
 
 ```sh
-python3 -B crates/femto-rpg/examples/viy-v3/build.py output/story/example.fquest --json output/story/world.json
+python3 -B crates/folioink-rpg/examples/viy-v3/build.py output/story/example.fquest --json output/story/world.json
 ./scripts/world-builder output/story/world.json
 ```
 
 After editing the files on disk, repack the project and run it in a separate test library.
 
 ```sh
-python3 -B crates/femto-rpg/pack.py output/story/world.json output/story/library/games/story.fquest
+python3 -B crates/folioink-rpg/pack.py output/story/world.json output/story/library/games/story.fquest
 ./scripts/run-simulator --games --library output/story/library --state output/story/reader.json
 ```
 
@@ -105,8 +105,8 @@ On a Unix host, point the firmware HTTP handler at a disposable directory. This 
 ```sh
 card=$(mktemp -d)
 mkdir -p "$card/games"
-cp "crates/femto-rpg/tests/fixtures/Вий — Чёрная книга.fquest" "$card/games/"
-cargo +stable run --locked -p femto-rpg --example web-workshop -- "$card" en
+cp "crates/folioink-rpg/tests/fixtures/Вий — Чёрная книга.fquest" "$card/games/"
+cargo +stable run --locked -p folioink-rpg --example web-workshop -- "$card" en
 ```
 
 Open the printed loopback address. Select **Viy** (the title may appear in Russian), choose **Side by side**, edit a translation, then choose **Check → Publish → Create copy**. Open **Games** and confirm a numbered copy appears alongside the original. Press Ctrl+C to stop the server. To play the new copy, run `./scripts/run-simulator --games --library "$card" --state "$card/reader.json"` from the same shell.
@@ -122,7 +122,7 @@ The simulator, CLI and firmware use the same local book readers. Filename matchi
 | `.epub` | Reflowable EPUB. A single XHTML chapter can be up to 2 MiB on the host or 1 MiB on Picco. |
 | `.fb2` | UTF-8 by default. An XML declaration can select Windows-1251 or another supported ASCII-compatible encoding. Section titles supply the contents. Internal links can open notes. Images and covers are decoded on demand. |
 | `.fb2.zip`, `.fbz` | A ZIP with up to 2,048 entries, exactly one of them an `.fb2`. Picco needs a writable card with space for the unpacked book and can [reuse one expanded archive](picco-firmware.md#sd-card-and-reading-state). |
-| `.opub` | Picco converter format BFPE v3, up to 128 MiB. Femto reads the embedded chapter and paragraph tables, then loads text and images on demand. Other OPUB variants are unsupported. |
+| `.opub` | Picco converter format BFPE v3, up to 128 MiB. FolioInk reads the embedded chapter and paragraph tables, then loads text and images on demand. Other OPUB variants are unsupported. |
 | `.txt` | UTF-8 by default. A byte-order mark selects UTF-16LE or UTF-16BE. An unmarked file that fails UTF-8 validation is retried as Windows-1251. Blank lines separate paragraphs. |
 
 Opening an FB2 or TXT file scans it to build an index of byte ranges. FB2 starts a new range at a section or, in long sections, at a block boundary after 96 KiB. The maximum range is 1 MiB. Ordinary XML tokens have a 256 KiB limit. The index skips embedded binary data and records its location. FB2 tables flow as individual cells. TXT uses windows of at most 32 KiB and prefers paragraph boundaries. Both formats allow up to 128 MiB of source data and 4,096 ranges. Books with many short sections can reach the range limit first. These are input limits. Page layout, fonts and images also need working memory.
@@ -135,23 +135,23 @@ Book language and menu language are independent. FB2 uses the declared book lang
 
 ### Prepare one large FB2 archive on the computer
 
-Use the following command with a local staging directory when preparing a new card. It writes a disposable copy of the expanded book with a validated section index and checksums for 32 KiB blocks at `staging/femto/.index/last-fb2.cache`. It refuses to replace any existing file.
+Use the following command with a local staging directory when preparing a new card. It writes a disposable copy of the expanded book with a validated section index and checksums for 32 KiB blocks at `staging/folioink/.index/last-fb2.cache`. It refuses to replace any existing file.
 
 ```sh
-cargo +stable run --locked -p femto-reader --example prepare-picco-archive -- book.fb2.zip staging/femto
+cargo +stable run --locked -p folioink-reader --example prepare-picco-archive -- book.fb2.zip staging/folioink
 ```
 
-Keep the original archive in the card’s `femto` directory alongside the hidden `.index` directory. Renaming the archive is fine. Repacking it changes its content ID. On a cache hit Picco checks the index up front and verifies the XML blocks it needs as you read. The extra copy saves decompression and XML indexing on the device. The first catalog scan still reads the original archive to calculate its content ID.
+Keep the original archive in the card’s `folioink` directory alongside the hidden `.index` directory. Renaming the archive is fine. Repacking it changes its content ID. On a cache hit Picco checks the index up front and verifies the XML blocks it needs as you read. The extra copy saves decompression and XML indexing on the device. The first catalog scan still reads the original archive to calculate its content ID.
 
 
 ## Validation
 
-Document each change alongside the code. Keep the [changelog](../CHANGELOG.md), [English README](../README.md), [Russian README](../README.ru.md), [Kazakh README](../README.kk.md) and relevant guides current. When the [FolioWake integration](foliowake.md) changes, update the documentation, changelogs and cross-links in both Femto and [FolioWake](https://github.com/mak-alex/foliowake). Clearly label features that require development builds and state which versions have shipped.
+Document each change alongside the code. Keep the [changelog](../CHANGELOG.md), [English README](../README.md), [Russian README](../README.ru.md), [Kazakh README](../README.kk.md) and relevant guides current. When the [FolioWake integration](foliowake.md) changes, update the documentation, changelogs and cross-links in both FolioInk and [FolioWake](https://github.com/mak-alex/foliowake). Clearly label features that require development builds and state which versions have shipped.
 
 For a desktop change, run the workspace suite with the simulator and catalog features enabled. Some tests open loopback sockets. A library sweep and external interoperability tests have their own prerequisites and are skipped by default.
 
 ```sh
-cargo +stable test --locked --workspace --features desktop,femto-catalog/tailnet
+cargo +stable test --locked --workspace --features desktop,folioink-catalog/tailnet
 ```
 
 Run the campaign checks below for changes to the game, packer or editor. For broader coverage the repository also provides
@@ -175,27 +175,27 @@ Run the campaign checks below for changes to the game, packer or editor. For bro
 The campaign replay prints ending IDs, so the output contains spoilers. The runner uses a private library and reloads the final save on every route. With the default Cargo target directory, run
 
 ```sh
-cargo +stable test --locked -p femto-rpg
-cargo +stable test --locked -p femto-reader --lib ui::workshop::
-cargo +stable test --locked -p femto-rpg --example web-workshop
-cargo +stable build --locked -p femto-rpg --example builder --example play
-python3 -B -m unittest discover -s crates/femto-rpg/tests -p test_pack.py
+cargo +stable test --locked -p folioink-rpg
+cargo +stable test --locked -p folioink-reader --lib ui::workshop::
+cargo +stable test --locked -p folioink-rpg --example web-workshop
+cargo +stable build --locked -p folioink-rpg --example builder --example play
+python3 -B -m unittest discover -s crates/folioink-rpg/tests -p test_pack.py
 python3 -B -m unittest discover -s tools/world-builder
-python3 -B crates/femto-rpg/examples/viy-v3/check_routes.py
+python3 -B crates/folioink-rpg/examples/viy-v3/check_routes.py
 ```
 
 By default the route check reads the packaged Viy fixture. To test a freshly generated campaign, pass the play executable and package path to the script. The reference campaign has 20 reachable endings.
 
 ```sh
-python3 -B crates/femto-rpg/examples/viy-v3/build.py output/replay/games/viy.fquest
-python3 -B crates/femto-rpg/examples/viy-v3/check_routes.py target/debug/examples/play output/replay/games/viy.fquest
+python3 -B crates/folioink-rpg/examples/viy-v3/build.py output/replay/games/viy.fquest
+python3 -B crates/folioink-rpg/examples/viy-v3/check_routes.py target/debug/examples/play output/replay/games/viy.fquest
 ```
 
 For browser regression tests, install Playwright and Chromium in your development environment. Start `./scripts/world-builder --no-open`, then run `node tools/world-builder/smoke.cjs "$URL"` in a second terminal with `URL` set to the printed loopback address. The test writes screenshots and exports under `target/world-builder-smoke/`. The [gallery](screenshots/README.md) shows selected screens. Keep test profiles, personal books, saves, browser session addresses and device backups out of commits.
 
 ### Library refresh timings
 
-These host measurements from 2026-12-27 time the scanner directly. Each run started with an empty Femto cache, refreshed the same folder twice, loaded the saved index and then verified every book. The operating system could cache filesystem reads. The test called `step_for` with a five-millisecond hashing budget and no delay between calls.
+These host measurements from 2026-12-27 time the scanner directly. Each run started with an empty FolioInk cache, refreshed the same folder twice, loaded the saved index and then verified every book. The operating system could cache filesystem reads. The test called `step_for` with a five-millisecond hashing budget and no delay between calls.
 
 | Books | First refresh | Unchanged refresh | Load index only | Verify all books |
 | --- | ---: | ---: | ---: | ---: |
@@ -206,10 +206,10 @@ The first refresh obtained metadata from FB2 previews for every book. The second
 
 ### Library sweep
 
-`crates/femto-reader/tests/library_sweep.rs` opens every supported book directly in a directory, lays out each chapter page by page and attempts to decode the cover. It needs a library, so the routine checks skip it.
+`crates/folioink-reader/tests/library_sweep.rs` opens every supported book directly in a directory, lays out each chapter page by page and attempts to decode the cover. It needs a library, so the routine checks skip it.
 
 ```sh
-FEMTO_SWEEP_DIR=/path/to/books cargo test --release -p femto-reader --test library_sweep -- --ignored --nocapture
+FOLIOINK_SWEEP_DIR=/path/to/books cargo test --release -p folioink-reader --test library_sweep -- --ignored --nocapture
 ```
 
 A host sweep on 2026-12-27 laid out 485,181 pages across all 389 books. The 359 FB2 files produced 300,101 pages, 12 FB2 archives produced 172,597, 12 EPUBs produced 12,471 and six TXT files produced 12. The sweep logged 75 chapter warnings and refused five covers because of their dimensions. The largest archived FB2 unpacked to 27,309,449 bytes. Its 22,938 pages took 7.64 seconds to lay out with DejaVu Serif and the default layout settings. Peak resident memory for that test process was 7,120 KiB. These desktop figures exclude page rasterization and temporary disk usage.
@@ -238,23 +238,23 @@ Covers in the same library: 106 books name one, and 98 decode on the host within
 
 ```sh
 ./scripts/build-picco
-FEMTO_PICCO_GRAYSCALE=0 ./scripts/build-picco
-FEMTO_PICCO_RUSSIAN=1 ./scripts/build-picco
+FOLIOINK_PICCO_GRAYSCALE=0 ./scripts/build-picco
+FOLIOINK_PICCO_RUSSIAN=1 ./scripts/build-picco
 ```
 
-The default build renders four gray levels and writes `output/picco-grayscale`. `FEMTO_PICCO_GRAYSCALE=0` selects the one-bit build in `output/picco`. `FEMTO_PICCO_RUSSIAN=1` adds `-ru` to the output directory, embeds DejaVu Serif in place of Libron and defaults to Russian on first run. Both builds offer [English and Russian menus](navigation.md#language). The saved selection takes precedence over the default. Messages from external services or lower-level drivers may remain in their original language.
+The default build renders four gray levels and writes `output/picco-grayscale`. `FOLIOINK_PICCO_GRAYSCALE=0` selects the one-bit build in `output/picco`. `FOLIOINK_PICCO_RUSSIAN=1` adds `-ru` to the output directory, embeds DejaVu Serif in place of Libron and defaults to Russian on first run. Both builds offer [English and Russian menus](navigation.md#language). The saved selection takes precedence over the default. Messages from external services or lower-level drivers may remain in their original language.
 
 | File under the build output directory | Use |
 | --- | --- |
-| `femto-picco.bin` | Application image for the Picco application slot |
-| `femto-picco.json` | Manifest with image length, SHA-256, target and build variant |
-| `femto-picco.elf` and `femto-picco.debug.elf` | Stripped ELF and debugging symbols for this build |
+| `folioink-picco.bin` | Application image for the Picco application slot |
+| `folioink-picco.json` | Manifest with image length, SHA-256, target and build variant |
+| `folioink-picco.elf` and `folioink-picco.debug.elf` | Stripped ELF and debugging symbols for this build |
 
 Keep the manifest with its corresponding image. The firmware embeds the workshop files from `tools/world-builder/` at compile time. Rebuild after changing its HTML, CSS or JavaScript to test those changes on Picco. The desktop editor reads those files from the checkout.
 
-Follow the [installation and backup steps](install.md) before using `./scripts/picco-flash`. This writes the default image, or the image given as its argument, to the application slot of a connected Picco. For the Russian grayscale build, pass `output/picco-grayscale-ru/femto-picco.bin` explicitly. A Picco that already runs femto is updated with `./scripts/picco-update` or from its SD card. See [Updates](picco-firmware.md#updates).
+Follow the [installation and backup steps](install.md) before using `./scripts/picco-flash`. This writes the default image, or the image given as its argument, to the application slot of a connected Picco. For the Russian grayscale build, pass `output/picco-grayscale-ru/folioink-picco.bin` explicitly. A Picco that already runs FolioInk is updated with `./scripts/picco-update` or from its SD card. See [Updates](picco-firmware.md#updates).
 
-**Update channel.** From v0.2.0 the [updater](../firmware/picco/src/update/release.rs) checks [mak-alex/femto](https://github.com/mak-alex/femto/releases/latest). Earlier builds require [one manual update](install.md#updating). The public image is the Russian-default grayscale build without Bluetooth. OTA replaces the entire application, including build options. To keep custom options, build your own upgrade. [Picco firmware](picco-firmware.md) describes variants, device configuration, toolchain pins and recovery requirements. The [fork status](status.md#fork-status) lists hardware checks still needed.
+**Update channel.** From FolioInk 0.3.0 the [updater](../firmware/picco/src/update/release.rs) checks [mak-alex/folioink](https://github.com/mak-alex/folioink/releases/latest). For 0.2.0 and earlier, [start with the temporary 0.2.99 SD installer](install.md#updating) and download 0.3.0 over Wi-Fi. The public image is the Russian-default grayscale build without Bluetooth. OTA replaces the entire application, including build options. To keep custom options, build your own upgrade. [Picco firmware](picco-firmware.md) describes variants, device configuration, toolchain pins and recovery requirements. The [verification summary](status.md#folioink-status) lists hardware checks still needed.
 
 [Qualification](qualification.md) distinguishes implementation from verified behavior. [Status history](status.md) and evidence files identify the source tested at each checkpoint. [Network diagnostics](diagnostics.md) describes counters and device logging.
 
@@ -274,7 +274,7 @@ For USB storage changes, run `firmware/picco/tests/msc/run` with a host C compil
 
 ## GitHub Pages
 
-The [Femto website](https://mak-alex.github.io/femto/) uses Node.js 24 and Python 3 in CI. Both the build and the link checks work offline with no package installation.
+The [FolioInk website](https://mak-alex.github.io/folioink/) uses Node.js 24 and Python 3 in CI. Both the build and the link checks work offline with no package installation.
 
 ```sh
 node site/build.mjs
@@ -285,9 +285,9 @@ python3 -m http.server 8000 --bind 127.0.0.1 --directory _site
 
 Preview [English](http://127.0.0.1:8000/), [Russian](http://127.0.0.1:8000/ru/) and [Kazakh](http://127.0.0.1:8000/kk/). Edit [site](../site/). The PNGs in [site/screens](../site/screens/) are grouped by language in `en/`, `ru/` and `kk/`. Capture the reader in the simulator at 480 × 800. For `workshop.png`, launch `./scripts/world-builder`, open Viy, select the interface language and use **Side by side** at 1440 × 920. Keep the authored Russian text in the source column. Use the matching 1200 × 630 card for `social.png`. The offline check requires all three versions, checks image dimensions and rejects duplicate files or links to another language’s assets.
 
-Check both directions between the Femto `#foliowake` section and [FolioWake’s Picco section](https://mak-alex.github.io/foliowake/#picco) in each language. When the firmware changes, check which features shipped and which still need a development build.
+Check both directions between the FolioInk `#foliowake` section and [FolioWake’s Picco section](https://mak-alex.github.io/foliowake/#picco) in each language. When the firmware changes, check which features shipped and which still need a development build.
 
-The [Pages workflow](../.github/workflows/pages.yml) checks site changes on pull requests. Only `main` in `mak-alex/femto` can publish the generated `_site/` directory on push or manual dispatch. For the initial setup, choose **Settings → Pages → Build and deployment → Source → GitHub Actions**. To redeploy, open **Actions → Femto Pages → Run workflow** and select `main`. Firmware releases use a separate workflow.
+The [Pages workflow](../.github/workflows/pages.yml) checks site changes on pull requests. Only `main` in `mak-alex/folioink` can publish the generated `_site/` directory on push or manual dispatch. For the initial setup, choose **Settings → Pages → Build and deployment → Source → GitHub Actions**. To redeploy, open **Actions → FolioInk Pages → Run workflow** and select `main`. Firmware releases use a separate workflow.
 
 ### Check the Picco preview on mobile
 
@@ -310,12 +310,13 @@ For an ordinary contribution, push the reviewed branch to your fork. Check the d
 
 For maintainers, [the release script](../scripts/release) changes the firmware manifest, lockfile and SDK configuration, runs the full check, commits the version and pushes **both** `main` and a `vX.Y.Z` tag to `origin`. Check that Actions is enabled for the repository and that the workflow can publish releases.
 
-The [Release workflow](../.github/workflows/release.yml) builds the four-level grayscale image with `FEMTO_PICCO_RUSSIAN=1` and Bluetooth disabled. It checks the version against the tag, verifies the image length and SHA-256 against the manifest, and compares a fresh build of *Viy* with the checked-in campaign. The draft receives three assets before publication as the latest release.
+The [Release workflow](../.github/workflows/release.yml) builds the four-level grayscale image with `FOLIOINK_PICCO_RUSSIAN=1` and Bluetooth disabled. It checks the version against the tag, verifies the image length and SHA-256 against the manifest, and compares a fresh build of *Viy* with the checked-in campaign. The draft receives the release assets before publication as the latest release.
 
 | Release asset | Consumer |
 | --- | --- |
-| `femto-picco.json` | Picco checks the manifest via `releases/latest/download/`. |
-| `femto-picco.bin` | Picco downloads from the specific tag matching the manifest version. |
+| `folioink-setup.bin` | One-time SD installer included in v0.3.0. The [setup script](../scripts/build-setup) builds 0.2.99 in a separate tree. Its application descriptor is readable by the older updater. Its own OTA client compares versions in the new channel. |
+| `folioink-picco.json` | Picco checks the manifest via `releases/latest/download/`. |
+| `folioink-picco.bin` | Picco downloads from the specific tag matching the manifest version. |
 | `viy-black-book.fquest` | The user copies this optional campaign to the games folder on the card. |
 
-Put bilingual release notes in `docs/releases/vX.Y.Z.md` before tagging. The workflow substitutes the image digest and byte count into the [v0.2.0 template](releases/v0.2.0.md). For later tags, the workflow can generate notes if no template is present. Check the published manifest, binary and campaign against the build outputs. Keep asset names stable for existing readers.
+Write release notes in Russian, English and Kazakh in `docs/releases/vX.Y.Z.md` before tagging. The [v0.3.0 template](releases/v0.3.0.md) uses `{{SHA256}}` and `{{BYTES}}` for the regular image and `{{SETUP_SHA256}}` and `{{SETUP_BYTES}}` for the temporary installer. The workflow fills these in after building. For later tags, the workflow can generate notes if no template is present. Check the published manifest, binary and campaign against the build outputs. Keep asset names stable for existing readers.
